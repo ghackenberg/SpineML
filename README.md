@@ -3286,51 +3286,206 @@ gleichzeitig laufende Simulationen benötigen deshalb getrennte Prozesse.
 
 ## Zusammenspiel von Trainer, Netz und RL-Umgebung
 
-Dieses Muster zeigt unser Monte-Carlo-Training mit Tianshou REINFORCE.
-Links steht das Trainingsprogramm, rechts die RL-Umgebung mit der
-Salabim-Fabriksimulation. Für parallele Läufe gibt es mehrere solche
-Simulationsumgebungen; das Actor-Netz wird zentral verwendet.
+Dieses große Diagramm beschreibt den aktuellen Monte-Carlo-Trainingspfad
+mit Tianshou REINFORCE: Vorbereitung, parallele Fabriksimulationen,
+Aktionsauswahl, vollständige Episoden, Minibatches, Gewichtsupdates und
+Abschluss. Dreamers Weltmodell ist ein anderer Trainingspfad.
+
+**Leserichtung:** Bereich 1 startet das Training. Bereich 2 sammelt mit
+Bereich 3 die Erfahrungen. Bereich 4 zeigt den inneren Aufbau des einzigen
+gemeinsam verwendeten Actor-Netzes. Erst nach einer vollständigen Sammlung
+folgt Bereich 5. Bereich 6 beendet den Lauf.
 
 ```mermaid
-flowchart LR
-    subgraph TRAIN["RL-Trainingsprogramm"]
-        T["Trainer"]
-        C["Collector und Erfahrungspuffer"]
-        A["Aktionsauswahl: DiscreteActorPolicy"]
-        N["Actor-Netz: MonteCarloPolicy"]
-        L["Lernen: REINFORCE und Adam"]
-
-        T -.->|"Sammlung starten"| C
-        C -->|"Beobachtung mit Kandidaten"| A
-        A -->|"Beobachtung"| N
-        N -->|"Logits"| A
-        A -->|"Ausgewählter Index"| C
-
-        T -.->|"Lernphase starten"| L
-        C -.->|"Gesammelte Episodendaten"| L
-        L -.->|"Actor-Gewichte anpassen"| N
+flowchart TB
+    subgraph PREP["1 - Vorbereitung im zentralen Trainingsprozess"]
+        A0["train_rl_policy.py: Monte Carlo auswaehlen<br/>Parameter, CUDA und getrennte Seeds pruefen"]
+        A1["Baseline-Laeufe mit Standardheuristik<br/>Globale Gewichte und vier Zeitreferenzen festlegen"]
+        A2["W = min(workers, episodes, episodes_per_update)<br/>EnvironmentCreator vorbereiten<br/>Fabrikgroessen, Spaces und Netzschema ermitteln"]
+        A3["MonteCarloModel: genau einen Actor auf CUDA erstellen<br/>manifest.json vor Trainingsbeginn schreiben"]
+        A4["learn(total_episodes)<br/>DiscreteActorPolicy mit diesem Actor verbinden<br/>REINFORCE, Adam, Collector und OnPolicyTrainer erstellen"]
+        A5["Sammlungsbudget festlegen<br/>min(episodes_per_update, noch fehlende Episoden)"]
+        A6["OnPolicyTrainer.execute_epoch()<br/>Zuerst sammeln, danach lernen<br/>Keine Gewichtsupdates waehrend der Sammlung"]
+        A0 --> A1 --> A2 --> A3 --> A4 --> A5 --> A6
     end
 
-    subgraph ENV["RL-Umgebung: SpineRLEnv"]
-        E["reset und step"]
-        S["Salabim-Fabriksimulation"]
+    subgraph COLLECT["2 - Sammlung: zentraler Collector und Prozessverwaltung"]
+        B0["CompleteEpisodeCollector.collect()<br/>Vorgesehene Anzahl vollstaendiger Episoden sammeln"]
+        V0["SubprocVectorEnv mit spawn<br/>Initial oder bei neuer Episode:<br/>reset() fuer die betreffenden Worker"]
+        V1["SubprocVectorEnv.step(indices)<br/>Auswahl an aktive CPU-Worker schicken"]
+        V2["Vektorantworten entgegennehmen<br/>Synchron auf Antworten der jeweils<br/>aufgerufenen Worker warten"]
+        B1["Collector: aktuelle Beobachtungen zusammenfassen<br/>context, entities, candidates und Masken"]
+        B2["DiscreteActorPolicy ruft den Actor auf<br/>Aktuelle Beobachtungen hinein, Logits heraus<br/>Beim Sammeln keine Gewichtsupdates und kein backward"]
+        B3["Logits in Categorical-Verteilung umrechnen<br/>Maskierte Plaetze: Wahrscheinlichkeit 0"]
+        B4["Pro Beobachtung einen Kandidatenindex ziehen<br/>Gemaess den Auswahlwahrscheinlichkeiten<br/>Kein automatisches argmax, kein Epsilon-greedy"]
+        B5["Collector: Indizes als CPU-/NumPy-Daten<br/>an die Umgebungen uebergeben"]
+        B6["VectorReplayBuffer: Schritt speichern<br/>Beobachtung, damalige Aktion, Reward, Flags und info<br/>Eigener Teilpuffer pro Worker<br/>ignore_obs_next=True: kein eigenes obs_next-Feld"]
+        B7{"Episode beendet?"}
+        B8["_record_episode(): Episodenlaenge pruefen<br/>Vergleich mit decision_count aus der Umgebung<br/>Episoden und Abschlusskennzahlen zaehlen"]
+        B9{"Sammlungsbudget erreicht?"}
+        B10["CompleteEpisodeCollector prueft die ganze Sammlung<br/>Alle gesammelten Schritte noch vorhanden?<br/>Keine unvollendeten Episoden im Puffer?"]
 
-        E -->|"Auswahl über Policy und Bridge weitergeben"| S
-        S -->|"Entscheidungsanfrage oder Endergebnis"| E
+        B0 --> V0
+        V2 -->|"reset: Beobachtungen und info"| B1
+        V2 -->|"step: Beobachtungen, Rewards, Flags, info"| B6
+        B1 --> B2 --> B3 --> B4 --> B5 --> V1
+        B6 --> B7
+        B7 -->|"nein: naechste Entscheidung"| B1
+        B7 -->|"ja"| B8 --> B9
+        B9 -->|"nein: fertige Worker bei Bedarf neu starten"| V0
+        B9 -->|"ja"| B10
     end
 
-    C -->|"reset() oder step(index)"| E
-    E -->|"Beobachtung, Belohnung, Endstatus und info"| C
+    subgraph WORKERS["3 - Dieser CPU-Worker-Bereich existiert W-mal, nicht das Actor-Netz"]
+        W0["_ProcessEnvironment: pro Prozess Umgebung erstellen<br/>_EpisodeInfo um EpisodeSeedWrapper um SpineRLEnv<br/>torch.set_num_threads(1)"]
+        W1["Wrapper.reset()<br/>_EpisodeInfo startet Laufzeitmessung<br/>EpisodeSeedWrapper waehlt Trainings-Seed"]
+        E0["SpineRLEnv.reset()<br/>Episode, Zaehler und Queues vorbereiten<br/>Salabim-Thread innerhalb dieses Workers starten"]
+        E1["SpineRLEnv.step(index)<br/>Index gegen Kandidatenmaske pruefen<br/>Entscheidungszaehler erhoehen<br/>Index in episode.answers schreiben"]
+        E2["SpineRLEnv._next_transition()<br/>Wartet auf episode.messages<br/>Timeout oder Fehlermeldung: Ausnahme"]
+        E3["RLObservationEncoder.encode(DecisionRequest)<br/>ObservationSchema beschreibt die Felder<br/>FieldEncoder kodiert die Rohwerte<br/>context, Entitaetstabellen, Kandidaten und Masken"]
+        E4{"Entscheidungslimit erreicht?"}
+        E5["Laufende Entscheidung zurueckgeben<br/>reset: observation und info<br/>step: observation, Reward 0, beide Flags False, info"]
+        E6["Abbruch signalisieren und Antworten-Queue wecken<br/>Ausstehende Policy-Auswahl verwerfen"]
+        E7["Endbeobachtung mit Reward, Flags und info<br/>Regulaer: empty_observation()<br/>Entscheidungslimit: letzte Entscheidung behalten<br/>Zeitlimit: letzten Snapshot kodieren"]
+        W2["EpisodeSeedWrapper.step(): nur bei Sicherheitslimit<br/>Reward -1 beibehalten, fuer Training umsetzen:<br/>terminated=True und truncated=False<br/>info.training_limit_terminated=True"]
+        W3["_EpisodeInfo: Rueckgabe vereinheitlichen<br/>Zwischenschritt: episode_summary leer<br/>Am Ende: JSON mit Kennzahlen, Grund, PID und Laufzeit"]
+
+        subgraph SIM["Salabim-Thread: echte Fabrikablaeufe auf der CPU"]
+            S0["_simulate(): Salabim-Environment erstellen<br/>Layout, Szenario, Bridge und RLSimulationPolicy verbinden"]
+            S1["Salabim laeuft: Jobs, Maschinen und Roboter<br/>Komponenten melden Ereignisse und Aktionsbedarf"]
+            S2["Bridge buendelt gleichzeitige Trigger<br/>Frischer Snapshot mit Generator-vorbereiteten Rest-Routen"]
+            S3["RLSimulationPolicy.make_decision()<br/>Wartende Objekte dieses Snapshots nacheinander betrachten"]
+            S4["ActionGenerator.generate_actions()<br/>Kandidaten fuer das aktuelle Objekt erzeugen<br/>Policy filtert bereits gewaehlte doppelte Job-Picks"]
+            S5{"Nur ein Kandidat?"}
+            S6["DecisionRequest kopieren<br/>Snapshot mit current_object_id, Kandidaten<br/>und bisherigen Auswahlen nur dieses Snapshots"]
+            S7["request_decision(): Anfrage in episode.messages<br/>Simulation wartet auf Index aus episode.answers"]
+            S8["Konkrete Aktion fuer diesen Index vormerken<br/>selected_actions ergaenzen; ausgewaehlte Picks merken"]
+            S9{"Weitere wartende Objekte?"}
+            S10["PolicyDecision mit allen vorgemerkten Aktionen<br/>an die Bridge zurueckgeben"]
+            S11{"Snapshot-Version noch aktuell?"}
+            S12["Bridge verteilt SimulationActions an Aktions-Stores<br/>Die Komponenten selbst fuehren die Aktionen aus"]
+            S13["Simulationslauf endet<br/>Alle Jobprozesse beendet oder Sicherheitslimit"]
+            S14["SimulationRunner.collect_global_metrics()<br/>Zeit-, Job- und Qualitaetskennzahlen sammeln"]
+            S15["RLReward: globale Kosten berechnen<br/>Vier relative Zeitkennzahlen und drei Qualitaetsquoten<br/>mit den globalen Gewichten zusammenfassen"]
+            S16["Regulaer: Reward = 1 / (1 + global_cost)<br/>terminated=True und truncated=False<br/>Limit: Reward -1, terminated=False, truncated=True"]
+            S17["Endergebnis in episode.messages schreiben<br/>Reward, Status, Kennzahlen und Abbruchgrund"]
+
+            S0 --> S1 -->|"Aktionsbedarf"| S2 --> S3 --> S4
+            S4 -->|"mindestens ein Kandidat"| S5
+            S5 -->|"ja: direkt waehlen, kein Netzaufruf"| S8
+            S5 -->|"nein"| S6 --> S7
+            S8 --> S9
+            S9 -->|"ja: naechstes Objekt desselben Snapshots"| S4
+            S9 -->|"nein"| S10 --> S11
+            S11 -->|"nein: neu beobachten und entscheiden"| S2
+            S11 -->|"ja"| S12 --> S1
+            S1 -->|"alle Jobs fertig oder simuliertes Zeitlimit"| S13
+            S13 --> S14 --> S15 --> S16 --> S17
+        end
+
+        W1 --> E0 --> S0
+        E0 -->|"auf erste Anfrage warten"| E2
+        E1 -->|"Index ueber answers an wartende Policy"| S7
+        E1 -->|"auf naechste Nachricht warten"| E2
+        S7 -->|"messages: decision"| E2
+        S7 -->|"Index erhalten"| S8
+        E2 -->|"Entscheidungsanfrage"| E3 --> E4
+        E4 -->|"nein"| E5
+        E4 -->|"ja"| E6 -->|"_EpisodeAbort: max_decisions"| S13
+        S17 -->|"messages: done"| E2
+        E2 -->|"Endergebnis; Simulationsthread beenden lassen"| E7
+        E5 -->|"reset: keine Flags umsetzen"| W3
+        E5 -->|"step: Wrapper durchlaufen"| W2
+        E7 --> W2 --> W3
+    end
+
+    subgraph ACTOR["4 - Ein gemeinsames Actor-Netz: MonteCarloPolicy auf CUDA"]
+        N0["Beobachtungsarrays in CUDA-Tensoren umwandeln<br/>Batchdimension und Datentypen vorbereiten"]
+        N1["Gelernte Encoder fuer context, jede Entitaetstabelle<br/>und Kandidaten: Linear, Tanh, Linear, Tanh<br/>Je Encoder zwei Schichten, Standardbreite 32"]
+        N2["Belegte Zeilen maskiert zusammenfassen<br/>Mittelwert und Maximum pro Merkmal<br/>ID-Verweise den passenden Entitaetszeilen zuordnen"]
+        N3["Pro Kandidat kombinieren:<br/>Fabrikzusammenfassung, eigene Merkmale<br/>und referenzierte Entitaetsmerkmale"]
+        N4["Gemeinsamer Scorer: Linear, Tanh, Linear<br/>Verborgene Schicht: Standardbreite 64<br/>Ein Logit je Kandidat; unbelegte Plaetze minus Unendlich"]
+        N0 --> N1 --> N2 --> N3 --> N4
+    end
+
+    subgraph LEARN["5 - Lernphase im zentralen Prozess: keine neuen Salabim-Schritte"]
+        L0["OnPolicyTrainer: Reinforce.update()<br/>Ganzen aktuellen Sammelpuffer uebergeben"]
+        L1["Zuerst Returns in Episodenreihenfolge berechnen<br/>gamma=1, Zwischenbelohnungen=0<br/>G je Entscheidung = Endbelohnung ihrer Episode<br/>Keine Return-Standardisierung"]
+        L2["Danach Eintraege mischen und Minibatches bilden<br/>Standardgroesse 64; letzten Rest ggf. anhaengen<br/>Ein Durchlauf ueber die Daten"]
+        L3["Gespeicherte Beobachtungen ERNEUT<br/>durch dasselbe Actor-Netz schicken<br/>Vorwaertslauf fuer die Loss-Berechnung"]
+        L4["Aktuelle Aktionsverteilung berechnen<br/>Wahrscheinlichkeit der DAMALS gespeicherten Aktion<br/>Ein intern neu gezogener Index ist nicht das Lernziel"]
+        L5["REINFORCE-Loss je Minibatch<br/>Loss = -mean(G * log(p_der_gespeicherten_Aktion))"]
+        L6["PyTorch-Optimierer: zero_grad()<br/>loss.backward() berechnet Gradienten<br/>fuer trainierbare Gewichte und Biaswerte"]
+        L7["Adam.step(): ein Parameterupdate pro Minibatch<br/>Vorgegebene Lernrate und interne Moment-Schaetzungen"]
+        L8{"Weitere Minibatches?"}
+        L9["Trainer leert die verwendeten Pufferinhalte<br/>reset_buffer(keep_statistics=True)<br/>Keine alten Trainingsgruppen wiederverwenden"]
+        L10["_update_training_statistics(): Loss und Adam-Schritte lesen<br/>Episoden und Entscheidungseintraege wurden<br/>bereits im Episoden-Hook gezaehlt"]
+        L11{"Gesamtes Episodenbudget erreicht?"}
+
+        L0 --> L1 --> L2 --> L3 --> L4 --> L5 --> L6 --> L7 --> L8
+        L8 -->|"ja"| L3
+        L8 -->|"nein"| L9 --> L10 --> L11
+    end
+
+    subgraph FINISH["6 - Abschluss und Fehlerbehandlung"]
+        F0["Collector.close() im finally<br/>Worker-Umgebungen und Simulationsprozesse schliessen<br/>Abbruchsignal weckt ggf. wartende Simulation"]
+        F1{"Wie wurde der Lauf beendet?"}
+        F2["Budget erreicht: fertigen Actor speichern<br/>Strg+C: aktuellen Actor speichern<br/>model.pt und training_report.json"]
+        F3["Anderer Fehler: Fehlerbericht schreiben<br/>Keinen regulaeren Abschluss oder Reward -1 erfinden"]
+        F4["Optionaler eigener Pruefbefehl danach<br/>Gespeichertes Netz mit TrainedPolicy laden<br/>Getrennte Test-Seeds in Salabim vergleichen"]
+        F0 --> F1
+        F1 -->|"regulaer oder Strg+C"| F2
+        F1 -->|"Fehler"| F3
+        F2 -.->|"nicht automatisch Teil von learn()"| F4
+    end
+
+    A6 --> B0
+    A4 -->|"Worker-Prozesse starten"| W0
+    W0 -.->|"Umgebung bereit fuer reset"| W1
+    V0 -->|"reset ueber Prozessgrenze"| W1
+    V1 -->|"step durch die Wrapper"| E1
+    W3 -->|"reset: 2 Rueckgaben; step: 5 Rueckgaben"| V2
+    B2 -.->|"Sammel-Vorwaertslauf in diesem Netz"| N0
+    L3 -.->|"Lern-Vorwaertslauf in demselben Netz"| N0
+    N4 -.->|"Logits fuer Sammlung"| B3
+    N4 -.->|"Logits fuer Lernen"| L4
+    L7 -.->|"aendert die Parameter genau dieses Netzes"| N1
+    L7 -.->|"aendert auch die Scorer-Parameter"| N4
+    B10 -->|"Pruefung bestanden"| L0
+    B10 -->|"unvollstaendige oder verdraengte Daten"| F0
+    S4 -->|"keine Kandidaten: Fehler"| F0
+    E2 -->|"Timeout oder Fehlermeldung"| F0
+    L11 -->|"nein: mit aktualisiertem Actor neu sammeln"| A5
+    L11 -->|"ja"| F0
+    A6 -.->|"Strg+C oder anderer Fehler: finally ausfuehren"| F0
 ```
 
-**Durchgezogene Pfeile:** Erfahrungen sammeln.
-**Gestrichelte Pfeile:** Organisation und Lernen.
+**Pfeile:** Durchgezogene Verbindungen zeigen Ablauf und Datenübergaben.
+Gestrichelte Verbindungen markieren vor allem den gemeinsamen Actor-Zugriff
+und den optionalen späteren Test. Die Vorwärtsläufe in Sammlung und Lernphase
+verwenden dasselbe Netz; sie sind keine zwei Netze und lernen nicht gleichzeitig.
 
-`reset()` startet eine neue Episode und liefert die erste Beobachtung und
-`info`. `step(index)` übergibt die Auswahl und liefert die nächste Beobachtung,
-die Belohnung, `terminated`, `truncated` und `info` zurück. Die Salabim-Simulation
-selbst besitzt keine solche `step(index)`-Methode.
+**Details, die im großen Bild leicht verwechselt werden können:**
 
-Zur Aktionsauswahl erhält das Netz nur die Beobachtung; die Belohnung wird
-beim Lernen verwendet. Es gibt dabei nur ein Actor-Netz. REINFORCE und Adam
-passen dessen Gewichte an; sie sind kein zweites Netz.
+- `reset()` liefert nur Beobachtung und `info`. `step(index)` liefert zusätzlich
+  Belohnung, `terminated` und `truncated`. Die Auswahl wird zuerst vorgemerkt;
+  erst eine vollständige `PolicyDecision` wird durch die Bridge zugestellt.
+  Ein Entscheidungsschritt muss deshalb keine Simulationszeit verstreichen lassen.
+- Die Worker enthalten die echten CPU-Simulationen. `SubprocVectorEnv` wartet
+  beim Vektorschritt auf Antworten der jeweils angesprochenen Worker.
+  Das ist parallele, aber nicht vollständig asynchrone Sammlung.
+- Das Basisenvironment meldet ein Sicherheitslimit als `truncated=True` mit
+  Belohnung `-1`. Der `EpisodeSeedWrapper` macht daraus nur für das Training
+  einen endgültigen Fehlschlag (`terminated=True`, `truncated=False`).
+  Das ist kein erfolgreicher Fabrikabschluss; der Grund bleibt in `info`.
+- Der `VectorReplayBuffer` dient hier nur der aktuellen Sammlung. Die Returns
+  werden vor dem Mischen berechnet, die Daten nach dem Lernen verworfen.
+  REINFORCE verwendet weder ein Critic-/Target-Netz noch ältere Replay-Gruppen.
+- Beim Lernen ersetzt ein intern neu gezogener Index nicht die gespeicherte
+  Aktion: Der Loss verwendet deren aktuelle Wahrscheinlichkeit. Ein Adam-Schritt
+  aktualisiert das gesamte trainierbare Actor-Netz einschließlich seiner Encoder
+  und seines Scorers. Es gibt keine periodischen Netz-Zwischenstände.
+- Sicherheitslimits sind bewertete Fehlschläge. Programmfehler, fehlerhafte
+  Eingaben und Antwort-Timeouts sind dagegen Fehler und werden nicht einfach
+  in einen Reward von `-1` umgewandelt. Bei `Strg+C` speichert der Aufrufer den
+  aktuellen Actor; bei anderen Fehlern schreibt er einen Fehlerbericht.

@@ -3283,3 +3283,54 @@ das Training dagegen `10000`.
 Bei eigener Umgebungsnutzung immer `close()` aufrufen, auch nach Fehlern.
 Salabim und Python-Zufall besitzen pro Prozess gemeinsame Zustände;
 gleichzeitig laufende Simulationen benötigen deshalb getrennte Prozesse.
+
+## Zusammenspiel von Trainer, Netz und RL-Umgebung
+
+Dieses Muster zeigt unser Monte-Carlo-Training mit Tianshou REINFORCE.
+Links steht das Trainingsprogramm, rechts die RL-Umgebung mit der
+Salabim-Fabriksimulation. Für parallele Läufe gibt es mehrere solche
+Simulationsumgebungen; das Actor-Netz wird zentral verwendet.
+
+```mermaid
+flowchart LR
+    subgraph TRAIN["RL-Trainingsprogramm"]
+        T["Trainer"]
+        C["Collector und Erfahrungspuffer"]
+        A["Aktionsauswahl: DiscreteActorPolicy"]
+        N["Actor-Netz: MonteCarloPolicy"]
+        L["Lernen: REINFORCE und Adam"]
+
+        T -.->|"Sammlung starten"| C
+        C -->|"Beobachtung mit Kandidaten"| A
+        A -->|"Beobachtung"| N
+        N -->|"Logits"| A
+        A -->|"Ausgewählter Index"| C
+
+        T -.->|"Lernphase starten"| L
+        C -.->|"Gesammelte Episodendaten"| L
+        L -.->|"Actor-Gewichte anpassen"| N
+    end
+
+    subgraph ENV["RL-Umgebung: SpineRLEnv"]
+        E["reset und step"]
+        S["Salabim-Fabriksimulation"]
+
+        E -->|"Auswahl über Policy und Bridge weitergeben"| S
+        S -->|"Entscheidungsanfrage oder Endergebnis"| E
+    end
+
+    C -->|"reset() oder step(index)"| E
+    E -->|"Beobachtung, Belohnung, Endstatus und info"| C
+```
+
+**Durchgezogene Pfeile:** Erfahrungen sammeln.
+**Gestrichelte Pfeile:** Organisation und Lernen.
+
+`reset()` startet eine neue Episode und liefert die erste Beobachtung und
+`info`. `step(index)` übergibt die Auswahl und liefert die nächste Beobachtung,
+die Belohnung, `terminated`, `truncated` und `info` zurück. Die Salabim-Simulation
+selbst besitzt keine solche `step(index)`-Methode.
+
+Zur Aktionsauswahl erhält das Netz nur die Beobachtung; die Belohnung wird
+beim Lernen verwendet. Es gibt dabei nur ein Actor-Netz. REINFORCE und Adam
+passen dessen Gewichte an; sie sind kein zweites Netz.

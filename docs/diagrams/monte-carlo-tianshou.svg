@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1130" viewBox="0 0 1280 1130" role="img" aria-labelledby="title description">
+  <title id="title">Monte Carlo: tatsächliche Tianshou-2-Architektur unseres Trainings</title>
+  <desc id="description">Im zentralen Trainingsprozess steuert OnPolicyTrainer die Sammlung und danach Reinforce.update. Der Collector ruft DiscreteActorPolicy auf, die unser einziges MonteCarloPolicy-Actor-Netz auf CUDA auswertet und aus dessen Logits eine Aktion zieht. SubprocVectorEnv schickt die Indizes an getrennte Worker-Prozesse. Deren Umgebungen sind von außen nach innen EpisodeInfo, EpisodeSeedWrapper und SpineRLEnv. Die Fabriksimulation läuft pro aktiver Episode in einem eigenen Thread. Der Collector speichert die Antworten im GrowingVectorReplayBuffer mit einem Teilpuffer je Worker. REINFORCE liest nach vollständiger Sammlung den gesamten Puffer, berechnet Returns und bildet gemischte Minibatches. Pro Minibatch wird dieselbe Policy erneut aufgerufen, der Loss aus der gespeicherten Aktion und ihrem Return berechnet und ein Adam-Schritt ausgeführt. Danach leert der Trainer den Puffer logisch und der nächste Sammelzyklus beginnt.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
+    <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
+    <marker id="learn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#9a3412"/></marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #172033; font-size: 18px; }
+      .title { font-size: 23px; font-weight: 700; }
+      .heading { font-size: 20px; font-weight: 700; }
+      .small { font-size: 16px; }
+      .tiny { font-size: 15px; }
+      .mono { font-family: Consolas, 'Courier New', monospace; font-size: 16px; }
+      .center { text-anchor: middle; }
+      .frame { fill: #fff; stroke: #334155; stroke-width: 1.5; }
+      .tianshou { fill: #eff6ff; stroke: #334155; stroke-width: 1.5; }
+      .own { fill: #fff; stroke: #334155; stroke-width: 1.5; }
+      .wire { fill: none; stroke: #334155; stroke-width: 1.7; }
+      .collect { fill: none; stroke: #1d4ed8; stroke-width: 2; marker-end: url(#collect-arrow); }
+      .learn { fill: none; stroke: #9a3412; stroke-width: 2; stroke-dasharray: 7 4; marker-end: url(#learn-arrow); }
+      .collect-label { fill: #1d4ed8; }
+      .learn-label { fill: #9a3412; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="1130" fill="#fff"/>
+  <rect class="frame" x="20" y="20" width="1240" height="810" rx="18"/>
+  <text class="title" x="46" y="54">Zentraler Trainingsprozess: ein gemeinsamer Actor, ein Collector, ein Sammelpuffer</text>
+  <text class="small" x="46" y="77">MonteCarloModel.learn(): execute_epoch() wiederholen, bis das gesamte Episodenbudget erreicht ist.</text>
+
+  <rect class="tianshou" x="56" y="96" width="1168" height="96" rx="8"/>
+  <text class="heading" x="76" y="123">OnPolicyTrainer · Tianshou</text>
+  <text class="mono" x="76" y="148">execute_epoch() → _training_step(): zuerst collect(), danach _update_step()</text>
+  <text class="small" x="76" y="176">7 Danach: collector.reset_buffer(keep_statistics=True). Nächste Sammlung mit den aktualisierten Netzgewichten.</text>
+
+  <rect class="tianshou" x="56" y="270" width="550" height="234" rx="8"/>
+  <text class="heading" x="76" y="298">DiscreteActorPolicy · Tianshou</text>
+  <text class="mono" x="76" y="323">forward(batch): Actor auswerten, Verteilung bilden</text>
+  <rect class="own" x="76" y="344" width="242" height="93" rx="6"/>
+  <text class="heading center" x="197" y="370">MonteCarloPolicy</text>
+  <text class="small center" x="197" y="395">unser Actor · nn.Module</text>
+  <text class="small center" x="197" y="420">Beobachtung → Logits · CUDA</text>
+  <rect class="tianshou" x="356" y="344" width="230" height="93" rx="6"/>
+  <text class="mono center" x="471" y="370">Categorical(logits)</text>
+  <text class="small center" x="471" y="395">dist.sample(): Kandidatenindex</text>
+  <text class="small center" x="471" y="420">Maskierte Plätze: p = 0</text>
+  <path class="wire" d="M318 389H356" marker-end="url(#arrow)"/>
+  <text class="small" x="76" y="471">Sammeln: kein backward(), keine Gewichtsupdates.</text>
+  <text class="small" x="76" y="495">Lernen: erneuter Vorwärtslauf mit Gradienten.</text>
+
+  <rect class="tianshou" x="686" y="270" width="538" height="234" rx="8"/>
+  <text class="heading" x="706" y="298">Reinforce · Tianshou-Algorithmus</text>
+  <text class="mono" x="706" y="326">_preprocess_batch(): Returns G berechnen</text>
+  <text class="small" x="706" y="352">gamma = 1; keine Return-Standardisierung</text>
+  <text class="mono" x="706" y="381">_update_with_batch(): gemischte Minibatches</text>
+  <text class="mono" x="706" y="407">5 policy(minibatch) → neue Verteilung</text>
+  <text class="mono" x="706" y="432">loss = -mean(G * log p(gespeicherte Aktion))</text>
+  <rect class="tianshou" x="706" y="448" width="498" height="40" rx="5"/>
+  <text class="small center" x="955" y="474">6 optim.step(loss): zero_grad → backward → Adam.step</text>
+
+  <rect class="frame" x="56" y="605" width="1168" height="190" rx="8"/>
+  <text class="heading" x="76" y="632">CompleteEpisodeCollector</text>
+  <text class="small" x="76" y="654">unsere Erweiterung von Tianshous Collector</text>
+
+  <rect class="tianshou" x="80" y="665" width="320" height="100" rx="6"/>
+  <text class="heading center" x="240" y="692">SubprocVectorEnv</text>
+  <text class="mono center" x="240" y="718">reset / step / close</text>
+  <text class="small center" x="240" y="744">Prozesskommunikation · spawn</text>
+
+  <rect class="tianshou" x="450" y="655" width="300" height="110" rx="6"/>
+  <text class="heading center" x="600" y="682">Collector._collect()</text>
+  <text class="small center" x="600" y="709">Beobachtungen aktiver Worker</text>
+  <text class="small center" x="600" y="733">→ Aktionen → neue Übergänge</text>
+  <text class="tiny center" x="600" y="755">Wiederholen, bis N Episoden fertig sind</text>
+
+  <rect class="own" x="800" y="665" width="400" height="100" rx="6"/>
+  <text class="heading center" x="1000" y="689">GrowingVectorReplayBuffer</text>
+  <rect class="tianshou" x="820" y="705" width="100" height="30" rx="3"/>
+  <rect class="tianshou" x="950" y="705" width="100" height="30" rx="3"/>
+  <rect class="tianshou" x="1080" y="705" width="100" height="30" rx="3"/>
+  <text class="small center" x="870" y="726">Puffer 0</text>
+  <text class="small center" x="1000" y="726">Puffer 1</text>
+  <text class="small center" x="1130" y="726">Puffer W−1</text>
+  <text class="small center" x="1000" y="755">Ein Teilpuffer pro Worker; RAM wächst bei Bedarf</text>
+
+  <!-- Sammelaufrufe und Rückgaben im zentralen Prozess. -->
+  <path class="collect" d="M270 192V220H34V646H56"/>
+  <text class="mono collect-label" x="68" y="244">1 collect(n_episode=N)</text>
+  <path class="collect" d="M700 655V568H550V504"/>
+  <text class="mono collect-label" x="459" y="591">2 policy(obs_batch)</text>
+  <path class="collect" d="M150 504V548H450V655"/>
+  <text class="small collect-label" x="176" y="539">Indizes → CPU / NumPy</text>
+  <path class="wire" d="M450 697H400" marker-end="url(#arrow)"/>
+  <text class="tiny center" x="425" y="683">step</text>
+  <path class="wire" d="M400 741H450" marker-end="url(#arrow)"/>
+  <text class="tiny center" x="425" y="783">Batch</text>
+  <path class="wire" d="M750 697H800" marker-end="url(#arrow)"/>
+  <text class="tiny center" x="775" y="683">add</text>
+  <text class="tiny center" x="775" y="783">obs, act, rew, Flags, info</text>
+
+  <!-- Erst nach abgeschlossener Sammlung wird die Lernphase ausgeführt. -->
+  <path class="learn" d="M950 192V270"/>
+  <text class="mono learn-label" x="964" y="244">4 update(...)</text>
+  <path class="learn" d="M686 405H606"/>
+  <text class="small center learn-label" x="646" y="393">5 erneut</text>
+  <path class="learn" d="M686 468H622V448H336V420H318"/>
+  <text class="small center learn-label" x="646" y="489">6 Adam</text>
+  <path class="learn" d="M1200 741H1243V325H1224"/>
+  <text class="mono learn-label center" transform="translate(1251 535) rotate(-90)">buffer.sample(0): alle Einträge</text>
+
+  <text class="tiny" x="500" y="808">Flächen: blau = Tianshou; weiß = eigener Code.</text>
+  <text class="tiny" x="500" y="825">Pfeile: blau = Sammlung; braun gestrichelt = Lernphase.</text>
+
+  <!-- Die folgenden Umgebungen liegen in anderen Prozessen, nicht im Collector-Prozess. -->
+  <path class="wire" d="M240 765V873" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path class="wire" d="M240 873H1044"/>
+  <path class="wire" d="M240 873V915" marker-end="url(#arrow)"/>
+  <path class="wire" d="M640 873V915" marker-end="url(#arrow)"/>
+  <path class="wire" d="M1044 873V915" marker-end="url(#arrow)"/>
+  <text class="small" x="275" y="857">3 reset() / step(index) hin; Beobachtung, Reward, Flags und info zurück</text>
+
+  <rect class="frame" x="56" y="915" width="360" height="182" rx="8"/>
+  <text class="heading center" x="236" y="944">Worker 0 · eigener Prozess</text>
+  <text class="mono center" x="236" y="970">_EpisodeInfo</text>
+  <text class="mono center" x="236" y="994">→ EpisodeSeedWrapper</text>
+  <text class="mono center" x="236" y="1018">→ SpineRLEnv</text>
+  <text class="small center" x="236" y="1043">Gymnasium: reset / step / close</text>
+  <text class="small center" x="236" y="1075">Salabim-Simulation im eigenen Thread</text>
+
+  <rect class="frame" x="460" y="915" width="360" height="182" rx="8"/>
+  <text class="heading center" x="640" y="944">Worker 1 · eigener Prozess</text>
+  <text class="mono center" x="640" y="970">_EpisodeInfo</text>
+  <text class="mono center" x="640" y="994">→ EpisodeSeedWrapper</text>
+  <text class="mono center" x="640" y="1018">→ SpineRLEnv</text>
+  <text class="small center" x="640" y="1043">Gymnasium: reset / step / close</text>
+  <text class="small center" x="640" y="1075">Salabim-Simulation im eigenen Thread</text>
+
+  <rect class="frame" x="864" y="915" width="360" height="182" rx="8"/>
+  <text class="heading center" x="1044" y="944">Worker W−1 · eigener Prozess</text>
+  <text class="mono center" x="1044" y="970">_EpisodeInfo</text>
+  <text class="mono center" x="1044" y="994">→ EpisodeSeedWrapper</text>
+  <text class="mono center" x="1044" y="1018">→ SpineRLEnv</text>
+  <text class="small center" x="1044" y="1043">Gymnasium: reset / step / close</text>
+  <text class="small center" x="1044" y="1075">Salabim-Simulation im eigenen Thread</text>
+
+  <text class="small center" x="640" y="1120">Pro Worker laufen die Episoden nacheinander. Zwischen den Worker-Prozessen laufen Simulationen parallel.</text>
+</svg>

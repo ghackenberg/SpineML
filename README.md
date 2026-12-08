@@ -3286,206 +3286,106 @@ gleichzeitig laufende Simulationen benötigen deshalb getrennte Prozesse.
 
 ## Zusammenspiel von Trainer, Netz und RL-Umgebung
 
-Dieses große Diagramm beschreibt den aktuellen Monte-Carlo-Trainingspfad
-mit Tianshou REINFORCE: Vorbereitung, parallele Fabriksimulationen,
-Aktionsauswahl, vollständige Episoden, Minibatches, Gewichtsupdates und
-Abschluss. Dreamers Weltmodell ist ein anderer Trainingspfad.
+Die folgende **Architekturübersicht** ersetzt das frühere lange Ablaufdiagramm.
+Sie zeigt die tatsächlich verwendeten Bausteine und Aufrufe unseres
+Monte-Carlo-Trainings mit **Tianshou 2.0.1**. Die Worker liegen bewusst
+außerhalb des zentralen Trainingsprozesses. Dreamers Weltmodell ist ein
+anderer Trainingspfad und nicht Bestandteil dieser Grafik.
 
-**Leserichtung:** Bereich 1 startet das Training. Bereich 2 sammelt mit
-Bereich 3 die Erfahrungen. Bereich 4 zeigt den inneren Aufbau des einzigen
-gemeinsam verwendeten Actor-Netzes. Erst nach einer vollständigen Sammlung
-folgt Bereich 5. Bereich 6 beendet den Lauf.
+> Stand der Darstellung: lokaler Monte-Carlo-Arbeitsstand vom 8. Dezember 2026,
+> geprüft mit Tianshou 2.0.1. Diese Veröffentlichung enthält nur die
+> Dokumentation, nicht die noch lokalen Trainingscode-Änderungen. Der ältere
+> veröffentlichte Quellcode kann deshalb abweichen, insbesondere beim
+> mitwachsenden Puffer und bei den umbenannten Shared-Dateien.
 
-```mermaid
-flowchart TB
-    subgraph PREP["1 - Vorbereitung im zentralen Trainingsprozess"]
-        A0["train_rl_policy.py: Monte Carlo auswaehlen<br/>Parameter, CUDA und getrennte Seeds pruefen"]
-        A1["Baseline-Laeufe mit Standardheuristik<br/>Globale Gewichte und vier Zeitreferenzen festlegen"]
-        A2["W = min(workers, episodes, episodes_per_update)<br/>EnvironmentCreator vorbereiten<br/>Fabrikgroessen, Spaces und Netzschema ermitteln"]
-        A3["MonteCarloModel: genau einen Actor auf CUDA erstellen<br/>manifest.json vor Trainingsbeginn schreiben"]
-        A4["learn(total_episodes)<br/>DiscreteActorPolicy mit diesem Actor verbinden<br/>REINFORCE, Adam, Collector und OnPolicyTrainer erstellen"]
-        A5["Sammlungsbudget festlegen<br/>min(episodes_per_update, noch fehlende Episoden)"]
-        A6["OnPolicyTrainer.execute_epoch()<br/>Zuerst sammeln, danach lernen<br/>Keine Gewichtsupdates waehrend der Sammlung"]
-        A0 --> A1 --> A2 --> A3 --> A4 --> A5 --> A6
-    end
+[![Architektur unseres Monte-Carlo-Trainings mit Tianshou: Trainer, Policy, Actor, REINFORCE, Collector, Teilpuffer und getrennte Worker-Prozesse](docs/diagrams/monte-carlo-tianshou.svg)](docs/diagrams/monte-carlo-tianshou.svg)
 
-    subgraph COLLECT["2 - Sammlung: zentraler Collector und Prozessverwaltung"]
-        B0["CompleteEpisodeCollector.collect()<br/>Vorgesehene Anzahl vollstaendiger Episoden sammeln"]
-        V0["SubprocVectorEnv mit spawn<br/>Initial oder bei neuer Episode:<br/>reset() fuer die betreffenden Worker"]
-        V1["SubprocVectorEnv.step(indices)<br/>Auswahl an aktive CPU-Worker schicken"]
-        V2["Vektorantworten entgegennehmen<br/>Synchron auf Antworten der jeweils<br/>aufgerufenen Worker warten"]
-        B1["Collector: aktuelle Beobachtungen zusammenfassen<br/>context, entities, candidates und Masken"]
-        B2["DiscreteActorPolicy ruft den Actor auf<br/>Aktuelle Beobachtungen hinein, Logits heraus<br/>Beim Sammeln keine Gewichtsupdates und kein backward"]
-        B3["Logits in Categorical-Verteilung umrechnen<br/>Maskierte Plaetze: Wahrscheinlichkeit 0"]
-        B4["Pro Beobachtung einen Kandidatenindex ziehen<br/>Gemaess den Auswahlwahrscheinlichkeiten<br/>Kein automatisches argmax, kein Epsilon-greedy"]
-        B5["Collector: Indizes als CPU-/NumPy-Daten<br/>an die Umgebungen uebergeben"]
-        B6["VectorReplayBuffer: Schritt speichern<br/>Beobachtung, damalige Aktion, Reward, Flags und info<br/>Eigener Teilpuffer pro Worker<br/>ignore_obs_next=True: kein eigenes obs_next-Feld"]
-        B7{"Episode beendet?"}
-        B8["_record_episode(): Episodenlaenge pruefen<br/>Vergleich mit decision_count aus der Umgebung<br/>Episoden und Abschlusskennzahlen zaehlen"]
-        B9{"Sammlungsbudget erreicht?"}
-        B10["CompleteEpisodeCollector prueft die ganze Sammlung<br/>Alle gesammelten Schritte noch vorhanden?<br/>Keine unvollendeten Episoden im Puffer?"]
+[Diagramm in Originalgröße öffnen](docs/diagrams/monte-carlo-tianshou.svg)
 
-        B0 --> V0
-        V2 -->|"reset: Beobachtungen und info"| B1
-        V2 -->|"step: Beobachtungen, Rewards, Flags, info"| B6
-        B1 --> B2 --> B3 --> B4 --> B5 --> V1
-        B6 --> B7
-        B7 -->|"nein: naechste Entscheidung"| B1
-        B7 -->|"ja"| B8 --> B9
-        B9 -->|"nein: fertige Worker bei Bedarf neu starten"| V0
-        B9 -->|"ja"| B10
-    end
+### Die nummerierten Aufrufe im Diagramm
 
-    subgraph WORKERS["3 - Dieser CPU-Worker-Bereich existiert W-mal, nicht das Actor-Netz"]
-        W0["_ProcessEnvironment: pro Prozess Umgebung erstellen<br/>_EpisodeInfo um EpisodeSeedWrapper um SpineRLEnv<br/>torch.set_num_threads(1)"]
-        W1["Wrapper.reset()<br/>_EpisodeInfo startet Laufzeitmessung<br/>EpisodeSeedWrapper waehlt Trainings-Seed"]
-        E0["SpineRLEnv.reset()<br/>Episode, Zaehler und Queues vorbereiten<br/>Salabim-Thread innerhalb dieses Workers starten"]
-        E1["SpineRLEnv.step(index)<br/>Index gegen Kandidatenmaske pruefen<br/>Entscheidungszaehler erhoehen<br/>Index in episode.answers schreiben"]
-        E2["SpineRLEnv._next_transition()<br/>Wartet auf episode.messages<br/>Timeout oder Fehlermeldung: Ausnahme"]
-        E3["RLObservationEncoder.encode(DecisionRequest)<br/>ObservationSchema beschreibt die Felder<br/>FieldEncoder kodiert die Rohwerte<br/>context, Entitaetstabellen, Kandidaten und Masken"]
-        E4{"Entscheidungslimit erreicht?"}
-        E5["Laufende Entscheidung zurueckgeben<br/>reset: observation und info<br/>step: observation, Reward 0, beide Flags False, info"]
-        E6["Abbruch signalisieren und Antworten-Queue wecken<br/>Ausstehende Policy-Auswahl verwerfen"]
-        E7["Endbeobachtung mit Reward, Flags und info<br/>Regulaer: empty_observation()<br/>Entscheidungslimit: letzte Entscheidung behalten<br/>Zeitlimit: letzten Snapshot kodieren"]
-        W2["EpisodeSeedWrapper.step(): nur bei Sicherheitslimit<br/>Reward -1 beibehalten, fuer Training umsetzen:<br/>terminated=True und truncated=False<br/>info.training_limit_terminated=True"]
-        W3["_EpisodeInfo: Rueckgabe vereinheitlichen<br/>Zwischenschritt: episode_summary leer<br/>Am Ende: JSON mit Kennzahlen, Grund, PID und Laufzeit"]
+1. **Trainer → Collector:** `OnPolicyTrainer._training_step()` ruft
+   `collector.collect(n_step=None, n_episode=N)` auf. `N` ist die für
+   diese Sammlung angeforderte Anzahl vollständiger Episoden, zuletzt
+   gegebenenfalls kleiner als `episodes_per_update`.
+2. **Collector → Policy → Actor:** Der Collector ruft `policy(obs_batch)`
+   auf. Dadurch läuft `DiscreteActorPolicy.forward()`, das unser
+   `MonteCarloPolicy.forward()` aufruft. Die Actor-Logits werden zu
+   `Categorical(logits=...)`; `dist.sample()` zieht pro Beobachtung einen
+   Kandidatenindex. Beim Sammeln gibt es kein `backward()` und keine
+   Optimiererschritte.
+3. **Collector → VectorEnv → Worker:** Der Collector wandelt die
+   Aktions-Tensoren in NumPy-Daten um und ruft `SubprocVectorEnv.step(...)`
+   auf. Die betreffenden Worker führen ihr `step(index)` aus und liefern
+   Beobachtung, Reward, Endflags und `info` zurück. Der Collector schreibt
+   die Übergänge mit `buffer.add(..., buffer_ids=...)` in den jeweiligen
+   Worker-Teilpuffer. Die Schleife wiederholt sich bis zum Sammlungsziel;
+   fertige Umgebungen werden bei Bedarf mit `reset()` neu gestartet.
+4. **Trainer → REINFORCE → gesamter Puffer:** Erst nach der Sammlung ruft
+   `OnPolicyTrainer._update_step()` den Algorithmus mit
+   `Reinforce.update(buffer=..., batch_size=..., repeat=1)` auf.
+   Die geerbte Implementierung liest über `buffer.sample(0)` **alle**
+   aktuellen Einträge. `Reinforce._preprocess_batch()` ergänzt deren
+   Returns, bevor die Einträge gemischt werden.
+5. **REINFORCE → dieselbe Policy und derselbe Actor:** In
+   `Reinforce._update_with_batch()` erzeugt `batch.split(...)` gemischte
+   Minibatches. Für jeden davon wird `policy(minibatch)` erneut aufgerufen.
+   Der Loss verwendet die aktuelle Wahrscheinlichkeit der **damals
+   gespeicherten Aktion**, nicht einen neu gezogenen Index:
+   `loss = -mean(Return * log(Wahrscheinlichkeit))`.
+6. **REINFORCE → Optimierer → Actor-Gewichte:** `self.optim.step(loss)`
+   ruft intern `zero_grad()`, `loss.backward()` und den eigentlichen
+   Adam-`step()` auf. Das ist **ein Gewichtsupdate pro Minibatch**, nicht
+   eines pro Episode. Der nächste Minibatch verwendet bereits die
+   aktualisierten Gewichte.
+7. **Trainer → Puffer zurücksetzen:** Nach dem Lernen ruft der Trainer
+   `collector.reset_buffer(keep_statistics=True)` auf. Die Einträge der
+   Sammlung werden logisch verworfen; die erreichte RAM-Kapazität unseres
+   mitwachsenden Puffers bleibt erhalten. Der nächste Aufruf von
+   `execute_epoch()` sammelt neue Episoden mit dem aktualisierten Actor.
 
-        subgraph SIM["Salabim-Thread: echte Fabrikablaeufe auf der CPU"]
-            S0["_simulate(): Salabim-Environment erstellen<br/>Layout, Szenario, Bridge und RLSimulationPolicy verbinden"]
-            S1["Salabim laeuft: Jobs, Maschinen und Roboter<br/>Komponenten melden Ereignisse und Aktionsbedarf"]
-            S2["Bridge buendelt gleichzeitige Trigger<br/>Frischer Snapshot mit Generator-vorbereiteten Rest-Routen"]
-            S3["RLSimulationPolicy.make_decision()<br/>Wartende Objekte dieses Snapshots nacheinander betrachten"]
-            S4["ActionGenerator.generate_actions()<br/>Kandidaten fuer das aktuelle Objekt erzeugen<br/>Policy filtert bereits gewaehlte doppelte Job-Picks"]
-            S5{"Nur ein Kandidat?"}
-            S6["DecisionRequest kopieren<br/>Snapshot mit current_object_id, Kandidaten<br/>und bisherigen Auswahlen nur dieses Snapshots"]
-            S7["request_decision(): Anfrage in episode.messages<br/>Simulation wartet auf Index aus episode.answers"]
-            S8["Konkrete Aktion fuer diesen Index vormerken<br/>selected_actions ergaenzen; ausgewaehlte Picks merken"]
-            S9{"Weitere wartende Objekte?"}
-            S10["PolicyDecision mit allen vorgemerkten Aktionen<br/>an die Bridge zurueckgeben"]
-            S11{"Snapshot-Version noch aktuell?"}
-            S12["Bridge verteilt SimulationActions an Aktions-Stores<br/>Die Komponenten selbst fuehren die Aktionen aus"]
-            S13["Simulationslauf endet<br/>Alle Jobprozesse beendet oder Sicherheitslimit"]
-            S14["SimulationRunner.collect_global_metrics()<br/>Zeit-, Job- und Qualitaetskennzahlen sammeln"]
-            S15["RLReward: globale Kosten berechnen<br/>Vier relative Zeitkennzahlen und drei Qualitaetsquoten<br/>mit den globalen Gewichten zusammenfassen"]
-            S16["Regulaer: Reward = 1 / (1 + global_cost)<br/>terminated=True und truncated=False<br/>Limit: Reward -1, terminated=False, truncated=True"]
-            S17["Endergebnis in episode.messages schreiben<br/>Reward, Status, Kennzahlen und Abbruchgrund"]
+**Wichtig zum Tianshou-Vorbild:** In älteren Architekturzeichnungen stehen
+`policy.update()`, `policy.process_fn()` und `policy.learn()`. In der bei
+uns verwendeten Version sind **Policy und Algorithmus getrennt**:
+`DiscreteActorPolicy` übernimmt den Vorwärtslauf und die Aktionsauswahl;
+`Reinforce` besitzt `update()`, `_preprocess_batch()` und
+`_update_with_batch()`. Unser `MonteCarloPolicy`-Netz enthält nicht selbst
+die REINFORCE-Lernregel. `MonteCarloModel.predict()` wird in dieser
+Trainingssammelschleife nicht verwendet.
 
-            S0 --> S1 -->|"Aktionsbedarf"| S2 --> S3 --> S4
-            S4 -->|"mindestens ein Kandidat"| S5
-            S5 -->|"ja: direkt waehlen, kein Netzaufruf"| S8
-            S5 -->|"nein"| S6 --> S7
-            S8 --> S9
-            S9 -->|"ja: naechstes Objekt desselben Snapshots"| S4
-            S9 -->|"nein"| S10 --> S11
-            S11 -->|"nein: neu beobachten und entscheiden"| S2
-            S11 -->|"ja"| S12 --> S1
-            S1 -->|"alle Jobs fertig oder simuliertes Zeitlimit"| S13
-            S13 --> S14 --> S15 --> S16 --> S17
-        end
+### Was ist Tianshou, was ist unsere Anbindung?
 
-        W1 --> E0 --> S0
-        E0 -->|"auf erste Anfrage warten"| E2
-        E1 -->|"Index ueber answers an wartende Policy"| S7
-        E1 -->|"auf naechste Nachricht warten"| E2
-        S7 -->|"messages: decision"| E2
-        S7 -->|"Index erhalten"| S8
-        E2 -->|"Entscheidungsanfrage"| E3 --> E4
-        E4 -->|"nein"| E5
-        E4 -->|"ja"| E6 -->|"_EpisodeAbort: max_decisions"| S13
-        S17 -->|"messages: done"| E2
-        E2 -->|"Endergebnis; Simulationsthread beenden lassen"| E7
-        E5 -->|"reset: keine Flags umsetzen"| W3
-        E5 -->|"step: Wrapper durchlaufen"| W2
-        E7 --> W2 --> W3
-    end
+| Baustein | Herkunft und Aufgabe |
+|---|---|
+| `OnPolicyTrainer` | Tianshou: Sammlung starten, Algorithmus aktualisieren, Puffer logisch leeren. |
+| `DiscreteActorPolicy` | Tianshou: unseren Actor aufrufen, Aktionsverteilung bilden und einen Index ziehen. |
+| `Reinforce` und Optimierer-Anbindung | Tianshou: Returns, Loss und Optimiererschritte; PyTorch berechnet die Gradienten und führt Adam aus. |
+| [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigenes trainierbares Actor-Netz auf CUDA. |
+| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Tianshous `Collector` mit eigenen Prüfungen: alle gesammelten Übergänge vorhanden, keine unvollendeten Episoden im Puffer. |
+| `SubprocVectorEnv` | Tianshou: Worker-Prozesse starten und deren Gymnasium-Aufrufe vermitteln. |
+| `GrowingVectorReplayBuffer` in `MonteCarlo/GrowingReplayBuffer.py` | Eigene Erweiterung von Tianshous `VectorReplayBuffer`: getrennte Teilpuffer, die vor dem Überschreiben wachsen; im oben genannten lokalen Arbeitsstand. |
+| [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) → `EpisodeSeedWrapper` (lokal in `Shared/TrainingSetup.py`) → [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Unsere Umgebungsanbindung pro Worker: Abschlussinfos, zyklische Simulations-Seeds und Gymnasium-Schnittstelle zur Fabriksimulation. |
 
-    subgraph ACTOR["4 - Ein gemeinsames Actor-Netz: MonteCarloPolicy auf CUDA"]
-        N0["Beobachtungsarrays in CUDA-Tensoren umwandeln<br/>Batchdimension und Datentypen vorbereiten"]
-        N1["Gelernte Encoder fuer context, jede Entitaetstabelle<br/>und Kandidaten: Linear, Tanh, Linear, Tanh<br/>Je Encoder zwei Schichten, Standardbreite 32"]
-        N2["Belegte Zeilen maskiert zusammenfassen<br/>Mittelwert und Maximum pro Merkmal<br/>ID-Verweise den passenden Entitaetszeilen zuordnen"]
-        N3["Pro Kandidat kombinieren:<br/>Fabrikzusammenfassung, eigene Merkmale<br/>und referenzierte Entitaetsmerkmale"]
-        N4["Gemeinsamer Scorer: Linear, Tanh, Linear<br/>Verborgene Schicht: Standardbreite 64<br/>Ein Logit je Kandidat; unbelegte Plaetze minus Unendlich"]
-        N0 --> N1 --> N2 --> N3 --> N4
-    end
+### Drei Details, die die Grafik vereinfacht
 
-    subgraph LEARN["5 - Lernphase im zentralen Prozess: keine neuen Salabim-Schritte"]
-        L0["OnPolicyTrainer: Reinforce.update()<br/>Ganzen aktuellen Sammelpuffer uebergeben"]
-        L1["Zuerst Returns in Episodenreihenfolge berechnen<br/>gamma=1, Zwischenbelohnungen=0<br/>G je Entscheidung = Endbelohnung ihrer Episode<br/>Keine Return-Standardisierung"]
-        L2["Danach Eintraege mischen und Minibatches bilden<br/>Standardgroesse 64; letzten Rest ggf. anhaengen<br/>Ein Durchlauf ueber die Daten"]
-        L3["Gespeicherte Beobachtungen ERNEUT<br/>durch dasselbe Actor-Netz schicken<br/>Vorwaertslauf fuer die Loss-Berechnung"]
-        L4["Aktuelle Aktionsverteilung berechnen<br/>Wahrscheinlichkeit der DAMALS gespeicherten Aktion<br/>Ein intern neu gezogener Index ist nicht das Lernziel"]
-        L5["REINFORCE-Loss je Minibatch<br/>Loss = -mean(G * log(p_der_gespeicherten_Aktion))"]
-        L6["PyTorch-Optimierer: zero_grad()<br/>loss.backward() berechnet Gradienten<br/>fuer trainierbare Gewichte und Biaswerte"]
-        L7["Adam.step(): ein Parameterupdate pro Minibatch<br/>Vorgegebene Lernrate und interne Moment-Schaetzungen"]
-        L8{"Weitere Minibatches?"}
-        L9["Trainer leert die verwendeten Pufferinhalte<br/>reset_buffer(keep_statistics=True)<br/>Keine alten Trainingsgruppen wiederverwenden"]
-        L10["_update_training_statistics(): Loss und Adam-Schritte lesen<br/>Episoden und Entscheidungseintraege wurden<br/>bereits im Episoden-Hook gezaehlt"]
-        L11{"Gesamtes Episodenbudget erreicht?"}
+- **`epoch_num_steps=1` zählt Umgebungsschritte, nicht Episoden oder
+  Adam-Schritte.** Tianshou prüft dieses Ziel erst nach einem vollständigen
+  Sammel-und-Lern-Durchlauf. Unsere erste nichtleere Episodensammlung
+  erreicht das Ziel bereits. Deshalb enthält ein `execute_epoch()` hier
+  eine Sammlung und deren Lernphase, gegebenenfalls mit vielen Adam-Schritten.
+- **Umgebungsdaten und Netz sind zentral verbunden, aber nicht im selben
+  Prozess.** `SubprocVectorEnv` liegt im Trainingsprozess; die umhüllten
+  `SpineRLEnv`-Instanzen laufen in getrennten Worker-Prozessen. Pro Worker
+  läuft jeweils eine Episode nach der anderen in einem neu gestarteten
+  Simulationsthread. Der Actor bleibt im zentralen Prozess.
+- **Kein eigener Live-Logger wie im Vorbild:** `_EpisodeInfo` liefert am
+  Episodenende einen JSON-Text; der Hook `model._record_episode()` prüft und
+  zählt die Episode. Unser Berichtscode schreibt `manifest.json` vor
+  dem Lernen sowie `model.pt` und `training_report.json` am Abschluss.
+  Nach dem Lernen oder bei Fehlern schließt `collector.close()` im
+  `finally` des Modells die Worker-Umgebungen.
 
-        L0 --> L1 --> L2 --> L3 --> L4 --> L5 --> L6 --> L7 --> L8
-        L8 -->|"ja"| L3
-        L8 -->|"nein"| L9 --> L10 --> L11
-    end
-
-    subgraph FINISH["6 - Abschluss und Fehlerbehandlung"]
-        F0["Collector.close() im finally<br/>Worker-Umgebungen und Simulationsprozesse schliessen<br/>Abbruchsignal weckt ggf. wartende Simulation"]
-        F1{"Wie wurde der Lauf beendet?"}
-        F2["Budget erreicht: fertigen Actor speichern<br/>Strg+C: aktuellen Actor speichern<br/>model.pt und training_report.json"]
-        F3["Anderer Fehler: Fehlerbericht schreiben<br/>Keinen regulaeren Abschluss oder Reward -1 erfinden"]
-        F4["Optionaler eigener Pruefbefehl danach<br/>Gespeichertes Netz mit TrainedPolicy laden<br/>Getrennte Test-Seeds in Salabim vergleichen"]
-        F0 --> F1
-        F1 -->|"regulaer oder Strg+C"| F2
-        F1 -->|"Fehler"| F3
-        F2 -.->|"nicht automatisch Teil von learn()"| F4
-    end
-
-    A6 --> B0
-    A4 -->|"Worker-Prozesse starten"| W0
-    W0 -.->|"Umgebung bereit fuer reset"| W1
-    V0 -->|"reset ueber Prozessgrenze"| W1
-    V1 -->|"step durch die Wrapper"| E1
-    W3 -->|"reset: 2 Rueckgaben; step: 5 Rueckgaben"| V2
-    B2 -.->|"Sammel-Vorwaertslauf in diesem Netz"| N0
-    L3 -.->|"Lern-Vorwaertslauf in demselben Netz"| N0
-    N4 -.->|"Logits fuer Sammlung"| B3
-    N4 -.->|"Logits fuer Lernen"| L4
-    L7 -.->|"aendert die Parameter genau dieses Netzes"| N1
-    L7 -.->|"aendert auch die Scorer-Parameter"| N4
-    B10 -->|"Pruefung bestanden"| L0
-    B10 -->|"unvollstaendige oder verdraengte Daten"| F0
-    S4 -->|"keine Kandidaten: Fehler"| F0
-    E2 -->|"Timeout oder Fehlermeldung"| F0
-    L11 -->|"nein: mit aktualisiertem Actor neu sammeln"| A5
-    L11 -->|"ja"| F0
-    A6 -.->|"Strg+C oder anderer Fehler: finally ausfuehren"| F0
-```
-
-**Pfeile:** Durchgezogene Verbindungen zeigen Ablauf und Datenübergaben.
-Gestrichelte Verbindungen markieren vor allem den gemeinsamen Actor-Zugriff
-und den optionalen späteren Test. Die Vorwärtsläufe in Sammlung und Lernphase
-verwenden dasselbe Netz; sie sind keine zwei Netze und lernen nicht gleichzeitig.
-
-**Details, die im großen Bild leicht verwechselt werden können:**
-
-- `reset()` liefert nur Beobachtung und `info`. `step(index)` liefert zusätzlich
-  Belohnung, `terminated` und `truncated`. Die Auswahl wird zuerst vorgemerkt;
-  erst eine vollständige `PolicyDecision` wird durch die Bridge zugestellt.
-  Ein Entscheidungsschritt muss deshalb keine Simulationszeit verstreichen lassen.
-- Die Worker enthalten die echten CPU-Simulationen. `SubprocVectorEnv` wartet
-  beim Vektorschritt auf Antworten der jeweils angesprochenen Worker.
-  Das ist parallele, aber nicht vollständig asynchrone Sammlung.
-- Das Basisenvironment meldet ein Sicherheitslimit als `truncated=True` mit
-  Belohnung `-1`. Der `EpisodeSeedWrapper` macht daraus nur für das Training
-  einen endgültigen Fehlschlag (`terminated=True`, `truncated=False`).
-  Das ist kein erfolgreicher Fabrikabschluss; der Grund bleibt in `info`.
-- Der `VectorReplayBuffer` dient hier nur der aktuellen Sammlung. Die Returns
-  werden vor dem Mischen berechnet, die Daten nach dem Lernen verworfen.
-  REINFORCE verwendet weder ein Critic-/Target-Netz noch ältere Replay-Gruppen.
-- Beim Lernen ersetzt ein intern neu gezogener Index nicht die gespeicherte
-  Aktion: Der Loss verwendet deren aktuelle Wahrscheinlichkeit. Ein Adam-Schritt
-  aktualisiert das gesamte trainierbare Actor-Netz einschließlich seiner Encoder
-  und seines Scorers. Es gibt keine periodischen Netz-Zwischenstände.
-- Sicherheitslimits sind bewertete Fehlschläge. Programmfehler, fehlerhafte
-  Eingaben und Antwort-Timeouts sind dagegen Fehler und werden nicht einfach
-  in einen Reward von `-1` umgewandelt. Bei `Strg+C` speichert der Aufrufer den
-  aktuellen Actor; bei anderen Fehlern schreibt er einen Fehlerbericht.
+Die Verbindung der Bausteine steht in
+[`create_algorithm()`, `create_collector()` und `create_trainer()`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py).
+Die äußere Wiederholung steht in
+[`MonteCarloModel.learn()`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py).

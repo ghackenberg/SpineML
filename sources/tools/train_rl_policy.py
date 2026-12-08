@@ -1,4 +1,4 @@
-"""Trainiert Tianshou REINFORCE mit der Salabim-Fabrikumgebung."""
+"""Trainiert Monte Carlo oder Dreamer mit der Salabim-Fabrikumgebung."""
 
 from __future__ import annotations
 
@@ -36,92 +36,293 @@ def positive_float(value: str) -> float:
 
 
 def parse_arguments():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--model", type=Path, help="Standard: Beispiel der Optimierungsanwendung.")
-    parser.add_argument("--output", type=Path, default=Path("rl_runs/reinforce"), help="Neuer oder leerer Ausgabeordner.")
-    parser.add_argument("--episodes", type=positive_int, default=100, help="Anzahl vollständiger Episoden einschließlich möglicher Sicherheitsabbrüche.")
+    # Zuerst nur das Verfahren lesen, damit seine Parameter eine eigene Hilfe bekommen.
+    selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    selector.add_argument(
+        "--algorithm", choices=("monte-carlo", "dreamer"), default="monte-carlo",
+        help="Lernverfahren auswählen. Standard: monte-carlo.",
+    )
+    selection, _ = selector.parse_known_args()
+    parser = argparse.ArgumentParser(
+        description=__doc__, allow_abbrev=False, parents=[selector],
+    )
+
+    # #################### GEMEINSAME PARAMETER ####################
+    common = parser.add_argument_group("Gemeinsame Parameter")
+    default_output = Path("rl_runs/reinforce" if selection.algorithm == "monte-carlo" else "rl_runs/dreamer")
+    common.add_argument(
+        "--model", type=Path,
+        help="Datei mit der Fabrikkonfiguration (Layout und Szenario), nicht das trainierte Netz. "
+             "Standard: Beispiel aus der Optimierungsanwendung.",
+    )
+    common.add_argument(
+        "--output", type=Path, default=default_output,
+        help="Neuer oder leerer Ordner für das trainierte Netz, seine Einstellungen und den Abschlussbericht. "
+             f"Standard: {default_output.as_posix()}.",
+    )
+    common.add_argument(
+        "--episodes", type=positive_int, default=100,
+        help="Gesamtzahl realer Simulationsepisoden; eine Episode ist ein Simulationslauf. "
+             "Sicherheitsabbrüche zählen mit, Baseline-Läufe nicht. Standard: 100.",
+    )
     available_workers = os.cpu_count() or 1
-    parser.add_argument("--workers", type=positive_int, default=min(available_workers, 4), help="Getrennte Simulationsprozesse; Standard: höchstens 4.")
-    parser.add_argument("--episodes-per-update", type=positive_int, help="Neue Episoden je Lernphase; Standard: min(workers, episodes).")
-    parser.add_argument("--buffer-size", type=positive_int, help="Plätze für vollständige Episoden der aktuellen Lerngruppe; automatisch pro Worker bemessen. Kein alter Episoden-Replay.")
-    parser.add_argument("--batch-size", type=positive_int, default=64, help="Entscheidungen je Minibatch der Gewichtsänderung.")
-    parser.add_argument("--learning-rate", type=positive_float, default=0.0001)
-    parser.add_argument("--train-seeds", type=nonnegative_int, nargs="+", default=list(range(1, 11)))
-    parser.add_argument("--baseline-seeds", type=nonnegative_int, nargs="+", help="Standard: SEEDS der Optimierungsanwendung.")
-    parser.add_argument("--evaluation-seeds", type=nonnegative_int, nargs="+", help="Reservierte Test-Seeds; Standard: TEST_SEEDS der Anwendung.")
-    parser.add_argument("--seed", type=nonnegative_int, default=0, help="Seed für Netzinitialisierung und Aktionsauswahl.")
-    parser.add_argument("--max-decisions", type=positive_int, default=10_000)
-    parser.add_argument("--max-simulation-time", type=positive_float, default=10_000.0)
-    parser.add_argument("--max-actions", type=positive_int, default=256)
-    parser.add_argument("--max-entities", type=positive_int, default=256)
-    parser.add_argument("--checkpoint-every", type=positive_int, default=10)
-    parser.add_argument("--device", choices=("cuda",), default="cuda", help="Das Netz wird ausschließlich mit CUDA trainiert; Salabim bleibt auf der CPU.")
+    common.add_argument(
+        "--workers", type=positive_int, default=min(available_workers, 4),
+        help="Maximale Anzahl paralleler CPU-Prozesse; jeder enthält eine SpineRLEnv mit Wrappern, "
+             "die nacheinander Simulationsepisoden ausführt. Standard: kleinere Zahl aus CPU-Anzahl und 4.",
+    )
+    common.add_argument(
+        "--train-seeds", type=nonnegative_int, nargs="+", default=list(range(1, 11)),
+        help="Simulations-Zufallsstartwerte (Seeds) für alle Worker und ihre Trainingsepisoden, z. B. "
+             "--train-seeds 1 2 3. Die Liste wird zyklisch verwendet; Worker starten versetzt. Standard: 1 bis 10.",
+    )
+    common.add_argument(
+        "--baseline-seeds", type=nonnegative_int, nargs="+",
+        help="Simulations-Zufallsstartwerte für die Standardheuristik-Läufe vor dem Training. "
+             "Daraus entstehen die vier Zeitreferenzen. Standard: SEEDS aus der Optimierungsanwendung.",
+    )
+    common.add_argument(
+        "--evaluation-seeds", type=nonnegative_int, nargs="+",
+        help="Reservierte Simulations-Seeds für spätere Tests, hier nur gespeichert; getrennt von Trainings- und Baseline-Seeds. "
+             "Standard: TEST_SEEDS aus der Optimierungsanwendung.",
+    )
+    
+    
+    common.add_argument(
+        "--seed", type=nonnegative_int, default=0,
+        help="Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen beziehungsweise Ziehen "
+             "von Lerndaten; nicht der Zufallsstartwert der Simulation. Standard: 0.",
+    )
+
+    common.add_argument(
+        "--max-simulation-time", type=positive_float, default=10_000.0,
+        help="Zeitgrenze pro Episode in simulierten Stunden, nicht in realen Sekunden. Sind am Limit noch "
+             "Jobs unfertig, endet die Episode mit Belohnung -1. Standard: 10000 simulierte Stunden.",
+    )
+    
+    
+    common.add_argument(
+        "--device", choices=("cuda",), default="cuda",
+        help="Rechengerät für die neuronalen Netze: ausschließlich die NVIDIA-GPU über CUDA. "
+             "Die Salabim-Simulationen bleiben auf der CPU; kein CPU-Ersatz für das Netz. Standard: cuda.",
+    )
+
+
+
+
+    # #################### MONTE CARLO ####################
+    if selection.algorithm == "monte-carlo":
+        monte_carlo = parser.add_argument_group("Monte-Carlo-Parameter")
+        monte_carlo.add_argument(
+            "--episodes-per-update", type=positive_int,
+            help="Anzahl neuer abgeschlossener Episoden vor jeder Lernphase; die letzte Gruppe darf kleiner sein. "
+                 "Begrenzt auch die Worker-Anzahl. Standard: kleinere Zahl aus --workers und --episodes.",
+        )
+        
+        monte_carlo.add_argument(
+            "--batch-size", type=positive_int, default=64,
+            help="Gewünschte Anzahl Entscheidungseinträge pro Minibatch für einen Adam-Schritt. "
+                 "Ein letzter Rest kann den vorherigen Minibatch vergrößern. Standard: 64.",
+        )
+        
+        
+        monte_carlo.add_argument(
+            "--learning-rate", type=positive_float, default=0.0001,
+            help="Positive Lernrate für Adam; skaliert die Anpassungen der Actor-Netzgewichte. Standard: 0.0001.",
+        )
+
+    # #################### DREAMER ####################
+    else:
+        
+        
+        dreamer = parser.add_argument_group(
+            "Dreamer-Parameter",
+            "Diese Gruppe ordnet die folgenden Dreamer-Parameter und ist selbst kein Eingabeparameter.",
+        )
+        
+        
+        dreamer.add_argument(
+            "--sequence-length", type=positive_int, default=32,
+            help="Maximale Anzahl aufeinanderfolgender Entscheidungen pro Abschnitt; jeder Abschnitt stammt aus genau einer Episode. "
+                 "Am Episodenende kann der Abschnitt kürzer sein. Standard: 32.",
+        )
+        dreamer.add_argument(
+            "--batch-size", type=positive_int, default=1,
+            help="Anzahl solcher Abschnitte, die gemeinsam für einen Adam-Schritt (ein Netzupdate) verwendet werden. "
+                 "Die Abschnitte können aus unterschiedlichen Episoden stammen; ihre Länge bestimmt --sequence-length. Standard: 1.",
+        )
+        dreamer.add_argument(
+            "--learning-rate", type=positive_float, default=0.0003,
+            help="Positive Lernrate für Adam; skaliert die Anpassungen von Weltmodell, Actor und Critic. Standard: 0.0003.",
+        )
+        dreamer.add_argument(
+            "--imagination-horizon", type=positive_int, default=15,
+            help="Training von Actor und Critic: Länge jeder gedachten Kette im bereits gelernten Weltmodell. "
+                 "Standard: 15-mal nacheinander: Actor wählt eine Aktion, Weltmodell sagt den nächsten Zustand und die Belohnung vorher. Ohne Salabim.",
+        )
+        dreamer.add_argument(
+            "--world-model-updates", type=positive_int, default=10,
+            help="Training des Weltmodells: Anzahl seiner Gewichtsupdates mit gespeicherten echten Salabim-Episoden. "
+                 "Standard: insgesamt 10 Updates; pro Update werden gespeicherte Abschnitte als Lernbatch gezogen.",
+        )
+        dreamer.add_argument(
+            "--imagination-updates", type=positive_int, default=10,
+            help="Training von Actor und Critic: Anzahl gemeinsamer Gewichtsupdates mit gedachten Ketten aus dem bereits gelernten Weltmodell. "
+                 "Standard: insgesamt 10 Updates; Weltmodellgewichte bleiben fest, keine neuen Salabim-Läufe.",
+        )
+
+    # Liest alle Argumente ein und speichert ihre Werte in args.
     args = parser.parse_args()
-    if sys.version_info < (3, 11):
+    # Bricht ab, wenn Monte Carlo gewählt wurde, aber Python älter als Version 3.11 ist.
+    if args.algorithm == "monte-carlo" and sys.version_info < (3, 11):
         parser.error("Tianshou 2 benötigt Python ab 3.11. Bitte die .venv-reinforce mit Python 3.12 verwenden.")
-    if args.episodes_per_update is None:
+    # Dreamer braucht mindestens eine Episode zum Lernen und eine getrennte Episode zur Weltmodellprüfung.
+    if args.algorithm == "dreamer" and args.episodes < 2:
+        parser.error("Dreamer benötigt mindestens zwei Episoden: Lerndaten und eine getrennte Prüfepisode.")
+    # Setzt nur bei Monte Carlo einen Standardwert, falls --episodes-per-update nicht angegeben wurde.
+    if args.algorithm == "monte-carlo" and args.episodes_per_update is None:
+        # Wählt die kleinere Zahl aus angeforderten Workern und gesamtem Episodenbudget.
         args.episodes_per_update = min(args.workers, args.episodes)
+    # set() entfernt doppelte Werte; unterschiedliche Anzahlen bedeuten daher doppelte Trainings-Seeds.
     if len(set(args.train_seeds)) != len(args.train_seeds):
         parser.error("--train-seeds darf keine doppelten Seeds enthalten.")
+    # Bricht ab, wenn der Seed plus größtem Worker-Versatz (workers - 1) den Wert 2**32 erreicht oder überschreitet.
     if args.seed + args.workers - 1 >= 2**32:
         parser.error("Der Trainings-Seed einschließlich Worker-Offsets muss kleiner als 2**32 sein.")
+    # Wandelt den Ausgabeordner in einen absoluten Pfad um; erstellt noch keinen Ordner.
     args.output = args.output.resolve()
+    # exists(): Ziel vorhanden; not is_dir(): Das Ziel ist kein Ordner.
+    # any(iterdir()): Der Ordner enthält mindestens einen Eintrag. Solche Ziele werden nicht überschrieben.
     if args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
         parser.error("Der Ausgabeordner muss neu oder leer sein; vorhandene Modelle werden nicht überschrieben.")
+    # Gibt den Parser und die eingelesenen, geprüften Einstellungen zurück.
     return parser, args
 
 
 def main() -> None:
+
+
+
+    # parser enthält die Eingaberegeln 
+    # args enthält die eingelesenen Werte, z. B. args.algorithm="monte-carlo" und args.episodes=100.
     parser, args = parse_arguments()
-    os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
+
+
+
+
     try:
         import torch
-        import tianshou
-        from SpineML.Control.RLPolicy.Shared.TrainingSupport import (
-            build_artifact_context, calibrate_references, load_app_configuration,
+        
+        
+        if args.algorithm == "monte-carlo":
+            import tianshou
+            from tools.monte_carlo_training import train_monte_carlo as train
+            trainer_name = f"Tianshou {tianshou.__version__}: REINFORCE"
+        
+        
+        else:
+            from SpineML.Control.RLPolicy.Dreamer.CandidateDreamer import CandidateDreamer
+            from tools.dreamer_training import train_dreamer as train
+            trainer_name = "Dreamer: Weltmodell und darauf trainierter Actor/Critic"
+        
+        
+        from SpineML.Control.RLPolicy.Shared.TrainingSetup import (
+            build_training_context, calibrate_references, load_app_configuration,
         )
-        from tools.monte_carlo_training import train_monte_carlo
+        
+        
+        from SpineML.Control.RLPolicy.Shared.RLObservationEncoder import CAPACITY_NAMES
+    
+    
     except ImportError as error:
-        parser.error(f'Trainingspakete fehlen: python -m pip install -e ".[rl-training]"\n{error}')
+        extra = "rl-training" if args.algorithm == "monte-carlo" else "rl-dreamer"
+        parser.error(f'Trainingspakete fehlen: python -m pip install -e ".[{extra}]"\n{error}')
+    
+    
     if not torch.cuda.is_available():
         parser.error("Das Training benötigt eine CUDA-GPU und eine passende CUDA-PyTorch-Installation. Kein CPU-Fallback.")
+    
+    
     try:
+        # Testet CUDA, indem ein Tensor mit dem Wert 1.0 direkt im GPU-Speicher erstellt wird.
         probe = torch.ones(1, device="cuda")
+        # Wartet auf den Abschluss der GPU-Arbeit, damit mögliche CUDA-Fehler hier sichtbar werden.
         torch.cuda.synchronize()
+        # Entfernt die Referenz auf den Testtensor; PyTorch kann seinen Speicher wiederverwenden.
         del probe
+    
+    
     except RuntimeError as error:
         parser.error(f"Die CUDA-GPU ist für Berechnungen nicht verfügbar. Das Training wurde nicht gestartet.\n{error}")
+    
+    
+    # Begrenzt einzelne PyTorch-CPU-Berechnungen auf einen Thread, um CPU-Konkurrenz mit den Simulations-Workern zu verringern.
     torch.set_num_threads(1)
     configuration = load_app_configuration()
+    
+    
+    # train_seeds: Simulations-Zufallsstartwerte für die Episoden, aus denen das Netz lernt.
+    # baseline_seeds: Simulations-Zufallsstartwerte für Standardheuristik-Läufe vor dem Training zur Berechnung der Zeitreferenzen.
+    # evaluation_seeds (test_seeds in der Konfiguration): Simulations-Zufallsstartwerte für spätere Tests der fertigen Policy, ohne Lernen.
+    # seed: Zufallsstartwert für Netz-Anfangsgewichte, zufällige Aktionsauswahl und Mischen/Ziehen der Lerndaten.
     if args.baseline_seeds is None:
         args.baseline_seeds = configuration["baseline_seeds"]
+    
     if args.evaluation_seeds is None:
         args.evaluation_seeds = configuration["test_seeds"]
+    
+    
     for seeds in (args.baseline_seeds, args.evaluation_seeds):
         if not seeds or len(set(seeds)) != len(seeds):
             parser.error("Baseline- und Test-Seeds müssen nichtleere Listen ohne Duplikate sein.")
+    
+    
     for seeds in (args.train_seeds, args.baseline_seeds, args.evaluation_seeds):
         for seed in seeds:
             if not 0 <= seed < 2**64:
                 parser.error("Simulations-Seeds müssen zwischen 0 und 2**64-1 liegen.")
+    
+    
     if set(args.evaluation_seeds) & (set(args.train_seeds) | set(args.baseline_seeds)):
         parser.error("Test-Seeds müssen von Trainings- und Baseline-Seeds getrennt sein.")
+    
+    
+    # Speichert den Startwert für die spätere Laufzeitmessung im Abschlussbericht (Referenzläufe und Training).
     started_at = perf_counter()
     model_file = args.model or configuration["model_file"]
-    print(f"Tianshou {tianshou.__version__}: REINFORCE.", flush=True)
+    print(trainer_name, flush=True)
     print("Referenzen aus vollständigen Standardheuristik-Läufen berechnen ...", flush=True)
+    
+    
+    # Berechnet aus den Standardheuristik-Läufen die vier Zeitreferenzen als Mittelwerte:
+    # Produktionsdauer, Gesamtverspätung, Transportzeit und Werkzeugwechselzeit.
     evaluation, baseline_report = calibrate_references(
         model_file, args.baseline_seeds,
         progress=lambda seed: print(f"  Baseline-Seed {seed}", flush=True),
     )
+    
+    
     env_config = {
-        "max_actions": args.max_actions, "max_entities": args.max_entities,
-        "max_decisions": args.max_decisions, "max_simulation_time": args.max_simulation_time,
+        "max_simulation_time": args.max_simulation_time,
         "response_timeout": 120.0,
     }
-    context = build_artifact_context(model_file, evaluation, env_config)
+    
+    
+    context = build_training_context(model_file, evaluation, env_config)
+    
+    
+    capacities = {}
+    for name in CAPACITY_NAMES:
+        capacities[name] = context["environment"][name]
+    print("Schemaorientierte Netzeingabe: context, entities und candidates.", flush=True)
+    print(f"Automatische Tabellenkapazitäten: {capacities}", flush=True)
+    
+    # Erstellt den Ausgabeordner, in dem später das trainierte Netz und die Berichte gespeichert werden.
     args.output.mkdir(parents=True, exist_ok=True)
-    train_monte_carlo(args, context, baseline_report, started_at)
+
+
+    # Startet den ausgewählten Trainingsablauf (Monte Carlo oder Dreamer): Modell erstellen, Episoden sammeln und lernen.
+    train(args, context, baseline_report, started_at)
 
 
 if __name__ == "__main__":

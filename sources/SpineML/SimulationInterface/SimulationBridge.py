@@ -7,7 +7,9 @@ from ..Configuration import (
     LAYOUTS,
     MACHINES,
     OPERATION_TYPES,
+    ORDERS,
     PRODUCT_TYPES,
+    SCENARIOS,
     TOOL_TYPES,
 )
 from .InterfaceTypes import (
@@ -209,6 +211,8 @@ class SimulationBridge(sim.Component):
             TOOL_TYPES,
             CORRIDORS,
             LAYOUTS,
+            ORDERS,
+            SCENARIOS,
         )
 
     # Sammelt die Zustände aller registrierten Simulationsobjekte und fügt
@@ -235,6 +239,13 @@ class SimulationBridge(sim.Component):
             )
             snapshot["simulation_object_states_by_id"][object_id] = observation
 
+        # Der gemeinsame Generator bereitet Restfolgen vor, bevor irgendeine Policy bewertet.
+        from ..Control.ActionGeneration.ActionGenerator import SpineActionGenerator
+
+        generator = getattr(self.policy, "action_generator", None)
+        if not isinstance(generator, SpineActionGenerator):
+            generator = SpineActionGenerator()
+        generator.prepare_remaining_routes(snapshot)
         self.current_simulation_snapshot = snapshot
         return snapshot
 

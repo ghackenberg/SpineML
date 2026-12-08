@@ -1,13 +1,14 @@
-"""Actor-Netz für das Monte-Carlo-Verfahren REINFORCE von Tianshou."""
+"""Actor-Netz für die schemaorientiert kodierte PolicyObservation."""
 
 from __future__ import annotations
 
+from copy import deepcopy
 from numbers import Integral
 from typing import Any
 
+from gymnasium import spaces
 import numpy as np
 import torch
-from gymnasium import spaces
 from torch import nn
 
 
@@ -18,7 +19,7 @@ def positive_integer(name: str, value: int) -> int:
 
 
 def _create_encoder(input_size: int, embedding_size: int) -> nn.Sequential:
-    """Wandelt Merkmale in einen Vektor mit fester Länge um."""
+    """Berechnet einen gelernten Merkmalsvektor aus einer vollständigen Zahlenzeile."""
     return nn.Sequential(
         nn.Linear(input_size, embedding_size),
         nn.Tanh(),
@@ -28,53 +29,76 @@ def _create_encoder(input_size: int, embedding_size: int) -> nn.Sequential:
 
 
 class MonteCarloPolicy(nn.Module):
-    """Tianshou-Actor mit gepooltem Kontext und einem slotunabhängigen Scorer.
-
-    Die Maske wird vor der Wahrscheinlichkeitsverteilung angewendet. Ein leerer
-    Endzustand darf gespeichert, aber niemals für eine Aktionswahl benutzt werden.
-    """
-
     def __init__(
         self,
         observation_space: spaces.Dict,
         action_space: spaces.Discrete,
         embedding_dim: int = 32,
         hidden_dim: int = 64,
+        *,
+        network_schema: dict,
     ):
         super().__init__()
         self.embedding_dim = positive_integer("embedding_dim", embedding_dim)
         self.hidden_dim = positive_integer("hidden_dim", hidden_dim)
-        if not isinstance(observation_space, spaces.Dict):
-            raise ValueError("REINFORCE benötigt einen Dict-Beobachtungsraum.")
+        self.observation_space = observation_space
+        self.network_schema = deepcopy(network_schema)
+
         if not isinstance(action_space, spaces.Discrete) or action_space.start != 0:
             raise ValueError("REINFORCE benötigt Discrete-Aktionen ab Index 0.")
-        # Eingabefelder des Netzes.
-        observation_fields = (
-            "context",      # Allgemeine Informationen zur aktuellen Entscheidung.
-            "entities",     # Eine Zeile pro Job, Roboter oder Maschine; Spalten sind Merkmale.
-            "entity_mask",  # Welche Objektzeilen sind echt und welche nur Auffüllplätze?
-            "candidates",   # Eine Zeile pro angebotener Aktion; Spalten sind Merkmale.
-            "action_mask",  # Welche Kandidatenplätze sind echt und welche leer?
-        )
-        if set(observation_space.spaces) != set(observation_fields):
-            raise ValueError("Der Beobachtungsraum muss die fünf Kandidatenfelder enthalten.")
-        self.observation_space = observation_space
-        self.max_actions, candidate_size = observation_space["candidates"].shape
-        max_entities, entity_size = observation_space["entities"].shape
-        if observation_space["action_mask"].shape != (self.max_actions,) or action_space.n != self.max_actions:
-            raise ValueError("Aktionsraum, Kandidaten und action_mask müssen gleich groß sein.")
-        if observation_space["entity_mask"].shape != (max_entities,):
-            raise ValueError("entity_mask muss eine Stelle pro Entitätszeile haben.")
+        if set(observation_space.spaces) != {"context", "entities", "candidates"}:
+            raise ValueError("Das Netz benötigt context, entities und candidates.")
+        self.max_actions, candidate_size = observation_space["candidates"]["features"].shape
+        if action_space.n != self.max_actions:
+            raise ValueError("Der Aktionsraum muss eine Stelle pro Kandidatenplatz haben.")
+        if observation_space["candidates"]["mask"].shape != (self.max_actions,):
+            raise ValueError("Die Kandidatenmaske passt nicht zur Kandidatentabelle.")
 
-        self.context_encoder = _create_encoder(observation_space["context"].shape[0], self.embedding_dim)
-        self.entity_encoder = _create_encoder(entity_size, self.embedding_dim)
+        # Alle Tabellen und alle Spalten kommen aus dem gemeinsamen Feldschema.
+        self.table_names = sorted(self.network_schema["tables"])
+        self.table_masks = {}
+        self.entity_encoders = nn.ModuleDict()
+        expected_fields = set()
+        entity_spaces = observation_space["entities"].spaces
+        for name in self.table_names:
+            mask_name = self.network_schema["tables"][name]["mask"]
+            self.table_masks[name] = mask_name
+            expected_fields.add(name)
+            expected_fields.add(mask_name)
+            row_count, width = entity_spaces[name].shape
+            if entity_spaces[mask_name].shape != (row_count,):
+                raise ValueError(f"Die Zeilenmaske von entities.{name} hat die falsche Form.")
+            self.entity_encoders[name] = _create_encoder(width, self.embedding_dim)
+        if set(entity_spaces) != expected_fields:
+            raise ValueError("Entitätstabellen und Netzschema stimmen nicht überein.")
+
+        context_size = observation_space["context"].shape[0]
+        self.context_encoder = _create_encoder(context_size, self.embedding_dim)
         self.candidate_encoder = _create_encoder(candidate_size, self.embedding_dim)
-        # Kontext + Mittelwert/Maximum beider Mengen + der einzelne Kandidat.
+        self.context_references = self.network_schema["context_references"]
+        self.candidate_references = self.network_schema["candidate_references"]
+        self._validate_references(self.context_references, context_size)
+        self._validate_references(self.candidate_references, candidate_size)
+
+        # Allgemeine Zusammenfassung, aktuelles Objekt und Kandidatenbezüge.
+        summary_count = 1 + 2 * len(self.table_names) + 2 + len(self.context_references)
+        input_count = summary_count + 1 + len(self.candidate_references)
         self.scorer = nn.Sequential(
-            nn.Linear(6 * self.embedding_dim, self.hidden_dim),
+            nn.Linear(input_count * self.embedding_dim, self.hidden_dim),
             nn.Tanh(),
             nn.Linear(self.hidden_dim, 1),
         )
+
+    def _validate_references(self, references, source_width):
+        for reference in references:
+            table = reference["table"]
+            if table not in self.table_masks:
+                raise ValueError(f"Unbekannte Zieltabelle im Netzschema: {table!r}.")
+            target_width = self.observation_space["entities"][table].shape[1]
+            if not 0 <= reference["column"] < source_width:
+                raise ValueError("Ungültige Quellspalte im Netzschema.")
+            if not 0 <= reference["target_column"] < target_width:
+                raise ValueError("Ungültige Zielspalte im Netzschema.")
 
     @property
     def device(self) -> torch.device:
@@ -84,67 +108,107 @@ class MonteCarloPolicy(nn.Module):
         self.train(mode)
 
     @staticmethod
-    def _pool(rows: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        # Nur belegte Zeilen gehen in Mittelwert und Maximum ein.
-        row_mask = mask.unsqueeze(-1)
-        row_sum = rows.masked_fill(~row_mask, 0).sum(dim=1)
-        row_count = row_mask.sum(dim=1).clamp_min(1)
-        mean = row_sum / row_count
-        maximum = rows.masked_fill(~row_mask, -torch.inf).amax(dim=1)
-        maximum = maximum.masked_fill(~row_mask.any(dim=1), 0)
+    def _pool(rows: torch.Tensor, mask: torch.Tensor):
+        # Nur belegte Zeilen beeinflussen Mittelwert und Maximum.
+        empty_rows = ~mask.unsqueeze(-1)
+        count = mask.sum(dim=1, keepdim=True)
+        mean = rows.masked_fill(empty_rows, 0).sum(dim=1) / count.clamp_min(1)
+        if rows.shape[1] == 0:
+            return mean, mean
+        maximum = rows.masked_fill(empty_rows, -torch.inf).amax(dim=1)
+        maximum = maximum.masked_fill(count == 0, 0)
         return mean, maximum
 
-    def _observations(self, observation: Any) -> dict[str, torch.Tensor]:
-        result = {}
-        try:
-            unbatched = np.ndim(observation["context"]) == 1
-            for name, field_space in self.observation_space.spaces.items():
-                shape = field_space.shape
-                value = torch.as_tensor(observation[name], device=self.device)
-                if unbatched:
-                    value = value.unsqueeze(0)
-                if value.ndim != len(shape) + 1 or tuple(value.shape[1:]) != shape:
-                    raise ValueError(f"Falsche Form im Beobachtungsfeld {name!r}.")
-                if name.endswith("_mask"):
-                    if not bool(((value == 0) | (value == 1)).all()):
-                        raise ValueError(f"{name} darf nur 0 und 1 enthalten.")
-                    value = value.bool()
-                else:
-                    value = value.float()
-                result[name] = value
-        except (KeyError, TypeError) as error:
-            raise ValueError("Unvollständige Kandidatenbeobachtung.") from error
-        batch_size = result["context"].shape[0]
-        for value in result.values():
-            if value.shape[0] != batch_size:
-                raise ValueError("Alle Beobachtungsfelder benötigen dieselbe Batchgröße.")
-        return result
+    def _convert_observation(self, observation, field_space, unbatched, batch_size, path):
+        if isinstance(field_space, spaces.Dict):
+            if set(observation.keys()) != set(field_space.spaces):
+                raise ValueError(f"Die Felder in {path} passen nicht zum gespeicherten Schema.")
+            result = {}
+            for name, child_space in field_space.spaces.items():
+                result[name] = self._convert_observation(
+                    observation[name], child_space, unbatched, batch_size, f"{path}.{name}",
+                )
+            return result
+
+        value = torch.as_tensor(observation, device=self.device)
+        if unbatched:
+            value = value.unsqueeze(0)
+        if tuple(value.shape[1:]) != field_space.shape or value.shape[0] != batch_size:
+            raise ValueError(f"Falsche Form im Beobachtungsfeld {path}.")
+        is_mask = isinstance(field_space, spaces.MultiBinary)
+        if path == "observation.candidates.mask":
+            is_mask = True
+        for mask_name in self.table_masks.values():
+            if path == f"observation.entities.{mask_name}":
+                is_mask = True
+                break
+        if is_mask:
+            if not bool(((value == 0) | (value == 1)).all()):
+                raise ValueError(f"{path} darf nur 0 und 1 enthalten.")
+            return value.bool()
+        return value.float()
+
+    def _observations(self, observation: Any) -> dict:
+        unbatched = np.ndim(observation["context"]) == 1
+        batch_size = 1 if unbatched else observation["context"].shape[0]
+        return self._convert_observation(
+            observation, self.observation_space, unbatched, batch_size, "observation",
+        )
+
+    def _reference_features(self, source, tables, encoded_tables, masks, reference):
+        # Die Zuordnung folgt einer ID-Spalte des Feldschemas, keiner Bewertungsregel.
+        source_ids = source[..., reference["column"]]
+        if source_ids.ndim == 1:
+            source_ids = source_ids.unsqueeze(1)
+        table = reference["table"]
+        target_ids = tables[table][:, :, reference["target_column"]]
+        matches = (
+            (source_ids.unsqueeze(-1) == target_ids.unsqueeze(1))
+            & (source_ids.unsqueeze(-1) > 0)
+            & masks[table].unsqueeze(1)
+        )
+        return torch.matmul(matches.to(encoded_tables[table].dtype), encoded_tables[table])
 
     def logits(self, observation: Any) -> torch.Tensor:
         values = self._observations(observation)
-        action_mask = values["action_mask"]
+        action_mask = values["candidates"]["mask"]
         if not bool(action_mask.any(dim=1).all()):
             raise ValueError("Eine Aktionswahl benötigt mindestens einen gültigen Kandidaten.")
-        entity_mask = values["entity_mask"]
-        entities = values["entities"].masked_fill(~entity_mask.unsqueeze(-1), 0)
-        candidates = values["candidates"].masked_fill(~action_mask.unsqueeze(-1), 0)
-        for value in (values["context"], entities, candidates):
-            if not bool(torch.isfinite(value).all()):
-                raise ValueError("Aktive Beobachtungsmerkmale müssen endlich sein.")
-        context = self.context_encoder(values["context"])
-        entity_features = self.entity_encoder(entities)
+        candidates = values["candidates"]["features"].masked_fill(~action_mask.unsqueeze(-1), 0)
+        if not bool(torch.isfinite(values["context"]).all()) or not bool(torch.isfinite(candidates).all()):
+            raise ValueError("Aktive Beobachtungsmerkmale müssen endlich sein.")
+
+        tables, encoded_tables, masks = {}, {}, {}
+        parts = [self.context_encoder(values["context"])]
+        for name in self.table_names:
+            mask = values["entities"][self.table_masks[name]]
+            rows = values["entities"][name].masked_fill(~mask.unsqueeze(-1), 0)
+            if not bool(torch.isfinite(rows).all()):
+                raise ValueError(f"Aktive Merkmale in entities.{name} müssen endlich sein.")
+            tables[name], masks[name] = rows, mask
+            features = self.entity_encoders[name](rows)
+            encoded_tables[name] = features
+            mean, maximum = self._pool(features, mask)
+            parts.extend((mean, maximum))
+
         candidate_features = self.candidate_encoder(candidates)
-        entity_mean, entity_maximum = self._pool(entity_features, entity_mask)
-        candidate_mean, candidate_maximum = self._pool(candidate_features, action_mask)
-        summary = torch.cat((
-            context, entity_mean, entity_maximum, candidate_mean, candidate_maximum,
-        ), dim=1)
-        # Jeder Kandidat erhält denselben Kontext und seine eigenen Merkmale.
-        context_per_candidate = summary.unsqueeze(1).expand(-1, self.max_actions, -1)
-        combined_features = torch.cat((context_per_candidate, candidate_features), dim=2)
-        logits = self.scorer(combined_features).squeeze(-1)
-        # Ungültige Kandidaten erhalten exakt Wahrscheinlichkeit 0.
+        mean, maximum = self._pool(candidate_features, action_mask)
+        parts.extend((mean, maximum))
+        for reference in self.context_references:
+            related = self._reference_features(
+                values["context"], tables, encoded_tables, masks, reference,
+            )
+            parts.append(related.squeeze(1))
+        summary = torch.cat(parts, dim=1)
+        summary_per_candidate = summary.unsqueeze(1).expand(-1, self.max_actions, -1)
+        candidate_parts = [summary_per_candidate, candidate_features]
+        for reference in self.candidate_references:
+            candidate_parts.append(self._reference_features(
+                candidates, tables, encoded_tables, masks, reference,
+            ))
+        logits = self.scorer(torch.cat(candidate_parts, dim=2)).squeeze(-1)
         return logits.masked_fill(~action_mask, -torch.inf)
 
+    # Tianshou ruft forward() auf; ein rekurrenter Zustand wird hier nicht verwendet.
     def forward(self, obs: Any, state: Any = None, info: Any = None):
         return self.logits(obs), state

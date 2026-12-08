@@ -1,8 +1,5 @@
-"""Erstellt Tianshous Trainer und getrennte Simulationsprozesse."""
-
 from dataclasses import dataclass
 import json
-import math
 import os
 from time import perf_counter
 
@@ -10,14 +7,14 @@ import gymnasium as gym
 import torch
 from tianshou.algorithm.modelfree.reinforce import DiscreteActorPolicy, Reinforce
 from tianshou.algorithm.optim import AdamOptimizerFactory
-from tianshou.data import Collector, VectorReplayBuffer
+from tianshou.data import Collector
 from tianshou.env import SubprocVectorEnv
 from tianshou.trainer import OnPolicyTrainer, OnPolicyTrainerParams
 
+from .GrowingReplayBuffer import GrowingVectorReplayBuffer
+
 
 class _EpisodeInfo(gym.Wrapper):
-    """Übergibt Abschlusskennzahlen in einer gleichbleibenden info-Struktur."""
-
     def reset(self, **kwargs):
         self.started_at = perf_counter()
         observation, _ = self.env.reset(**kwargs)
@@ -36,8 +33,6 @@ class _EpisodeInfo(gym.Wrapper):
 
 @dataclass(frozen=True)
 class _ProcessEnvironment:
-    """Erzeugt eine Umgebung im Worker-Prozess."""
-
     environment_creator: object
 
     def __call__(self):
@@ -46,15 +41,12 @@ class _ProcessEnvironment:
 
 
 class CompleteEpisodeCollector(Collector):
-    """Verhindert das Lernen aus überschriebenen oder unfertigen Episoden."""
-
     def collect(self, *args, **kwargs):
         statistics = super().collect(*args, **kwargs)
         if len(self.buffer) != statistics.n_collected_steps:
             raise RuntimeError(
-                "Der Sammelpuffer ist zu klein für die vollständigen Episoden. "
-                "--buffer-size erhöhen oder --episodes-per-update verringern. "
-                "Mit diesen unvollständigen Daten wurde nicht trainiert."
+                "Die gespeicherten Entscheidungseinträge stimmen nicht mit der Sammlung überein. "
+                "Mit unvollständigen Episodendaten wurde nicht trainiert."
             )
         if len(self.buffer.unfinished_index()):
             raise RuntimeError("REINFORCE darf hier nur aus vollständigen Episoden lernen.")
@@ -62,12 +54,15 @@ class CompleteEpisodeCollector(Collector):
 
 
 def create_algorithm(model):
-    """Verbindet den Actor mit Tianshous unveränderter REINFORCE-Lernregel."""
+    # Die Tianshou-Hülle macht unser Actor-Netz zu einer RL-Policy mit den Methoden für REINFORCE-Training und stochastische Aktionsauswahl (Exploration).
     policy = DiscreteActorPolicy(
         actor=model.policy,
         action_space=model.action_space,
         observation_space=model.observation_space,
     )
+
+    # Konfiguriert das Lernverfahren: REINFORCE berechnet den Loss, PyTorch dessen Gradienten und Adam passt damit Gewichte und Bias an; die Lernrate skaliert die Anpassung.
+    # Diese Berechnungen erfolgen erst später beim Lernen, nicht beim Erstellen dieses Objekts.
     return Reinforce(
         policy=policy,
         gamma=1.0,
@@ -76,20 +71,28 @@ def create_algorithm(model):
     )
 
 
-def create_collector(model, total_episodes):
-    """Startet die Simulationsprozesse und erstellt den Episodensammler."""
-    worker_count = min(len(model.environment_creators), total_episodes, model.episodes_per_update)
-    if model.buffer_capacity < worker_count:
-        raise ValueError("--buffer-size benötigt mindestens einen Platz pro Worker.")
+def create_collector(model):
+    worker_count = len(model.environment_creators)
+
     worker_creators = []
-    for creator in model.environment_creators[:worker_count]:
+
+    for creator in model.environment_creators:
         worker_creators.append(_ProcessEnvironment(creator))
 
+    #Speichert die gesammelten Erfahrungen.
+    # Nächste Beobachtung wird nicht gespeichert
+    # Ein Teilpuffer pro Worker
+    buffer = GrowingVectorReplayBuffer(worker_count)
+
+    # Startet und verwaltet die Worker-Prozesse mit unseren parallelen Fabriksimulationen.
+    # Die Simulation
     environments = SubprocVectorEnv(worker_creators, context="spawn")
     try:
-        buffer = VectorReplayBuffer(
-            model.buffer_capacity, worker_count, ignore_obs_next=True,
-        )
+
+        #Ein zentraler Collector verbindet
+        # unsere Policy mit den parallelen Fabriksimulationen und
+        # ihren getrennten Pufferbereichen.
+
         return CompleteEpisodeCollector(
             model.algorithm,
             environments,
@@ -101,19 +104,24 @@ def create_collector(model, total_episodes):
         raise
 
 
-def create_trainer(model, collector, total_episodes):
-    """Legt Episoden pro Sammlung und Minibatches pro Lernphase fest."""
+def create_trainer(model, collector):
     parameters = OnPolicyTrainerParams(
+        # Verwendet unseren Collector zum Sammeln der Episodendaten.
         training_collector=collector,
+        # Keine feste Anzahl von Aktionsentscheidungen als Grenze einer Sammlung.
         collection_step_num_env_steps=None,
-        collection_step_num_episodes=min(model.episodes_per_update, total_episodes),
-        max_epochs=math.ceil(total_episodes / model.episodes_per_update),
+        # Vorgesehene Anzahl vollständiger Episoden, die vor einer Lernphase gesammelt werden.
+        collection_step_num_episodes=model.episodes_per_update,
+        # Ein Trainingsabschnitt führt hier eine Sammlung samt Lernphase aus.
         epoch_num_steps=1,
+        # Gewünschte Anzahl von Entscheidungseinträgen pro Minibatch beim Lernen.
         batch_size=model.batch_size,
-        update_step_num_repetitions=1,
+        # Keine ausführliche Konsolenausgabe von Tianshous Trainer.
         verbose=False,
+        # Keinen Fortschrittsbalken von Tianshou anzeigen.
         show_progress=False,
     )
     trainer = OnPolicyTrainer(model.algorithm, parameters)
+
     trainer.reset()
     return trainer

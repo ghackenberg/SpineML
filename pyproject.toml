@@ -29,6 +29,13 @@ rl-training = [
     "torch>=2.8,<3",
     "tianshou==2.0.1",
 ]
+rl-dreamer = [
+    "gymnasium>=1.0,<2",
+    "torch>=2.8,<3",
+    "stable-baselines3==2.9.2",
+    "torchrl==0.14.1",
+    "tensordict==0.14.3",
+]
 
 [tool.setuptools]
 package-dir = {"" = "sources"}

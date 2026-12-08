@@ -6,14 +6,14 @@ import os
 # Vor optionalen PyTorch-Imports setzen; initialisiert selbst noch keine GPU.
 os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
 
-from .Shared.RLCandidatePolicy import DecisionRequest, RLCandidatePolicy
+from .Shared.RLSimulationPolicy import DecisionRequest, RLSimulationPolicy
 from .Shared.RLObservationEncoder import RLObservationEncoder
 from .Shared.RLReward import RLReward
 
 if find_spec("gymnasium") is not None:
     from .Shared.SpineRLEnv import SpineRLEnv
 
-__all__ = ["DecisionRequest", "RLCandidatePolicy", "RLObservationEncoder", "RLReward", "SpineRLEnv"]
+__all__ = ["DecisionRequest", "RLSimulationPolicy", "RLObservationEncoder", "RLReward", "SpineRLEnv"]
 
 
 def __getattr__(name):

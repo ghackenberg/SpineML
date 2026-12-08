@@ -1,0 +1,123 @@
+{
+  "purpose": "RL environment smoke/debug run; no trained neural network",
+  "model_file": "sources/examples/normal/example-5.py",
+  "seed": 1,
+  "policy": "random",
+  "max_decisions": 100000,
+  "max_simulation_time": 10000.0,
+  "global_weights": {
+    "makespan": 5.0,
+    "total_tardiness": 4.0,
+    "total_transport_time": 1.0,
+    "tool_change_time": 1.0,
+    "rework_job_penalty": 3.0,
+    "scrap_job_penalty": 4.0,
+    "downgrade_job_penalty": 3.0
+  },
+  "baseline": {
+    "seeds": [
+      1,
+      2
+    ],
+    "reference_values": {
+      "makespan": 749.3294558067414,
+      "total_tardiness": 7272.565622154984,
+      "total_transport_time": 899.457678115106,
+      "tool_change_time": 127.61610035767262
+    },
+    "elapsed_seconds": 38.03049920000194,
+    "metrics_by_seed": [
+      {
+        "seed": 1,
+        "metrics": {
+          "makespan": 755.7455835538964,
+          "total_tardiness": 7511.807179606574,
+          "total_transport_time": 929.8607149070212,
+          "tool_change_time": 129.19854813920327,
+          "rework_job_count": 0,
+          "scrap_job_count": 1,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 16,
+          "total_defect_count": 8,
+          "total_rework_count": 0,
+          "downgraded_job_count": 7
+        }
+      },
+      {
+        "seed": 2,
+        "metrics": {
+          "makespan": 742.9133280595865,
+          "total_tardiness": 7033.3240647033945,
+          "total_transport_time": 869.0546413231907,
+          "tool_change_time": 126.03365257614198,
+          "rework_job_count": 0,
+          "scrap_job_count": 8,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 14,
+          "total_defect_count": 10,
+          "total_rework_count": 0,
+          "downgraded_job_count": 2
+        }
+      }
+    ]
+  },
+  "episode": {
+    "decisions": 469,
+    "terminated": true,
+    "truncated": false,
+    "simulation_time": 912.0,
+    "reward": 0.06210478425792318,
+    "reward_reason": "completed",
+    "global_cost": 15.101819078011244,
+    "metrics": {
+      "makespan": 910.1116353151294,
+      "total_tardiness": 11421.500048094154,
+      "total_transport_time": 1131.2589611894546,
+      "tool_change_time": 99.66414638490966,
+      "rework_job_count": 2,
+      "scrap_job_count": 2,
+      "unfinished_jobs": 0,
+      "total_jobs": 24,
+      "completed_jobs": 24,
+      "intact_jobs": 21,
+      "total_defect_count": 5,
+      "total_rework_count": 2,
+      "downgraded_job_count": 1
+    },
+    "action_counts": {
+      "release_job": 24,
+      "pick_main_robot": 70,
+      "place_main_robot": 70,
+      "pick_corridor_arm_robot": 119,
+      "place_corridor_arm_robot": 119,
+      "pick_machine_job": 64,
+      "job_rework_on_alternative_machine": 2,
+      "downgrade_product": 1
+    },
+    "observation_shapes": {
+      "context": [
+        24
+      ],
+      "entities": [
+        256,
+        49
+      ],
+      "entity_mask": [
+        256
+      ],
+      "candidates": [
+        256,
+        58
+      ],
+      "action_mask": [
+        256
+      ]
+    },
+    "elapsed_seconds": 27.48713090000092
+  },
+  "total_elapsed_seconds": 65.51831850000599
+}

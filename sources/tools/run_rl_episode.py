@@ -17,13 +17,6 @@ if sys.path[:1] != [str(SOURCES_DIRECTORY)]:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
 
-def positive_int(value: str) -> int:
-    number = int(value)
-    if number <= 0:
-        raise argparse.ArgumentTypeError("Der Wert muss größer als 0 sein.")
-    return number
-
-
 def nonnegative_int(value: str) -> int:
     number = int(value)
     if number < 0:
@@ -36,6 +29,17 @@ def positive_float(value: str) -> float:
     if not math.isfinite(number) or number <= 0:
         raise argparse.ArgumentTypeError("Der Wert muss endlich und größer als 0 sein.")
     return number
+
+
+def observation_shapes(observation: dict) -> dict:
+    """Zeigt die Array-Größen auch innerhalb der drei Beobachtungsgruppen."""
+    shapes = {}
+    for name, value in observation.items():
+        if isinstance(value, dict):
+            shapes[name] = observation_shapes(value)
+        else:
+            shapes[name] = list(value.shape)
+    return shapes
 
 
 def main() -> None:
@@ -53,10 +57,6 @@ def main() -> None:
     parser.add_argument(
         "--policy", choices=("random", "heuristic"), default="random",
         help="Debug-Auswahl: zufällige Nicht-Warteaktion oder vorhandene Heuristik.",
-    )
-    parser.add_argument(
-        "--max-decisions", type=positive_int, default=100000,
-        help="Abbruchgrenze für Entscheidungen (Standard: 100000).",
     )
     parser.add_argument(
         "--max-simulation-time", type=positive_float, default=10000.0,
@@ -84,12 +84,10 @@ def main() -> None:
         HeuristicActionSelector,
     )
     from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
-    from SpineML.Control.HeuristicPolicy.HeuristicPolicyFactory import HeuristicPolicyFactory
     from SpineML.Control.HeuristicPolicy.LocalHeuristicActionEvaluator import (
         LocalHeuristicActionEvaluator,
     )
-    from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
-    from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
+    from SpineML.Control.RLPolicy.Shared.TrainingSetup import calibrate_references
     from SpineML.SimulationInterface.InterfaceTypes import is_wait_action
 
     started_at = perf_counter()
@@ -111,17 +109,11 @@ def main() -> None:
         "diese Läufe sind noch keine RL-Episode.",
         flush=True,
     )
-    baseline_started_at = perf_counter()
-    layout, scenario = load_layout_and_scenario(model_path)
-    baseline_runner = SimulationRunner(layout, scenario)
-    baseline_policy_factory = HeuristicPolicyFactory(weights)
-    baseline_metrics = []
-    for seed in baseline_seeds:
-        print(f"  Baseline mit Seed {seed} ...", flush=True)
-        policy = baseline_policy_factory(seed)
-        baseline_metrics.append(baseline_runner.run_policy(policy, seed))
-    references = evaluation.calculate_baseline_reference_values(baseline_metrics)
-    baseline_seconds = perf_counter() - baseline_started_at
+    evaluation, baseline_report = calibrate_references(
+        model_path, baseline_seeds, global_evaluation=evaluation,
+        progress=lambda seed: print(f"  Baseline mit Seed {seed} ...", flush=True),
+    )
+    baseline_seconds = baseline_report["elapsed_seconds"]
     print(f"Baseline abgeschlossen nach {baseline_seconds:.3f} s.", flush=True)
 
     selection_rng = random.Random(args.seed)
@@ -138,15 +130,12 @@ def main() -> None:
     environment = SpineRLEnv(
         model_path,
         evaluation,
-        max_decisions=args.max_decisions,
         max_simulation_time=args.max_simulation_time,
     )
     try:
         observation, info = environment.reset(seed=args.seed)
-        observation_shapes = {}
-        for name, value in observation.items():
-            observation_shapes[name] = list(value.shape)
-        print(f"Numerische Beobachtungsformen: {observation_shapes}", flush=True)
+        shapes = observation_shapes(observation)
+        print(f"Numerische Beobachtungsformen: {shapes}", flush=True)
         while not terminated and not truncated:
             candidates = info["candidates"]
             valid_indices = []
@@ -206,23 +195,19 @@ def main() -> None:
         environment.close()
 
     episode_seconds = perf_counter() - episode_started_at
-    baseline_metric_reports = []
-    for seed, metrics in zip(baseline_seeds, baseline_metrics):
-        baseline_metric_reports.append({"seed": seed, "metrics": asdict(metrics)})
     report = {
         "purpose": "RL environment smoke/debug run; no trained neural network",
         "model_file": model_path.name,
         "model_sha256": model_sha256,
         "seed": args.seed,
         "policy": args.policy,
-        "max_decisions": args.max_decisions,
         "max_simulation_time": args.max_simulation_time,
         "global_weights": asdict(evaluation.weights),
         "baseline": {
             "seeds": list(baseline_seeds),
-            "reference_values": references,
+            "reference_values": baseline_report["reference_values"],
             "elapsed_seconds": baseline_seconds,
-            "metrics_by_seed": baseline_metric_reports,
+            "metrics_by_seed": baseline_report["metrics_by_seed"],
         },
         "episode": {
             "decisions": decisions,
@@ -234,7 +219,7 @@ def main() -> None:
             "global_cost": info["global_cost"],
             "metrics": info["metrics"],
             "action_counts": dict(action_counts),
-            "observation_shapes": observation_shapes,
+            "observation_shapes": shapes,
             "elapsed_seconds": episode_seconds,
         },
         "total_elapsed_seconds": perf_counter() - started_at,

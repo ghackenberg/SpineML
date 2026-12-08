@@ -7,28 +7,35 @@ from tools.monte_carlo_reports import MonteCarloReports, write_manifest
 
 def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: float) -> None:
     from SpineML.Control.RLPolicy.MonteCarlo.MonteCarloModel import MonteCarloModel
-    from SpineML.Control.RLPolicy.Shared.TrainingSupport import EnvironmentCreator
+    from SpineML.Control.RLPolicy.Shared.TrainingSetup import EnvironmentCreator
 
+    # Legt vor dem Training den absoluten Speicherpfad fest; Netz und Abschlussbericht werden dort am Trainingsende gespeichert.
     output = args.output.resolve()
+    # Anzahl paralleler CPU-Worker: kleinster Wert aus gewünschter Workeranzahl, Gesamt-Episoden und Episoden pro Lernphase.
     active_workers = min(args.workers, args.episodes, args.episodes_per_update)
+    
+    
     environment_creators = []
-    for rank in range(active_workers):
+    for worker_number in range(active_workers):
         environment_creators.append(EnvironmentCreator(
-            context["model_file"], context, context["environment"],
-            tuple(args.train_seeds), rank,
+            context["model_file"],     # Pfad zur Fabrikkonfigurationsdatei.
+            context,                  # Trainingsdictionary mit Fabrikkonfiguration, Bewertung, Umgebungseinstellungen und Netzeingabebeschreibung; keine Netzgewichte.
+            context["environment"],   # RL-Umgebungseinstellungen: Zeitgrenze, Antwortwartezeit und Eingabekapazitäten.
+            tuple(args.train_seeds),  # Simulations-Seeds für die Trainingsepisoden, z. B. (1, 2, 3).
+            worker_number,            # Nummer dieses Workers: 0, 1, 2, ...
         ))
 
-    # Nur die Ein- und Ausgabegrößen lesen; echte Episoden laufen in eigenen Prozessen.
+    # Erstellt eine Hilfsumgebung, um Beobachtungsraum, Aktionsraum und Tabellenverknüpfungen auszulesen; startet keine Episode.
     environment = environment_creators[0]()
     try:
+        # Erstellt das MonteCarloModel mit einem dazu passenden, noch untrainierten Actor-Netz; das Lernen beginnt erst bei model.learn(...).
         model = MonteCarloModel(
             environment.observation_space, environment.action_space,
+            network_schema=environment.unwrapped.encoder.network_schema,
             environment_creators=environment_creators,
             learning_rate=args.learning_rate,
             batch_size=args.batch_size,
             episodes_per_update=args.episodes_per_update,
-            buffer_capacity=args.buffer_size,
-            max_decisions=args.max_decisions,
             device=args.device,
             seed=args.seed,
         )
@@ -42,21 +49,18 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
           f"Simulationsprozessen; nach jeweils höchstens {args.episodes_per_update} "
           "Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.", flush=True)
     print(f"Netzberechnungen auf {model.device}; PyTorch {runtime['torch_version']}.", flush=True)
-    report = None
     interrupted = False
     try:
         try:
-            model.learn(args.episodes, on_episode=reports.on_episode, on_update=reports.on_update)
+            model.learn(args.episodes)
         except KeyboardInterrupt:
             interrupted = True
             print("Training unterbrochen; aktuellen Netzstand speichern ...", flush=True)
         model.save(output / "model.pt")
         report = reports.finished_report(model, interrupted)
     except BaseException as error:
-        report = reports.failed_report(model, error)
+        reports.write_report(reports.failed_report(model, error))
         raise
-    finally:
-        if report is not None:
-            reports.write_report(report)
+    reports.write_report(report)
     print(f"Modell und Berichte gespeichert: {output}", flush=True)
     print(f'Prüfen: python sources/tools/evaluate_rl_policy.py --run-dir "{output}"', flush=True)

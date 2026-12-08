@@ -1,4 +1,4 @@
-"""Vergleicht eine Tianshou-REINFORCE-Policy auf unbenutzten Test-Seeds."""
+"""Vergleicht eine Monte-Carlo- oder Dreamer-Policy auf unbenutzten Test-Seeds."""
 
 from __future__ import annotations
 
@@ -49,7 +49,8 @@ def main() -> None:
         checkpoint = training_checkpoint_path(directory, manifest, checkpoint_file=args.checkpoint)
         algorithm_class, policy_class = training_algorithm_classes(manifest)
     except (ImportError, ValueError) as error:
-        parser.error(str(error))
+        extra = "rl-dreamer" if manifest.get("algorithm") == "Dreamer" else "rl-training"
+        parser.error(f'{error}\nPakete installieren: python -m pip install -e ".[{extra}]"')
     seeds = args.seeds
     if not seeds:
         seeds = manifest.get("evaluation_seeds", [])
@@ -69,7 +70,7 @@ def main() -> None:
         import numpy as np
         import torch
         from SpineML.Control.RLPolicy.Shared.SpineRLEnv import SpineRLEnv
-        from SpineML.Control.RLPolicy.Shared.TrainingSupport import evaluation_from_context, validate_artifact_context
+        from SpineML.Control.RLPolicy.Shared.TrainingSetup import validate_training_context
         from SpineML.Control.RandomPolicy.RandomPolicy import RandomPolicy
         from SpineML.Control.HeuristicPolicy.HeuristicPolicyFactory import HeuristicPolicyFactory
         from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
@@ -77,7 +78,8 @@ def main() -> None:
         from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
         from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
     except ImportError as error:
-        parser.error(f'Trainingspakete fehlen. Installieren: python -m pip install -e ".[rl-training]"\n{error}')
+        extra = "rl-dreamer" if manifest.get("algorithm") == "Dreamer" else "rl-training"
+        parser.error(f'Trainingspakete fehlen. Installieren: python -m pip install -e ".[{extra}]"\n{error}')
     if not torch.cuda.is_available():
         parser.error("NN-Vorhersagen benötigen eine CUDA-GPU und CUDA-PyTorch. Kein CPU-Fallback.")
     device = torch.device("cuda")
@@ -89,11 +91,10 @@ def main() -> None:
         parser.error(f"Die CUDA-GPU ist für NN-Vorhersagen nicht verfügbar. Die Auswertung wurde nicht gestartet.\n{error}")
     gpu_index = torch.cuda.current_device()
     algorithm = manifest["algorithm"]
-    policy_name = "RL (Tianshou REINFORCE)"
+    policy_name = "RL (Dreamer)" if algorithm == "Dreamer" else "RL (Tianshou REINFORCE)"
     torch.set_num_threads(1)
     context = manifest["artifact_context"]
-    model_path = validate_artifact_context(context, args.model)
-    evaluation = evaluation_from_context(context)
+    model_path, evaluation, env_config = validate_training_context(context, args.model)
     optimized_weights = None
     optimized_source = None
     if args.optimized_weights:
@@ -128,10 +129,13 @@ def main() -> None:
     if not isinstance(network.policy, policy_class):
         parser.error("Der Checkpoint enthält nicht die im Manifest angegebene Netzklasse.")
     network.policy.set_training_mode(False)
-    environment = SpineRLEnv(model_path, evaluation, **context["environment"])
+    environment = SpineRLEnv(model_path, evaluation, **env_config)
     if network.observation_space != environment.observation_space or network.action_space != environment.action_space:
         environment.close()
         parser.error("Beobachtungs- oder Aktionsraum passt nicht zur gespeicherten Konfiguration.")
+    if network.network_schema != environment.encoder.network_schema:
+        environment.close()
+        parser.error("Die gespeicherte Feldzuordnung passt nicht zum aktuellen Encoder.")
     results = []
     started_at = perf_counter()
 
@@ -198,7 +202,7 @@ def main() -> None:
                 self.last_metrics = super().collect_global_metrics(sim_layout, sim_scenario, simulation_end_time)
                 return self.last_metrics
 
-        runner = ComparisonRunner(layout, scenario, till=context["environment"]["max_simulation_time"])
+        runner = ComparisonRunner(layout, scenario, till=env_config["max_simulation_time"])
         comparisons = [("Random", RandomPolicy), ("Heuristic (default)", HeuristicPolicyFactory())]
         if optimized_weights is not None:
             comparisons.append(("Heuristic (optimized)", HeuristicPolicyFactory(optimized_weights)))

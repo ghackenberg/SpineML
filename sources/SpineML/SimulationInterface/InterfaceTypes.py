@@ -37,6 +37,11 @@ class SimulationObjectObserver:
     @staticmethod
     # Erstellt die vollständige Policy-Beobachtung für einen Auftragsjob.
     def observe_order_job(job: SimOrderJob, time: float) -> dict[str, object]:
+        processing_state = job.processing_state.get()
+        # Ein Statuswort ist keine Produkt-ID. Qualität und weitere Zustände bleiben eigene Felder.
+        processing_product_type_id = None
+        if processing_state not in (None, "unconfigured", "defect"):
+            processing_product_type_id = processing_state
         observation = {
             "object_type": "order_job",
             "object_id": SimulationObjectObserver.job_id(job),
@@ -65,10 +70,15 @@ class SimulationObjectObserver:
 
         observation.update({
             "queue_priority": job.queue_priority,
-            "processing_state": job.processing_state.get(),
+            "processing_state": processing_state,
+            "processing_product_type_id": processing_product_type_id,
             "general_state": job.general_state.get(),
             "due_state": job.due_state.get(),
             "defect_detected_time": job.defect_detected_time,
+            # Ereigniszähler dieses Jobs, einschließlich wiederholter Defekte und Nacharbeiten.
+            "defect_count": job.defect_count,
+            "rework_count": job.rework_count,
+            "scrap_count": job.scrap_count,
         })
         if job.defect_operation is None:
             observation["defect_operation_id"] = None
@@ -176,6 +186,9 @@ class SimulationObjectObserver:
             "is_empty": current_job is None,
             "is_moving": robot.state_move.get() not in ["waiting", "idle"],
             "movement_speed": robot.configured_movement_speed,
+            # Zuletzt gezogener Bewegungsfaktor und aktuelle Geschwindigkeit (im Stillstand 0).
+            "movement_speed_multiplier": robot.movement_speed_multiplier,
+            "effective_movement_speed": robot.movement_speed,
             "current_job_summary": SimulationObjectObserver.observe_job_summary(current_job),
             "current_job_id": SimulationObjectObserver.job_id(current_job),
         }
@@ -213,16 +226,6 @@ class SimulationObjectObserver:
             observation["current_job_selected_machine_id"] = None
         else:
             observation["current_job_selected_machine_id"] = current_job.selected_machine.name
-
-        if current_job is not None:
-            observation["remaining_operation_count"] = None
-        else:
-            observation["remaining_operation_count"] = 0
-
-        if current_job is None or current_job.selected_machine is None:
-            observation["remaining_machine_count"] = 0
-        else:
-            observation["remaining_machine_count"] = 1
 
         if next_operation is None:
             observation["next_operation_id"] = None
@@ -307,6 +310,9 @@ class SimulationObjectObserver:
             "is_empty": current_job is None,
             "is_moving": robot.state_move.get() not in ["waiting", "idle"],
             "movement_speed": robot.configured_movement_speed,
+            # Zuletzt gezogener Bewegungsfaktor und aktuelle Geschwindigkeit (im Stillstand 0).
+            "movement_speed_multiplier": robot.movement_speed_multiplier,
+            "effective_movement_speed": robot.movement_speed,
             "current_job_summary": SimulationObjectObserver.observe_job_summary(current_job),
             "current_job_id": SimulationObjectObserver.job_id(current_job),
         }
@@ -344,16 +350,6 @@ class SimulationObjectObserver:
             observation["current_job_defect_machine_id"] = None
         else:
             observation["current_job_defect_machine_id"] = current_job.defect_machine.name
-
-        if current_job is not None:
-            observation["remaining_operation_count"] = None
-        else:
-            observation["remaining_operation_count"] = 0
-
-        if current_job is None or current_job.selected_machine is None:
-            observation["remaining_machine_count"] = 0
-        else:
-            observation["remaining_machine_count"] = 1
 
         observation["machine_names"] = []
         for machine in robot.machines:
@@ -431,6 +427,7 @@ class SimulationObjectObserver:
             "left": machine.machine.left,
             "state": machine.state.get(),
             "processing_speed_factor": machine.processing_speed_factor,
+            "processing_variation": machine.processing_variation,
             "defect_probability": machine.defect_probability,
             "is_idle": machine.current_job is None and machine.state.get() == "waiting",
             "has_current_job": machine.current_job is not None,
@@ -476,16 +473,6 @@ class SimulationObjectObserver:
             observation["current_job_general_state"] = None
         else:
             observation["current_job_general_state"] = current_job.general_state.get()
-
-        if current_job is not None:
-            observation["remaining_operation_count"] = None
-        else:
-            observation["remaining_operation_count"] = 0
-
-        if current_job is None or current_job.selected_machine is None:
-            observation["remaining_machine_count"] = 0
-        else:
-            observation["remaining_machine_count"] = 1
 
         if next_operation is None:
             observation["next_operation_id"] = None
@@ -578,11 +565,16 @@ class SimulationObjectObserver:
     def observe_job_summary(job: SimOrderJob | None) -> dict[str, object] | None:
         if job is None:
             return None
+        processing_state = job.processing_state.get()
+        processing_product_type_id = None
+        if processing_state not in (None, "unconfigured", "defect"):
+            processing_product_type_id = processing_state
         observation = {
             "job_id": SimulationObjectObserver.job_id(job),
             "order_name": job.order.name,
             "number": job.number,
-            "processing_state": job.processing_state.get(),
+            "processing_state": processing_state,
+            "processing_product_type_id": processing_product_type_id,
             "general_state": job.general_state.get(),
             "target_product_type_name": job.order.product_type.name,
             "target_product_weight": job.order.product_type.weight,
@@ -591,6 +583,10 @@ class SimulationObjectObserver:
             "released": job.released,
             "downgraded": job.downgraded,
             "queue_priority": job.queue_priority,
+            # Dieselben Ereigniszähler wie in der vollständigen Jobbeobachtung.
+            "defect_count": job.defect_count,
+            "rework_count": job.rework_count,
+            "scrap_count": job.scrap_count,
         }
         if job.selected_operation is None:
             observation["selected_operation_id"] = None
@@ -627,6 +623,8 @@ class ConfigurationObjectObserver:
         tool_types: list[Any],
         corridors: list[Any],
         layouts: list[Any],
+        orders: list[Any] = (),
+        scenarios: list[Any] = (),
     ) -> dict[str, object]:
         configuration_maxima = {}
         if operation_types:
@@ -734,6 +732,26 @@ class ConfigurationObjectObserver:
                 layout_model["corridor_ids"].append(corridor.name)
             layouts_by_id[layout_id] = layout_model
 
+        orders_by_id = {}
+        for order in orders:
+            orders_by_id[order.name] = {
+                "order_id": order.name,
+                "scenario_id": order.scenario.name,
+                "product_type_id": order.product_type.name,
+                "quantity": order.quantity,
+                "earliest_start_time": order.earliest_start_time,
+                "latest_end_time": order.latest_end_time,
+            }
+        scenarios_by_id = {}
+        for scenario in scenarios:
+            order_ids = []
+            for order in scenario.orders:
+                order_ids.append(order.name)
+            scenarios_by_id[scenario.name] = {
+                "scenario_id": scenario.name,
+                "order_ids": order_ids,
+            }
+
         return {
             "configuration_maxima": configuration_maxima,
             "product_types_by_id": product_types_by_id,
@@ -742,6 +760,8 @@ class ConfigurationObjectObserver:
             "tools_by_id": tools_by_id,
             "corridors_by_id": corridors_by_id,
             "layouts_by_id": layouts_by_id,
+            "orders_by_id": orders_by_id,
+            "scenarios_by_id": scenarios_by_id,
         }
 
 

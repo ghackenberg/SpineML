@@ -22,46 +22,33 @@ class RLReward:
     )
 
     def __init__(self, global_evaluation: GlobalSimulationEvaluation) -> None:
-        # Gewichte und Referenzen bleiben während der Episode unverändert.
-        weight_values = {}
-        for name, value in asdict(global_evaluation.weights).items():
-            message = f"Das globale Gewicht {name!r} muss endlich und nichtnegativ sein."
+        weights = asdict(global_evaluation.weights)
+        for name, value in weights.items():
             try:
-                numeric_value = float(value)
+                value = float(value)
+                if not math.isfinite(value) or value < 0:
+                    raise ValueError
             except (TypeError, ValueError) as error:
-                raise ValueError(message) from error
-            if not math.isfinite(numeric_value) or numeric_value < 0.0:
-                raise ValueError(message)
-            weight_values[name] = numeric_value
+                raise ValueError(f"Gewicht {name!r} muss endlich und mindestens 0 sein.") from error
+            weights[name] = value
 
-        references = global_evaluation.baseline_reference_values
-        if references is None:
-            raise ValueError(
-                "RLReward benötigt feste positive Baseline-Referenzwerte. "
-                "Vorher calculate_baseline_reference_values(...) auf der "
-                "GlobalSimulationEvaluation aufrufen oder ihre vier "
-                "baseline_reference_values ausdrücklich übergeben."
-            )
+        baseline = global_evaluation.baseline_reference_values
+        if baseline is None:
+            raise ValueError("Vor RLReward müssen die Baseline-Referenzwerte feststehen.")
 
-        reference_values = {}
+        references = {}
         for name in self._REFERENCE_NAMES:
-            if name not in references:
-                raise ValueError(
-                    f"Der Baseline-Referenzwert {name!r} fehlt. "
-                    "RLReward benötigt alle vier Zeitreferenzen vor Episodenbeginn."
-                )
-            message = f"Der Baseline-Referenzwert {name!r} muss endlich und größer als 0 sein."
             try:
-                numeric_value = float(references[name])
-            except (TypeError, ValueError) as error:
-                raise ValueError(message) from error
-            if not math.isfinite(numeric_value) or numeric_value <= 0.0:
-                raise ValueError(message)
-            reference_values[name] = numeric_value
+                value = float(baseline[name])
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"Referenzwert {name!r} muss vorhanden, endlich und größer als 0 sein.") from error
+            references[name] = value
 
         self._evaluation = GlobalSimulationEvaluation(
-            GlobalSimulationWeights(**weight_values),
-            baseline_reference_values=reference_values,
+            GlobalSimulationWeights(**weights),
+            baseline_reference_values=references,
         )
 
     def evaluate(
@@ -91,13 +78,11 @@ class RLReward:
             raise ValueError("Die globalen RL-Kosten müssen endlich und nichtnegativ sein.")
 
         if truncated:
-            # Jeder endliche vollständige Lauf bleibt strikt besser als ein Abbruch.
             return -1.0, {
                 "global_cost": global_cost,
                 "reward_reason": "truncated",
             }
 
-        # Die monotone Umrechnung erhält die Rangfolge der unveränderten globalen Kosten.
         return 1.0 / (1.0 + global_cost), {
             "global_cost": global_cost,
             "reward_reason": "completed",

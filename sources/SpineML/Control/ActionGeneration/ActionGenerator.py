@@ -1,3 +1,5 @@
+import math
+
 from ...SimulationInterface.InterfaceTypes import ActionGenerator, PolicyObservation
 
 SCORE_MAX = 1.0
@@ -13,13 +15,169 @@ class SpineActionGenerator(ActionGenerator):
     @staticmethod
     def calculate_edd_priority(latest_end_time: float, current_time: float) -> float:
         """Berechnet die gemeinsame EDD-Priorität aus Deadline und aktueller Zeit."""
+        if math.isnan(latest_end_time) or math.isnan(current_time):
+            raise ValueError("Deadline und aktuelle Zeit dürfen nicht NaN sein.")
         time_until_deadline = latest_end_time - current_time
+        if math.isnan(time_until_deadline):
+            raise ValueError("Deadline und aktuelle Zeit ergeben keine eindeutige Restzeit.")
         if time_until_deadline >= 0:
             return EDD_AT_DEADLINE * (1.0 / (1.0 + float(time_until_deadline)))
         overdue_time = float(-time_until_deadline)
+        if math.isinf(overdue_time):
+            return SCORE_MAX
         return EDD_AT_DEADLINE + (
             SCORE_MAX - EDD_AT_DEADLINE
         ) * (overdue_time / (1.0 + overdue_time))
+
+    def _operation_machine_routes(
+        self, start_product, target_product, layout_id, model, *, first_operation_id=None,
+    ) -> list[dict]:
+        """Berechnet eine gemeinsame Routenabfrage höchstens einmal je vorbereitetem Snapshot."""
+        key = (start_product, target_product, layout_id, first_operation_id)
+        prepared = getattr(self, "_prepared_route_model", None) is model
+        if prepared and key in self._prepared_route_queries:
+            return self._prepared_route_queries[key]
+
+        if first_operation_id is None:
+            operation_sequences = self.calculate_operation_sequences_between(
+                start_product, target_product, model,
+            )
+        else:
+            # Nacharbeit beginnt mit der Wiederholung und nicht mit einem zweiten
+            # normalen Weg zum Eingangsprodukt der fehlgeschlagenen Operation.
+            operation = model["operations_by_id"][first_operation_id]
+            remaining_sequences = self.calculate_operation_sequences_between(
+                operation["produces_product_type_id"], target_product, model,
+            )
+            operation_sequences = []
+            for remaining_sequence in remaining_sequences:
+                operation_sequences.append([first_operation_id] + remaining_sequence)
+
+        routes = []
+        for operation_sequence in operation_sequences:
+            if not operation_sequence:
+                continue
+            machine_sequences = self.calculate_machine_sequences_from_operation_sequence(
+                list(operation_sequence), layout_id, model,
+            )
+            for machine_sequence in machine_sequences:
+                routes.append({
+                    "operation_sequence": list(operation_sequence),
+                    "machine_sequence": list(machine_sequence),
+                    "next_operation_id": operation_sequence[0],
+                    "next_machine_id": machine_sequence[0],
+                })
+        if prepared:
+            self._prepared_route_queries[key] = routes
+        return routes
+
+    @staticmethod
+    def _copy_route_options(routes):
+        # Aufrufer erhalten eigene Listen, damit sie den gemeinsamen Bestand nicht verändern.
+        copies = []
+        for route in routes:
+            copied = dict(route)
+            copied["operation_sequence"] = list(route["operation_sequence"])
+            copied["machine_sequence"] = list(route["machine_sequence"])
+            copies.append(copied)
+        return copies
+
+    def remaining_routes_for_job(self, job: dict, model: dict) -> list[dict]:
+        """Liefert vollständige technisch mögliche Restfolgen, ohne eine davon auszuwählen."""
+        target_product = job.get("target_product_type_id", job.get("target_product_type_name"))
+        current_product = job["processing_state"]
+        if (
+            job.get("completed_time") is not None
+            or job["general_state"] == "scrap"
+            or job["downgraded"]
+            or (current_product == target_product and job["general_state"] != "defect")
+        ):
+            return []
+
+        selected_operation = job.get("selected_operation_id")
+        selected_machine = job.get("selected_machine_id")
+        fixed_operation = None
+        fixed_machine = None
+        rework_operation = None
+
+        if job["general_state"] == "defect":
+            if not self.rework_is_technically_possible(job):
+                return []
+            fixed_operation = job["defect_operation_id"]
+            operation = model["operations_by_id"][fixed_operation]
+            current_product = operation["consumes_product_type_id"]
+            rework_operation = fixed_operation
+            if job.get("defect_recovery_strategy") in (
+                "rework_on_defect_machine", "rework_on_alternative_machine",
+            ):
+                fixed_operation = selected_operation
+                fixed_machine = selected_machine
+                rework_operation = selected_operation
+        elif current_product == "unconfigured":
+            # Dieselbe Eingangsproduktwahl wie in der angebotenen release_job-Aktion.
+            operation_sequences = self.calculate_operation_sequences(target_product, model)
+            if not operation_sequences:
+                current_product = target_product
+            else:
+                first_operation = model["operations_by_id"][operation_sequences[0][0]]
+                current_product = first_operation["consumes_product_type_id"]
+
+        if current_product == target_product and rework_operation is None:
+            return []
+
+        # Eine bereits zugeordnete, noch nicht ausgeführte Operation bleibt die erste.
+        # Eine abgeschlossene Auswahl darf dagegen keine frühere Route festhalten.
+        if fixed_operation is None and selected_operation is not None:
+            operation = model["operations_by_id"][selected_operation]
+            if operation["consumes_product_type_id"] == current_product:
+                fixed_operation = selected_operation
+                fixed_machine = selected_machine
+
+        route_options = self._operation_machine_routes(
+            current_product, target_product, job["layout_id"], model,
+            first_operation_id=rework_operation,
+        )
+        routes = []
+        for route in route_options:
+            if fixed_operation is not None and route["next_operation_id"] != fixed_operation:
+                continue
+            if fixed_machine is not None and route["next_machine_id"] != fixed_machine:
+                continue
+            routes.append({
+                "operation_sequence": list(route["operation_sequence"]),
+                "machine_sequence": list(route["machine_sequence"]),
+                "remaining_operation_count": len(route["operation_sequence"]),
+                # Maschineneinsätze zählen: dieselbe Maschine kann mehrmals vorkommen.
+                "remaining_machine_count": len(route["machine_sequence"]),
+            })
+        return routes
+
+    def prepare_remaining_routes(self, snapshot: dict) -> None:
+        """Ergänzt gemeinsame Routeninformationen für jede Policy, nicht nur die Heuristik."""
+        model = snapshot["configuration_model"]
+        # Nur Abfragen dieses Snapshots teilen Ergebnisse. Der nächste Snapshot
+        # beginnt neu; es wird weder eine Route festgelegt noch dauerhaft gespeichert.
+        self._prepared_route_model = model
+        self._prepared_route_queries = {}
+        routes_by_job_id = {}
+        prepared = {}
+        for state in snapshot["simulation_object_states_by_id"].values():
+            if state["object_type"] != "order_job":
+                continue
+            job_id = state["job_id"]
+            # Gleichartige Jobs benötigen innerhalb dieses Snapshots dieselbe Berechnung.
+            key = (
+                state["layout_id"], state["target_product_type_id"], state["processing_state"],
+                state["general_state"], state["downgraded"], state["completed_time"] is not None,
+                state["selected_operation_id"], state["selected_machine_id"],
+                state["defect_operation_id"], state["defect_severity"], state["defect_recovery_strategy"],
+            )
+            if key not in prepared:
+                prepared[key] = self.remaining_routes_for_job(state, model)
+            routes_by_job_id[job_id] = prepared[key]
+
+        # Restanzahlen gehören zur jeweiligen Route, nicht zur Jobzusammenfassung.
+        snapshot["remaining_routes_by_job_id"] = routes_by_job_id
 
 
     # Erzeugt technisch mögliche Aktionskandidaten und verhindert doppelte Einträge.
@@ -237,35 +395,17 @@ class SpineActionGenerator(ActionGenerator):
         if defect_operation is None:
             return []
 
-        # Berechnet den weiteren Weg nach der wiederholten defect operation bis zum Zielprodukt.
-        # Die ID der defect operation wird anschließend vorne an jede Route angefügt.
-        remaining_operation_sequences = self.calculate_operation_sequences_between(
-            defect_operation["produces_product_type_id"],
-            target_product_type_id,
-            model,
+        # Dieselben vollständigen Nacharbeitsrouten wie bei der Beobachtungsaufbereitung.
+        prepared_routes = self._operation_machine_routes(
+            defect_operation["consumes_product_type_id"], target_product_type_id,
+            layout_id, model, first_operation_id=defect_operation_id,
         )
-
         route_options = []
-        for remaining_operation_sequence in remaining_operation_sequences:
-            # Setzt die defect operation vor die Restfolge; die Liste enthält nur Operations-IDs.
-            operation_sequence = [defect_operation_id]
-            operation_sequence.extend(remaining_operation_sequence)
-            machine_sequences = self.calculate_machine_sequences_from_operation_sequence(
-                list(operation_sequence),
-                layout_id,
-                model,
-            )
-            for machine_sequence in machine_sequences:
-                # Überspringt leere Folgen und Routen, die die Defektmaschine erneut verwenden.
-                if not machine_sequence or machine_sequence[0] == defect_machine_id:
-                    continue
-                route_options.append({
-                    "operation_sequence": list(operation_sequence),
-                    "machine_sequence": list(machine_sequence),
-                    "next_operation_id": operation_sequence[0],
-                    "next_machine_id": machine_sequence[0],
-                })
-        return route_options
+        for route in prepared_routes:
+            # Die Alternative darf nicht erneut auf der Defektmaschine beginnen.
+            if route["next_machine_id"] != defect_machine_id:
+                route_options.append(route)
+        return self._copy_route_options(route_options)
 
 
     # Prüft, ob ein Job die normale Produktionsroute nicht verwenden darf.
@@ -333,30 +473,12 @@ class SpineActionGenerator(ActionGenerator):
         if current_product_type_id == target_product_type_id:
             return []
 
-        # Ab hier werden nur normale Produktionsrouten für gültige, intakte Jobs berechnet.
-        route_options = []
-        # Ermittelt alle möglichen Operationsfolgen bis zum Zielprodukt.
-        operation_sequences = self.calculate_operation_sequences_between(
-            current_product_type_id,
-            target_product_type_id,
-            model,
+        # Place-Kandidaten verwenden dieselbe Basisabfrage wie die Rest-Routen.
+        # Die spätere Prüfung von Zielpuffern und Verfügbarkeit bleibt unverändert.
+        routes = self._operation_machine_routes(
+            current_product_type_id, target_product_type_id, layout_id, model,
         )
-        for operation_sequence in operation_sequences:
-            # Ermittelt für diese Operationsfolge alle möglichen Maschinenfolgen.
-            machine_sequences = self.calculate_machine_sequences_from_operation_sequence(
-                list(operation_sequence),
-                layout_id,
-                model,
-            )
-            for machine_sequence in machine_sequences:
-                # Speichert jede Operations-Maschinen-Kombination als eigene Route.
-                route_options.append({
-                    "operation_sequence": list(operation_sequence),
-                    "machine_sequence": list(machine_sequence),
-                    "next_operation_id": operation_sequence[0],
-                    "next_machine_id": machine_sequence[0],
-                })
-        return route_options
+        return self._copy_route_options(routes)
 
 
     # Prüft, ob der defect severity im technisch reworkbaren Bereich liegt.
@@ -1008,9 +1130,15 @@ class SpineActionGenerator(ActionGenerator):
         start_product_type_id: str,
         target_product_type_id: str,
         model: dict,
+        visited_product_types: set[str] | None = None,
     ) -> list[list[str]]:
         if start_product_type_id == target_product_type_id:
             return [[]]
+
+        visited = set(visited_product_types or ())
+        if start_product_type_id in visited:
+            return []
+        visited.add(start_product_type_id)
 
         result: list[list[str]] = []
         for operation_id, operation in model["operations_by_id"].items():
@@ -1020,6 +1148,7 @@ class SpineActionGenerator(ActionGenerator):
                 operation["produces_product_type_id"],
                 target_product_type_id,
                 model,
+                visited,
             )
 
             for remaining_operation_sequence_until_target in remaining_operation_sequences_until_target:

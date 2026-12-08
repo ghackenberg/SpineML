@@ -1,8 +1,7 @@
-"""Schreibt Manifest, Lernfortschritt und Abschlussbericht des Trainings."""
+"""Schreibt Manifest und Abschlussbericht des Trainings."""
 
 from __future__ import annotations
 
-import csv
 import importlib.metadata
 import json
 from pathlib import Path
@@ -47,7 +46,7 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
             "batch_size": args.batch_size,
             "gamma": 1.0,
             "episodes_per_update": args.episodes_per_update,
-            "buffer_size": model.buffer_capacity,
+            "buffer_type": "growing",
             "seed": args.seed,
         },
         "trainer": "tianshou.trainer.OnPolicyTrainer",
@@ -62,77 +61,28 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
 
 
 class MonteCarloReports:
-    """Gemeinsamer Zustand der beiden Rückmeldungen: Episoden und Speicherintervall."""
+    """Schreibt die abschließenden Modellkennzahlen und Laufzeiten."""
 
     def __init__(self, args, runtime: dict, baseline_report: dict, started_at: float):
         self.output = args.output.resolve()
         self.requested_episodes = args.episodes
-        self.checkpoint_every = args.checkpoint_every
-        self.next_checkpoint = args.checkpoint_every
-        self.episodes = []
         self.runtime = runtime
         self.baseline_elapsed_seconds = baseline_report["elapsed_seconds"]
         self.started_at = started_at
         self.training_started_at = perf_counter()
 
-    def on_episode(self, info: dict) -> None:
-        event = {
-            "episode": len(self.episodes) + 1,
-            "timesteps": int(info["timesteps"]),
-            "seed": int(info["episode_seed"]),
-            "decisions": int(info["decision_count"]),
-            "reward": float(info["reward"]),
-            "global_cost": float(info["global_cost"]),
-            "metrics": info["metrics"],
-            "completed": info.get("reward_reason") == "completed",
-            "limit_reason": info.get("truncation_reason"),
-        }
-        if info.get("worker_pid") is not None:
-            event["worker_pid"] = int(info["worker_pid"])
-        self.episodes.append(event)
-        with (self.output / "episodes.jsonl").open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
-        print(f"Episode {event['episode']}/{self.requested_episodes}: Seed {event['seed']}, "
-              f"abgeschlossen={event['completed']}, Reward={event['reward']:.5f}, "
-              f"Kosten={event['global_cost']:.5f}", flush=True)
-
-    def on_update(self, model, event: dict) -> None:
-        path = self.output / "progress.csv"
-        write_header = not path.exists()
-        with path.open("a", encoding="utf-8", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=(
-                "episodes", "timesteps", "gradient_updates", "last_loss",
-            ))
-            if write_header:
-                writer.writeheader()
-            writer.writerow(event)
-        print(f"REINFORCE-Lernphase: {event['episodes']} Episoden gesammelt, "
-              f"{event['gradient_updates']} Gewichtsänderungen.", flush=True)
-        # Nur nach einer Gewichtsänderung speichern; übersprungene Intervalle nicht nachholen.
-        if model.episodes_collected >= self.next_checkpoint:
-            count = model.episodes_collected
-            model.save(self.output / f"checkpoint_episodes_{count}.pt")
-            self.next_checkpoint = (count // self.checkpoint_every + 1) * self.checkpoint_every
-
     def finished_report(self, model, interrupted: bool) -> dict:
-        completed = []
-        for episode in self.episodes:
-            if episode["completed"]:
-                completed.append(episode)
         mean_cost = None
-        if completed:
-            total_cost = 0.0
-            for episode in completed:
-                total_cost += episode["global_cost"]
-            mean_cost = total_cost / len(completed)
+        if model.completed_episodes:
+            mean_cost = model.completed_global_cost_sum / model.completed_episodes
         status = "interrupted" if interrupted else "finished"
         return {
             "status": status,
             "algorithm": "TianshouREINFORCE",
             "requested_episodes": self.requested_episodes,
-            "episodes": len(self.episodes),
-            "completed_episodes": len(completed),
-            "limit_episodes": len(self.episodes) - len(completed),
+            "episodes": int(model.episodes_collected),
+            "completed_episodes": int(model.completed_episodes),
+            "limit_episodes": int(model.episodes_collected - model.completed_episodes),
             "actual_timesteps": int(model.num_timesteps),
             "gradient_updates": int(model.gradient_updates),
             "last_loss": model.last_loss,
@@ -145,7 +95,7 @@ class MonteCarloReports:
             "status": "failed", "algorithm": "TianshouREINFORCE",
             "error": f"{type(error).__name__}: {error}",
             "requested_episodes": self.requested_episodes,
-            "episodes": len(self.episodes),
+            "episodes": int(model.episodes_collected),
             "actual_timesteps": int(model.num_timesteps),
         }
 

@@ -9,7 +9,7 @@ Maschinen. Diese README beschreibt den Zweig `Foroogh`.
   wählt Aktionen; die Simulation führt diese aus.
 - **Steuerungen vergleichen:** Die heuristische Policy und die Zufallspolicy
   werden anhand derselben Produktionskennzahlen verglichen. Optional lässt
-  sich eine neuronale Kandidatenauswahl mit Tianshou REINFORCE trainieren und auf
+  sich eine neuronale Kandidatenauswahl mit Monte Carlo oder Dreamer trainieren und auf
   getrennten Test-Seeds mit diesen Steuerungen vergleichen.
 - **Heuristik verbessern:** Die Gewichtssuche prüft verschiedene lokale
   Gewichtssätze in vollständigen Simulationsläufen. Unabhängige Läufe können
@@ -78,16 +78,27 @@ sources/
         │   ├── HeuristicPolicyFactory.py
         │   └── WeightOptimization/LocalHeuristicWeightOptimizer.py
         └── RLPolicy/
+            ├── Dreamer/
+            │   ├── CandidateDreamer.py
+            │   ├── DreamerEpisodeRunner.py
+            │   ├── DreamerInference.py
+            │   ├── DreamerNetworks.py
+            │   ├── EpisodeDataset.py
+            │   ├── SequenceSampling.py
+            │   └── SequenceReplay.py
             ├── MonteCarlo/
+            │   ├── GrowingReplayBuffer.py
             │   ├── MonteCarloModel.py
             │   ├── MonteCarloTraining.py
             │   └── MonteCarloPolicy.py
             └── Shared/
-                ├── RLCandidatePolicy.py
+                ├── RLSimulationPolicy.py
+                ├── ObservationSchema.py
+                ├── FieldEncoder.py
                 ├── RLObservationEncoder.py
                 ├── RLReward.py
                 ├── SpineRLEnv.py
-                ├── TrainingSupport.py
+                ├── TrainingSetup.py
                 └── TrainedPolicy.py
 ```
 
@@ -876,10 +887,21 @@ Simulationszeit und erzeugt eine `PolicyObservation` mit diesem Snapshot:
 | `time`, `state_version` | Aktuelle Simulationszeit und Version der gemeldeten Zustandsänderungen. |
 | `simulation_object_states_by_id` | Zustände aller registrierten aktionsfähigen Komponenten, einschließlich ihrer Store-/Jobdaten und `is_waiting_for_action`. |
 | `configuration_model` | ID-basierte Konfiguration von Layouts, Korridoren, Maschinen, Operationen, Produkt- und Werkzeugtypen. |
+| `remaining_routes_by_job_id` | Aktuell vorbereitete technische Rest-Routen je Job mit Operationsfolge, Maschinenfolge und beiden Restanzahlen. |
 | `policy_trigger_event_ids`, `policy_trigger_sender_ids` | IDs der auslösenden Triggergruppe und ihrer Sender, wenn diese Gruppe übergeben wurde. |
 
 Das Konfigurationsmodell wird einmal erstellt, die Laufzeitzustände bei jedem
 Snapshot neu beobachtet.
+
+Für die mitgelieferten Policies verwendet die Bridge dieselbe
+ActionGenerator-Instanz wie die anschließende Aktionserzeugung. Dieser Generator
+bereitet die Routeninformationen vor und verwendet bereits berechnete
+Grundrouten innerhalb dieses Snapshots erneut. Die Place-Aktionen und die
+Restangaben für das Netz benötigen dadurch keine getrennte Berechnung derselben
+Routenabfrage. Beim nächsten Snapshot beginnt diese Aufbereitung neu; es wird
+keine Route für den gesamten Simulationslauf eingefroren. Aktuelle Zielpuffer
+und weitere Ausführbarkeitsbedingungen werden weiterhin beim Erzeugen der
+jeweiligen Aktionen geprüft.
 
 Nach `policy.make_decision()` prüft die Bridge die Snapshot-Version. Wurde eine
 Zustandsänderung gemeldet, wiederholt sie Beobachtung und Entscheidung. Nur eine
@@ -944,7 +966,7 @@ Alle drei Policies nutzen standardmäßig den
 | --- | --- |
 | [`HeuristicPolicy`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py) | `LocalHeuristicActionEvaluator` berechnet die Scores; `HeuristicActionSelector` wählt anhand dieser Scores aus. |
 | [`RandomPolicy`](sources/SpineML/Control/RandomPolicy/RandomPolicy.py) | Wählt gleichverteilt zufällig unter Nicht-Warteaktionen. Warten ist nur der Fallback; ausgewählte Picks erhalten die neutrale Priorität `0.0`. |
-| [`RLCandidatePolicy`](sources/SpineML/Control/RLPolicy/Shared/RLCandidatePolicy.py) | Eine übergebene Entscheidungsfunktion wählt den Index eines Kandidaten. Gibt es nur einen Kandidaten, wird er standardmäßig direkt übernommen. |
+| [`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py) | Eine übergebene Entscheidungsfunktion wählt den Index eines Kandidaten. Gibt es nur einen Kandidaten, wird er standardmäßig direkt übernommen. |
 
 **Nur die HeuristicPolicy benötigt Selector und Evaluator.**
 
@@ -970,7 +992,7 @@ flowchart TD
             R["Zufällig unter Nicht-Warteaktionen wählen<br/>Warten nur als Fallback"]
         end
 
-        subgraph RL["RLCandidatePolicy"]
+        subgraph RL["RLSimulationPolicy"]
             L["Entscheidungsfunktion wählt Kandidatenindex<br/>Einzelkandidat standardmäßig direkt übernehmen"]
         end
 
@@ -2880,24 +2902,38 @@ nicht automatisch für die vollständige Optimierung.
 
 ## RLPolicy: neuronale Kandidatenauswahl und Training
 
-Für das neuronale Training wird ausschließlich **Tianshou REINFORCE** verwendet.
-Die zugehörigen Dateien liegen im Ordner `Control/RLPolicy/MonteCarlo`,
-weil REINFORCE ein Monte-Carlo-Lernverfahren ist.
-Die Simulation, der ActionGenerator sowie Heuristik und Zufallspolicy bleiben
-unverändert. Frühere eigene Q-Lernverfahren und Dreamer gehören nicht mehr zum
-aktiven Trainingspfad; ihre alten Netzstände sind nicht kompatibel und müssen
-neu trainiert werden.
+Es gibt zwei getrennte Lernverfahren:
+
+- **[Monte Carlo](#was-lernt-reinforce):** Tianshous fertiger REINFORCE-Algorithmus
+  trainiert den Actor direkt aus vollständigen Salabim-Episoden. Er lernt kein
+  Modell der Fabrik.
+- **[Dreamer](#dreamer-mit-einem-gelernten-weltmodell-lernen):** Lernt zunächst
+  ein Ersatzmodell aus Salabim-Episoden. Danach lernen Actor und Critic mit
+  vorhergesagten Verläufen dieses Modells.
+
+Die Dateien liegen getrennt in `Control/RLPolicy/MonteCarlo` und
+`Control/RLPolicy/Dreamer`. Beide verwenden die Simulationsanbindung aus
+`Shared`: dieselben fachlichen Beobachtungsdaten, erzeugten Aktionskandidaten
+und Produktionsziele. Die Simulation, der ActionGenerator sowie Heuristik und
+Zufallspolicy bleiben unverändert. Alte Netzstände vor der aktuellen
+Schema-6-Kodierung müssen neu trainiert werden.
 
 ### Zuständigkeiten
 
 | Datei oder Bibliothek | Aufgabe |
 | --- | --- |
 | [MonteCarloPolicy.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Actor für die Dict-Beobachtung, Kandidaten und Aktionsmaske. |
-| [MonteCarloModel.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py) | Enthält den Ablauf in `learn()`: Training vorbereiten, Episoden sammeln und lernen lassen, Fortschritt melden, Prozesse schließen. Lädt und speichert außerdem die Netzgewichte. |
+| [MonteCarloModel.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py) | Enthält den Ablauf in `learn(total_episodes)`: Training vorbereiten, Episoden sammeln und lernen lassen, Abschlusskennzahlen zählen, Prozesse schließen. Lädt und speichert außerdem die Netzgewichte. |
 | [MonteCarloTraining.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erstellt Lernalgorithmus, Simulationsprozesse, Episodensammler und Tianshou-Trainer. Prüft, dass nur vollständige Episoden zum Lernen verwendet werden. |
+| [CandidateDreamer.py](sources/SpineML/Control/RLPolicy/Dreamer/CandidateDreamer.py) | Steuert die Sammlung echter Episoden, das Lernen und Prüfen des Weltmodells und das anschließende Lernen im Ersatzmodell. |
+| [DreamerNetworks.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerNetworks.py) | Enthält Weltmodell, Actor und Critic für Dreamer. |
+| [DreamerInference.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerInference.py) | Enthält die gemeinsame Vorhersage und das schlanke Worker-Netz zur Aktionsauswahl, ohne Critic, Decoder und Optimierer. |
+| [DreamerEpisodeRunner.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerEpisodeRunner.py) | Sammelt echte Episoden in getrennten Simulationsprozessen. Die Worker wählen Aktionen mit dem schlanken Vorhersagenetz auf CUDA. |
+| [EpisodeDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeDataset.py) und [SequenceReplay.py](sources/SpineML/Control/RLPolicy/Dreamer/SequenceReplay.py) | Speichern reale Episoden und liefern zusammenhängende Erfahrungsfolgen zum Lernen. |
+| [SequenceSampling.py](sources/SpineML/Control/RLPolicy/Dreamer/SequenceSampling.py) | Gemeinsame Auswahl der Lernfenster für beide Speicherarten. Der Episodenanfang bleibt zur Rekonstruktion des Gedächtnisses erhalten. |
 | [train_rl_policy.py](sources/tools/train_rl_policy.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
 | [monte_carlo_training.py](sources/tools/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
-| [monte_carlo_reports.py](sources/tools/monte_carlo_reports.py) | Schreibt Manifest, Episodenprotokoll, Fortschritt, Zwischenstände und Abschlussbericht. |
+| [monte_carlo_reports.py](sources/tools/monte_carlo_reports.py) | Schreibt das zum Laden benötigte Manifest und den Abschlussbericht. |
 | [Shared](sources/SpineML/Control/RLPolicy/Shared) | Gemeinsame Kandidatenauswahl, Beobachtungsencoder, Reward, Gymnasium-Umgebung und Einsatz trainierter Netze. |
 | [Tianshou `Reinforce`](https://tianshou.org/en/stable/03_api/algorithm/modelfree/reinforce.html) und [`OnPolicyTrainer`](https://tianshou.org/en/stable/03_api/trainer.html) | Fertige Return-Berechnung, Policy-Gradient-Lernregel und Trainingssteuerung. |
 
@@ -2925,7 +2961,7 @@ flowchart TD
 ### Trainingsablauf als Pseudocode
 
 Der Pseudocode beschreibt den Ablauf von
-[`MonteCarloModel.learn()`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py)
+[`MonteCarloModel.learn(total_episodes)`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py)
 und dem [Tianshou-Trainer](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py).
 Die Zahlen sind ein Beispiel mit vier Simulationsprozessen. Sie lassen sich
 über die angegebenen [Trainingsparameter](#training-starten) ändern.
@@ -3007,7 +3043,7 @@ SOLANGE Gesammelte_Episoden < Gesamtbudget:
         Gradienten des Loss berechnen
         Adam passt die Actor-Gewichte und Bias-Werte an
 
-    Verwendete Episodendaten aus dem Sammelpuffer entfernen
+    Sammelpuffer logisch leeren; erreichte Kapazität für die nächste Sammlung behalten
 
 Worker-Prozesse schließen
 Trainiertes Actor-Netz speichern
@@ -3028,9 +3064,9 @@ berechneter Return.
 Im Training gibt es keine zusätzliche Epsilon-Greedy-Regel: Es wird aus den
 Actor-Wahrscheinlichkeiten gezogen. Erst bei der
 [späteren Auswertung](#auf-getrennten-test-seeds-vergleichen) wird standardmäßig
-die Aktion mit der höchsten Wahrscheinlichkeit gewählt. Tianshous
-`VectorReplayBuffer` enthält hier nur die aktuelle Datengruppe, keine alten
-Trainingsgruppen zum späteren Wiederverwenden.
+die Aktion mit der höchsten Wahrscheinlichkeit gewählt. Unser
+`GrowingVectorReplayBuffer` erweitert Tianshous Puffer bei Bedarf und enthält
+nur die aktuelle Datengruppe, keine alten Trainingsgruppen zum späteren Wiederverwenden.
 
 ### Kandidaten, Beobachtung und Aktionsmaske
 
@@ -3038,33 +3074,217 @@ Das Netz erfindet keine Aktionen. Es wählt den **Index eines angebotenen
 Kandidaten**, etwa `step(0)` für den ersten Eintrag der aktuellen Liste.
 Bei der nächsten Auswahl kann derselbe Index eine andere Aktion bezeichnen.
 
-[`RLCandidatePolicy`](sources/SpineML/Control/RLPolicy/Shared/RLCandidatePolicy.py)
+[`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py)
 verbindet diese Auswahl mit dem gemeinsamen ActionGenerator und der Bridge.
 Einzelne Kandidaten werden automatisch übernommen. Nur eine Auswahl aus
 mehreren Kandidaten zählt als externe Entscheidung. Mehrere `step()`-Aufrufe
 können nötig sein, bevor die Bridge die vorgemerkten Aktionen gemeinsam zustellt.
 
 Der [Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)
-übersetzt Zustandskopien und Kandidaten in Zahlenfelder. Das Netz erhält keine
-laufenden Salabim-Objekte. Für `A = max_actions` und `E = max_entities` gilt:
+übersetzt die fachlichen Daten der `PolicyObservation` und des
+`DecisionRequest` nach einer gemeinsamen
+[Feldbeschreibung](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py)
+in Zahlen. Er wählt keine eigenen Bewertungskriterien aus und erzeugt keine
+zusätzlichen Dringlichkeitswerte, Entfernungen oder Produktionsquoten.
 
-| Feld | Form | Inhalt |
-| --- | --- | --- |
-| `context` | `(24,)` | Zeit, aktuell entscheidendes Objekt und zusammengefasster Zustand. |
-| `entities` | `(E, 49)` | Merkmale von Jobs, Robotern und Maschinen. |
-| `entity_mask` | `(E,)` | Echte Objektzeilen statt leerer Auffüllzeilen. |
-| `candidates` | `(A, 58)` | Merkmale der angebotenen Aktionen. |
-| `action_mask` | `(A,)` | Gültige Kandidaten statt leerer Auffüllzeilen. |
+Das Actor-Netz erhält weiterhin **ein `observation`-Dictionary mit drei Gruppen**:
 
-Zahlenmerkmale sind `float32` in `[-1, 1]`, Masken enthalten `0` oder `1`.
-Der Actor fasst Kontext, Objekt- und Kandidatenmerkmale zusammen und
-bewertet jeden Kandidaten mit demselben Auswahlteilnetz.
-Ungültige Plätze erhalten Auswahlwahrscheinlichkeit `0`. Die technische
-Zulässigkeit einer Aktion prüft weiterhin der ActionGenerator.
+| Gruppe | Fachlicher Inhalt |
+| --- | --- |
+| `context` | Die aktuelle Entscheidung mit Zeit, `current_object_id` und den auslösenden Objektkennungen. Die Objektkennung verweist auf den passenden Zustand unter `entities`. |
+| `entities` | Die beobachteten Simulationsobjekte, Stores und Konfigurationseinträge sowie bereits ausgewählte Aktionen. |
+| `candidates` | Die aktuell vom Generator angebotenen Aktionen mit ihrem `action_type`, ihrem vollständigen beschriebenen `payload` und ihrer Kandidatenmaske. |
 
-Standardmäßig sind `256` Objekt- und `256` Kandidatenzeilen vorgesehen.
-Zu kleine Kapazitäten oder geänderte Objektzuordnungen führen zu einem Fehler;
-Kandidaten werden nicht stillschweigend weggelassen.
+Die Heuristik liest diese fachlichen Angaben unmittelbar aus Dictionaries.
+Das Netz bekommt dieselben beschriebenen Angaben numerisch dargestellt:
+keine laufenden Salabim-Objekte und keine Python-Dictionaries mit unverarbeiteten
+Textwerten.
+
+#### Gemeinsame Feldbeschreibung statt ausgewählter Merkmale
+
+`ObservationSchema.py` beschreibt die Quellfelder mit ihren Datentypen und
+Zuordnungen: Zahlen, Wahrheitswerte, Zustände, Objektverweise, verschachtelte
+Datensätze, Listen und Dictionaries mit IDs als Schlüsseln. Diese Beschreibung legt
+für alle Einträge dieselbe Umrechnung fest. Daraus werden die Spaltenfolge,
+die Zahlenfelder, das Gymnasium-Eingabeformat und die Referenzzuordnungen
+für das Actor-Netz erzeugt.
+
+Die Feldbeschreibung verwendet normale Python-Dictionaries statt zusätzlicher
+`{"kind": ...}`-Hüllen und Konstruktorfunktionen wie `record()` oder `enum()`:
+
+```python
+JOB_FIELDS = {
+    "released": bool,
+    "queue_priority": float,
+    "selected_machine_id": {"id_from": "machines"},
+    "general_state": ("intact", "defect", "scrap"),
+}
+```
+
+Verschachtelte Dictionaries beschreiben weitere Felder. Listen werden mit
+`items` und `max_length`, Dictionaries mit ID-Schlüsseln mit `keys_from` und
+`values` beschrieben. `members_from` bezeichnet eine ungeordnete ID-Sammlung.
+Alle drei Sammlungsarten nennen ihre Kapazität über `max_length`. Der
+`FieldEncoder` erhält dafür nur eine gemeinsame Zuordnung `capacities`;
+eine zweite Zuordnung derselben Größen nach ID-Verzeichnis ist nicht nötig.
+Zusätze wie `allow_none` und `allow_missing` erlauben ausdrücklich `None`
+beziehungsweise ein fehlendes Feld. Der Encoder liest diese Angaben direkt;
+die ID-Zuordnungen für das Netz bleiben erhalten. Auch beim Speichern wird
+keine alte `kind`-Darstellung mehr erzeugt: `float` und `bool` werden als
+Textnamen gespeichert, Tupel als Listen. Die übrigen Dictionaries bleiben
+in ihrer Struktur erhalten. Beim Laden werden Felder, Datentypen und ihre
+Reihenfolge geprüft. Ältere Metadaten mit der früheren Darstellung werden
+nicht als aktuelles Dictionary-Format akzeptiert. Die numerische Kodierung
+und der Aufbau der Netze ändern sich dadurch nicht.
+
+`observation_schema()` beschreibt nur die drei Netzeingaben `context`,
+`entities` und `candidates`, einschließlich ihrer Masken. Tabellenfelder
+gelten für jede Zeile der jeweiligen Tabelle. Formatangaben, Prüfregeln und
+Erklärungen zur Kodierung sind keine zusätzlichen Eingabefelder.
+
+Ein neues oder unbekanntes Quellfeld wird nicht stillschweigend ignoriert.
+Der Encoder meldet es mit seinem Feldpfad; die zentrale Feldbeschreibung
+muss dann um seine fachliche Bedeutung ergänzt werden. Ebenso führen
+unbekannte Kennungen oder zu kleine Kapazitäten zu einem Fehler statt zu
+abgeschnittenen Daten.
+
+Die Feldbeschreibung ist keine Liste frei ausgewählter Dispatching-Merkmale.
+Sie beschreibt das bereitgestellte Datenformat. Die numerische Kodierung
+bleibt notwendig, auch wenn keine manuelle Merkmalsauswahl mehr erfolgt.
+Die Feldnamen und Datentypen werden dabei weiterhin im Schema gepflegt;
+neue Observer-Felder werden nicht automatisch erkannt und übernommen.
+
+#### Entitäten, aktuelles Objekt und Aktionen
+
+Unter `entities` stehen getrennte Tabellen für die laufenden Objekte,
+Stores und möglichen Rest-Routen sowie die Konfiguration von Produkten,
+Werkzeugen, Operationen, Maschinen, Korridoren, Layouts, Aufträgen und Szenarien. Die Felder behalten
+ihre Quellbedeutung. Beispielsweise bleibt die erlaubte Werkzeugliste einer
+Maschine eine Werkzeugzuordnung; sie wird nicht durch das gerade montierte
+Werkzeug ersetzt.
+
+Die Jobbeobachtung und ihre Zusammenfassungen enthalten außerdem die echten
+Zähler `defect_count`, `rework_count` und `scrap_count` aus dem Job.
+Die Felder `remaining_operation_count` und `remaining_machine_count` stehen
+dagegen ausschließlich bei den einzelnen Rest-Routen. Sie werden nicht
+zusätzlich am Job, an Robotern, Maschinen oder in Jobzusammenfassungen ergänzt.
+Die gemeinsame Routenaufbereitung des ActionGenerators stellt im Snapshot unter
+`remaining_routes_by_job_id` für jeden Job die möglichen Operations- und
+Maschinenfolgen mit beiden Restanzahlen bereit. `remaining_machine_count`
+zählt Maschineneinsätze in der Folge, nicht unterschiedliche physische
+Maschinen: Zwei Operationen auf derselben Maschine sind zwei Einsätze.
+
+Eine Route mit zwei Operationen und eine andere mit vier Operationen behalten
+jeweils ihre eigene genaue Restanzahl. Ein zusätzlicher gemeinsamer Einzelwert
+am Job entfällt. So bleiben unterschiedliche Wege sichtbar, ohne ein weiteres
+Feld mit einer gemeinsamen Zahl oder `None` zu führen.
+
+Die numerische Tabelle `entities["routes"]` enthält die Routen einmal mit
+ihrer Jobkennung, Operationsfolge, Maschinenfolge und beiden Restanzahlen.
+Die vollständigen Folgen werden nicht in jede Jobzusammenfassung oder
+Storezeile kopiert. **„Einmal“ bedeutet hier einmal pro aktueller Netzeingabe,
+nicht einmal am Simulationsanfang.** Jeder neue Snapshot wird aus dem aktuellen
+Zustand aufbereitet. Die Routenabfragen werden innerhalb dieses Snapshots mit
+der Place-Erzeugung geteilt; ihre Kapazitäts- und Verfügbarkeitsprüfungen bleiben
+erhalten. Noch laufende Bearbeitung zählt bis zum tatsächlichen
+Operationsabschluss zur verbleibenden Folge. Eine bereits gewählte nächste
+Operation beziehungsweise Maschine wird bei der Aufbereitung berücksichtigt.
+Die Routen beschreiben technische Möglichkeiten für Layout, Maschinentyp
+und Werkzeug. Sie sind keine Zusicherung, dass Maschinen und Puffer gerade
+frei sind; das prüft weiterhin die konkrete Aktionserzeugung.
+Die normale Routensuche berücksichtigt endliche Folgen ohne wiederholten
+Produktzustand. Die ausdrücklich gewählte Nacharbeit wird gesondert aus
+dem Eingangsprodukt der defektverursachenden Operation aufgebaut.
+
+Diese Angaben werden vor der Policy-Auswahl gemeinsam vorbereitet, nicht
+erst im heuristischen Evaluator. Dessen bisherigen Bewertungsformeln lesen
+die beiden Restanzahlfelder nicht; ihre Gewichte und Formeln werden durch
+diese Datenkorrektur nicht geändert.
+
+Verschachtelte Datensätze, Listen und Mappings werden nach ihrem Schema
+kodiert. Reihenfolge und Zuordnung bleiben dabei erkennbar. Wiederholte
+Storebeschreibungen verweisen auf den über seine ID eindeutig bezeichneten
+Store. Bereits gewählte Aktionen behalten ihr Zielobjekt und ihren Payload.
+
+Der Kontext enthält keine zweite, von Hand zusammengestellte Kopie des
+aktuellen Jobs oder Roboters. Das Actor-Netz ordnet `current_object_id`
+gezielt der passenden Objektzeile zu. Ebenso beschreiben die Kandidaten
+ihre tatsächlich gelieferten Payload-Felder: Ein ausdrücklich gesetztes
+`None` ist etwas anderes als ein fehlendes Feld oder eine vorher am Job
+gespeicherte Route.
+
+Die Konfiguration beschreibt vorhandene Möglichkeiten, nicht automatisch
+die aktuell ausführbaren Aktionen. Technisch mögliche Kandidaten erzeugt
+weiterhin der ActionGenerator. Auch die möglichen Rest-Routen werden dort
+vorbereitet. Der Encoder erzeugt keine zusätzlichen Aktionen und übernimmt
+die gelieferten Routen, statt selbst eine Route auszuwählen.
+
+#### Zahlen, fehlende Werte und Masken
+
+Zahlen werden skaliert, Wahrheitswerte numerisch und Zustände nach den
+festgelegten Kategorien dargestellt. Objektkennungen behalten eindeutige,
+innerhalb dieser Konfiguration feste Zuordnungen. Produkttyp und Qualität
+bleiben getrennte Quellfelder: Ein poliertes Teil kann gleichzeitig defekt sein.
+
+Fehlendes Feld, ausdrücklich gesetztes `None`, `False` und ein tatsächlicher
+Zahlenwert `0` dürfen nicht miteinander verwechselt werden. Die
+schemaorientierte Darstellung unterscheidet diese Fälle.
+
+Jede Feldbeschreibung legt fest, ob das Feld vorhanden sein muss und ob
+`None` zulässig ist. Standardmäßig ist ein Feld erforderlich und darf nicht
+`None` sein. `optional=True` erlaubt ein fehlendes Feld; `nullable=True`
+erlaubt ein ausdrücklich gesetztes `None`. Ein fehlendes Pflichtfeld oder
+ein unzulässiges `None` beendet die Verarbeitung mit einer Fehlermeldung
+einschließlich des Feldpfades, statt als unbemerkte Datenlücke ins Netz zu gehen.
+Ein noch nicht gesetzter Terminstatus oder eine noch nicht ausgewählte
+Maschine darf dagegen ausdrücklich `None` sein. Bei Aktionen sind nur die
+für diese Aktionsart vorgesehenen Payload-Felder belegt. Leere Auffüllplätze
+sind keine fehlenden Pflichtfelder.
+
+`candidates["features"]` enthält eine Zeile je angebotener Aktion.
+`candidates["mask"]` markiert die tatsächlich vorhandenen Kandidaten:
+`1` bedeutet angeboten, `0` einen leeren Auffüllplatz. Bei der nächsten
+Entscheidung kann derselbe Kandidatenindex eine andere Aktion bezeichnen.
+
+Auch die Entitätstabellen besitzen Zeilenmasken. Ein leerer Store ist eine
+echte Storezeile mit Belegung `0`, kein leerer Auffüllplatz. Die festen
+Kapazitäten werden aus der Konfiguration und dem gewählten Produktionsfall
+ermittelt und für dieses Netz gespeichert. Dazu gehören `max_routes` für
+die gesamte Routentabelle und `max_route_steps` für die Länge einer Folge.
+
+Nicht vorhandene Objekte und Routen erhalten Kapazität `0`, keine künstliche
+Mindestanzahl `1`. Ihre Tabellen und Masken sind entsprechend leer. Gibt es
+keine Bearbeitungsfolge, ist auch `max_route_steps = 0`. Die Netze verarbeiten
+diese leeren Tabellen; es wird kein Ersatzobjekt angelegt.
+
+#### Netz und gespeicherte Modelle
+
+Der [Monte-Carlo-Actor](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py)
+verarbeitet die drei Gruppen gemeinsam. Teilnetze berechnen gelernte
+Merkmale aus den Zahlenfeldern. Die in der Feldbeschreibung genannten
+Referenzen verbinden Kontext und Kandidaten mit den passenden Entitäten.
+Das Auswahlteilnetz liefert **einen Logit pro Kandidat**, noch keine
+Wahrscheinlichkeit.
+
+Für Monte Carlo bleibt die Lernregel Tianshous REINFORCE. Dreamer verwendet
+einen eigenen Netzaufbau mit Weltmodell, Actor und Critic. Beide erhalten
+die Schema-6-Beobachtung. Salabim läuft weiterhin auf der CPU;
+Netzberechnungen erfolgen auf der CUDA-GPU.
+
+Die fachliche Kodierung verwendet **Schema 6**. Feldbeschreibung, Formen,
+Kapazitäten und Referenzzuordnungen müssen zum gespeicherten Netz passen.
+Die entfernten zusammenfassenden Restanzahlfelder ändern die Eingabeformen.
+Modelle aus Schema 1 bis 5 müssen deshalb neu trainiert werden; vorhandene
+Modelldateien bleiben gespeichert und werden nicht umgeschrieben.
+
+Die Eingabe bildet die fachlichen, von der Bridge bereitgestellten Daten
+ab, nicht sämtliche internen Salabim-Attribute. Technische Ereigniskennungen
+und Zustandsversionen sind ausdrücklich als technische Metadaten abgegrenzt.
+Skalierung, `float32` und die anschließende Zusammenfassung im Netz bleiben
+eine numerische Annäherung, keine verlustfreie Speicherung. Nicht beobachtete
+Restdauern und zukünftige Zufallsergebnisse werden nicht erfunden. Der
+[Snapshot-Abgleich](RL_ENCODER_ABGLEICH.md) dokumentiert Quellen und Grenzen.
+Die vollständigere Datenanbindung garantiert keine bessere Steuerungsqualität.
 
 ### Reward und Episodenende
 
@@ -3081,7 +3301,7 @@ dieselben globalen Kosten, Referenzwerte und Zielgewichte wie die Heuristik:
 | --- | --- |
 | Episode läuft weiter | `0` |
 | Alle Jobprozesse beendet | `1 / (1 + global_cost)` |
-| Entscheidungs- oder Simulationszeitlimit bei unfertigen Jobs | `-1` |
+| Simulationszeitlimit bei unfertigen Jobs | `-1` |
 
 Kleinere globale Kosten ergeben eine höhere Abschlussbelohnung.
 Beispielsweise ergeben Kosten von `3` den Reward `0.25`, Kosten von `1`
@@ -3090,7 +3310,7 @@ Jobs enthalten; diese gehen in die globale Bewertung ein.
 
 Die direkte Umgebung meldet einen regulären Abschluss mit `terminated=True`
 und einen Limitabbruch mit `truncated=True`. Im Training behandelt
-`EpisodeSeedWrapper` beide Limits ausdrücklich als endgültigen Fehlschlag:
+`EpisodeSeedWrapper` den Zeitlimitabbruch ausdrücklich als endgültigen Fehlschlag:
 `terminated=True`, `truncated=False`, Endbelohnung `-1`. Der Abbruchgrund
 bleibt gespeichert. Es wird kein geschätzter späterer Erfolg hinzugerechnet.
 Timeouts und Simulationsfehler bleiben dagegen echte Fehler.
@@ -3115,13 +3335,78 @@ Die Vorgaben stammen aus der [Optimierungsanwendung](sources/apps/heuristic_opti
 Gleiche Seeds sind kein allgemeiner Nachweis bitgenau gleicher Trainingsläufe.
 Die Auswertung eines gespeicherten Netzes verändert seine Gewichte nicht.
 
+### Dreamer: mit einem gelernten Weltmodell lernen
+
+[`CandidateDreamer`](sources/SpineML/Control/RLPolicy/Dreamer/CandidateDreamer.py)
+ist die projektbezogene Dreamer-Implementierung. Sie verwendet
+TorchRL-Bausteine, ist aber **keine unveränderte offizielle
+DreamerV3-Implementierung**. Monte Carlo mit Tianshou bleibt davon unabhängig.
+
+Dreamer verwendet drei Bestandteile:
+
+- **Weltmodell:** Lernt aus echten Erfahrungsfolgen, wie sich die Fabrik nach
+  einer Aktion verändert. Es sagt Beobachtungsmerkmale, Belohnung und
+  Episodenfortsetzung voraus. Ein interner wiederkehrender Zustand hält
+  Informationen über den bisherigen Verlauf fest.
+- **Actor:** Wählt unter den angebotenen Aktionskandidaten.
+- **Critic:** Schätzt die spätere Belohnung eines internen Zustands und hilft
+  beim Training des Actors.
+
+**Ablauf:**
+
+1. **Reale Episoden sammeln:** Getrennte Worker-Prozesse führen Salabim auf
+   der CPU aus. In dieser Sammelphase wird das Netz noch nicht trainiert.
+   Ein fertiger Worker erhält eine weitere Episode, solange das Budget reicht.
+   Anschließend werden die Simulationsprozesse beendet.
+2. **Weltmodell lernen:** Das Weltmodell lernt aus den gespeicherten
+   Erfahrungsfolgen. Actor und Critic werden dabei noch nicht angepasst.
+3. **Vorhersagen prüfen:** Eine getrennt zurückgehaltene reale Episode wird
+   nicht zum Lernen verwendet. An ihr werden die Vorhersagefehler gemessen.
+   Ihr Seed kann auch in den Lerndaten vorkommen; getrennt ist hier die
+   konkrete Episode. Für den abschließenden Salabim-Vergleich werden dagegen
+   bisher nicht verwendete Test-Seeds reserviert.
+4. **Actor und Critic trainieren:** Die Weltmodellgewichte bleiben fest.
+   Actor und Critic lernen mit vorausberechneten Verläufen im Ersatzmodell.
+   **Diese Lernphase startet keine neuen Salabim-Episoden.**
+5. **In Salabim vergleichen:** Ein eigener Testlauf prüft die trainierte
+   Steuerung auf getrennten Test-Seeds. Erst diese Ergebnisse zeigen, ob sie
+   tatsächlich günstigere Produktionsergebnisse erzielt.
+
+```mermaid
+flowchart TD
+    S["Salabim: reale Episoden sammeln"]
+    P["Verläufe speichern und Worker beenden"]
+    W["Weltmodell auf der GPU trainieren"]
+    V["Vorhersagen an zurückgehaltener Episode prüfen"]
+    I["Weltmodell festhalten und Actor/Critic auf der GPU trainieren"]
+    T["Gelernte Steuerung wieder in Salabim testen"]
+    S --> P --> W --> V --> I --> T
+```
+
+Die Prüfung misst sowohl einzelne nächste Zustände (`one_step_*`) als auch
+mehrere aufeinanderfolgende Vorhersagen ohne Korrektur durch echte
+Beobachtungen (`open_loop_*`). Beide verwenden die gespeicherten echten
+Aktionen. Gemessen werden Beobachtungs- und Kandidatenfehler, Belohnung,
+Fortsetzung und Aktionsmaske. Das ist noch kein Nachweis, dass frei gewählte
+vorgestellte Fabrikabläufe zuverlässig sind. Es gibt keine automatische
+Freigabegrenze für die Modellqualität.
+
+**Das Ersatzmodell ist keine GPU-Version von Salabim.** Es ist eine gelernte
+Annäherung, die auch falsche Abläufe vorhersagen kann. Die Schritte nach der
+Datensammlung benötigen keine neuen Salabim-Läufe; daraus folgt aber keine
+Garantie für kürzeres Gesamttraining oder eine bessere Steuerung. Beide
+Verfahren müssen mit vergleichbaren Budgets und denselben getrennten
+Test-Seeds in der echten Simulation verglichen werden.
+
 ### Training starten
 
 Tianshou `2.0.1` benötigt Python ab `3.11`. Dafür wird hier ausdrücklich
 das installierte Python `3.12` in einer eigenen Umgebung verwendet.
 Die vorhandene `.venv` mit Python `3.10` bleibt unverändert.
 Die Paketgruppe `rl-training` installiert Gymnasium, PyTorch und Tianshou;
-Stable-Baselines3 und TorchRL werden nicht benötigt.
+für Monte Carlo werden Stable-Baselines3 und TorchRL nicht benötigt.
+Dreamer benötigt zusätzlich seine eigene Paketgruppe `rl-dreamer` mit
+TorchRL, TensorDict und Stable-Baselines3.
 
 ```console
 py -3.12 -m venv .venv-reinforce
@@ -3136,7 +3421,7 @@ für Windows, Pip, Python und CUDA verwenden und den Installationsbefehl mit
 Danach das Training starten:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
+.\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
 ```
 
 Die Installation startet kein Training. Der Trainingsbefehl muss bewusst
@@ -3144,21 +3429,20 @@ ausgeführt werden. Ohne `--model` gilt `EXAMPLE_FILE` der Anwendung,
 derzeit [example-5.py](sources/examples/normal/example-5.py).
 Ohne `--output` gilt `rl_runs/reinforce`. Der Ausgabeordner muss neu oder
 leer sein. `--help` zeigt die Optionen ohne Simulationsstart.
-Es gibt keine Algorithmusauswahl und keine alten Epsilon-/Replay-Trainingsoptionen.
+`--algorithm monte-carlo` ist der Standard; `--algorithm dreamer` wählt
+das Weltmodellverfahren. Die folgenden Sammel- und Minibatchparameter
+beschreiben Monte Carlo. Die früheren eigenen Epsilon-/Replay-Optionen
+für Monte Carlo werden nicht wieder eingeführt.
 
 | Einstellung | Standard | Bedeutung |
 | --- | --- | --- |
 | `--episodes` | `100` | Episodenbudget einschließlich Sicherheitsabbrüchen. |
 | `--workers` | höchstens `4`, begrenzt durch `os.cpu_count()` | Angeforderte Simulationsprozesse. |
 | `--episodes-per-update` | `min(workers, episodes)` | Höchstens so viele neue vollständige Episoden je Lernphase. |
-| `--buffer-size` | automatisch aus Workern, Episoden je Lernphase und Entscheidungslimit | Übergangsplätze für die aktuelle Sammlung. |
 | `--batch-size` | `64` | Entscheidungen je Minibatch der Gewichtsänderung. |
 | `--learning-rate` | `0.0001` | Adam-Schrittweite. |
 | `--seed` | `0` | Zufall des Lernverfahrens. |
-| `--max-decisions` | `10000` | Grenze externer Auswahlen je Episode. |
 | `--max-simulation-time` | `10000.0` | Grenze der simulierten Stunden je Episode. |
-| `--max-actions` / `--max-entities` | `256` / `256` | Feste Zeilenkapazitäten. |
-| `--checkpoint-every` | `10` | Episodenabstand für Zwischenstände nach Lernphasen. |
 | `--device` | `cuda` | Netztraining und Vorhersagen verwenden ausschließlich CUDA. Kein CPU-Fallback. |
 
 Aktiv sind `min(workers, episodes, episodes_per_update)` getrennte
@@ -3168,10 +3452,20 @@ Der Actor und die Gewichtsänderung liegen im Hauptprozess. Sammlung und
 Lernen wechseln sich ab; es gibt keinen eigenen asynchronen Episodenrunner.
 Mehr Worker garantieren keine bestimmte Beschleunigung oder bessere Steuerung.
 
-Ein zu kleiner Sammelpuffer führt vor der Gewichtsänderung zu einem Fehler,
-statt mit abgeschnittenen Episoden-Returns zu lernen. Lange Episoden und große
-Beobachtungen können viel Arbeitsspeicher benötigen. Ein größerer Wert für
-`--episodes-per-update` kann deshalb einen größeren `--buffer-size` erfordern.
+Der Sammelpuffer wächst während der aktuellen Sammlung, bevor vorhandene
+Einträge überschrieben würden. Vollständige Episoden bleiben dadurch bis zur
+Return-Berechnung erhalten; nach der Lernphase wird die Sammlung logisch
+geleert. Die bereits allokierte Pufferkapazität bleibt für die nächste Sammlung
+wiederverwendbar; der belegte RAM wird dabei nicht automatisch freigegeben.
+Eine vorher festgelegte Puffergröße oder ein Entscheidungslimit gibt es nicht
+mehr. Die simulierte Zeitgrenze bleibt erhalten.
+
+Mitwachsend bedeutet nicht unendlich: Lange Episoden, viele Episoden pro
+Lernphase und große Beobachtungen können viel Arbeitsspeicher benötigen.
+Worker und Trainingskopien benötigen zusätzlichen Speicher. Reicht der
+Arbeitsspeicher nicht aus, kann der Lauf fehlschlagen; bei Bedarf die Zahl der
+Episoden pro Lernphase oder der Worker reduzieren. Es werden keine
+Episodenteile stillschweigend entfernt, um Speicher zu sparen.
 
 Training und Vorhersagen des neuronalen Netzes verwenden ausschließlich die CUDA-GPU.
 Dafür sind eine NVIDIA-GPU und eine passende CUDA-PyTorch-Installation nötig.
@@ -3182,20 +3476,61 @@ Simulationsprozesse bleiben auf der CPU.
 Ein GPU-Geschwindigkeitsvorteil oder eine bessere Produktionssteuerung wird
 nicht zugesichert.
 
+#### Dreamer starten
+
+Für Dreamer kann eine getrennte Python-Umgebung verwendet werden, damit
+seine zusätzlichen Pakete die vorhandene Monte-Carlo-Umgebung nicht ändern:
+
+```console
+py -3.12 -m venv .venv-dreamer
+.\.venv-dreamer\Scripts\python.exe -m pip install -e ".[rl-dreamer]"
+```
+
+Auch hier ist vor dem Start eine zu diesen Paketen passende CUDA-fähige
+PyTorch-Installation erforderlich. Eine reine CPU-Installation reicht nicht.
+
+Ein bewusst kleiner Funktionsversuch mit zwei echten Episoden:
+
+```console
+.\.venv-dreamer\Scripts\python.exe sources/tools/train_rl_policy.py --algorithm dreamer --output rl_runs/dreamer --episodes 2 --workers 2 --batch-size 1 --sequence-length 4 --imagination-horizon 3 --world-model-updates 1 --imagination-updates 1 --device cuda
+```
+
+Das ist **kein ausreichendes Training für eine gute Steuerung** und zwei
+Episoden sind nicht automatisch kurze Läufe. Die vollständige Schema-6-Beobachtung
+ist groß; Dreamer speichert außerdem Folgebeobachtungen. Schon die reale
+Datensammlung kann deshalb mehrere Gigabyte Arbeitsspeicher und Plattenplatz
+benötigen. Budgets und Folgenlängen erst nach einer Laufzeit- und Speichermessung
+erhöhen.
+
+| Dreamer-Einstellung | Standard | Bedeutung |
+| --- | --- | --- |
+| `--episodes` | `100`, mindestens `2` | Insgesamt gesammelte reale Episoden; eine bleibt zum Prüfen zurückgehalten. |
+| `--workers` | höchstens `4` | Parallele Salabim-Prozesse während der Datensammlung, höchstens so viele wie Episoden. |
+| `--batch-size` | `1` | Erfahrungsfolgen je Lernschritt, nicht einzelne unabhängige Entscheidungen. |
+| `--sequence-length` | `32` | Zusammenhängende Entscheidungen je Lernfenster. |
+| `--imagination-horizon` | `15` | Vorausberechnete Schritte je vorgestelltem Verlauf. |
+| `--world-model-updates` | `10` | Lernschritte für das Weltmodell nach der Datensammlung. |
+| `--imagination-updates` | `10` | Anschließende Lernschritte für Actor und Critic im festen Weltmodell. |
+| `--learning-rate` | `0.0003` | Adam-Lernrate für die Dreamer-Netze. |
+
+`--episodes-per-update` gehört dagegen zur Monte-Carlo-Sammlung und bestimmt
+keine Dreamer-Lernphasen.
+Ohne `--output` verwendet Dreamer `rl_runs/dreamer`.
+
 ### Gespeicherte Dateien
+
+Für Monte Carlo werden diese Dateien geschrieben:
 
 | Datei | Inhalt |
 | --- | --- |
-| `manifest.json` | Fabrikdatei mit SHA-256-Prüfsumme, Beobachtungsschema, Bewertung, Seed-Listen, Hyperparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. |
+| `manifest.json` | Zum Laden benötigte Konfiguration: Fabrikdatei mit SHA-256-Prüfsumme, Beobachtungsschema, Bewertung, Seed-Listen, Hyperparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. |
 | `model.pt` | Actor-Gewichte sowie Eingabegrößen und Netzbreiten; kein Optimizerzustand oder vollständiger Zustand zum Fortsetzen eines Trainings. |
-| `checkpoint_episodes_*.pt` | Actor-Zwischenstände nach Gewichtsänderungen. |
-| `episodes.jsonl` | Je beendeter Episode Seed, Entscheidungen, Reward, Kosten, Kennzahlen, Abschluss-/Abbruchstatus und Worker-Prozess-ID. |
-| `progress.csv` | Je Lernphase `episodes`, `timesteps`, `gradient_updates` und `last_loss`. |
-| `training_report.json` | Status, angeforderte und erfasste Episoden, erfolgreiche/abgebrochene Episoden, Entscheidungen, Gewichtsänderungen, letzter Loss und Rechenzeiten. |
+| `training_report.json` | Abschlussstatus, angeforderte und erfasste Episoden, regulär beendete und durch Limits abgebrochene Episoden, Entscheidungen, Optimizer-Schritte, letzter Loss, mittlere globale Kosten der regulär beendeten Episoden, Worker-Prozess-IDs und Rechenzeiten. |
 
-`--checkpoint-every 10` speichert erst nach einer abgeschlossenen Lernphase,
-die den nächsten Abstand erreicht oder überschritten hat. Bei Vierergruppen
-entsteht der erste Zwischenstand daher nach `12` Episoden, nicht nach `10`.
+Während des Trainings werden keine Episoden- oder Lernphasenprotokolle und
+keine periodischen Netzstände geschrieben. Die Abschlusskennzahlen werden
+intern gezählt und am Ende zusammengefasst; die Prüfung vollständiger Episoden
+vor dem Lernen bleibt erhalten.
 `Strg+C` während des Trainings speichert den aktuellen Actor; ein CLI-Befehl
 zum Fortsetzen ist nicht vorhanden.
 
@@ -3204,6 +3539,16 @@ Layout und Aufträge, `model.pt` enthält die gelernten Netzgewichte.
 Beim Laden werden Prüfsumme, Beobachtungsschema und Ein-/Ausgabegrößen geprüft.
 `--model` darf eine identische Fabrikdatei an einem anderen Ort angeben,
 aber kein anderes Fabrikmodell. Nur eigene oder vertrauenswürdige Netzdateien laden.
+
+Dreamer speichert dagegen `model.zip`: den SB3-Checkpoint mit Weltmodell,
+Actor, Critic und den zum Laden benötigten Netzparametern. Dazu kommen
+`manifest.json`, `training_report.json` und der Ordner `world_model_data`.
+Darin liegen die echten Lernfolgen als `episode_000001.pkl` usw. und die
+zurückgehaltene Prüfepisode als `validation_episode.pkl`.
+ZIP- und Pickle-Dateien ebenfalls nur aus vertrauenswürdiger eigener Quelle
+laden. Alte Dreamer-Dateien vor Schema 6 sind nicht kompatibel.
+Das Dateiformat ist eine Speicherentscheidung: `.pt` macht Monte Carlo
+nicht modellbasiert, und `.zip` macht Dreamer nicht zu einem anderen Lernverfahren.
 
 ### Auf getrennten Test-Seeds vergleichen
 
@@ -3216,6 +3561,16 @@ Der Befehl lädt `model.pt` über `manifest.json` und vergleicht
 Alle verwenden dieselben reservierten Test-Seeds und globalen Bewertungsvorgaben.
 Die Netzgewichte bleiben unverändert.
 
+Für Dreamer wird derselbe Vergleich mit seinem Trainingsordner gestartet:
+
+```console
+.\.venv-dreamer\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/dreamer
+```
+
+Das Manifest bestimmt das Lernverfahren und verweist bei Dreamer auf
+`model.zip`. Die Anzeige lautet `RL (Dreamer)`. Auch hier werden die Aktionen
+in der echten Salabim-Simulation ausgeführt, nicht im gelernten Ersatzmodell.
+
 Auch dieser Vergleich führt die Netzvorhersagen auf der CUDA-GPU aus.
 Ohne nutzbares CUDA startet keine Auswertung.
 
@@ -3223,15 +3578,14 @@ Ohne nutzbares CUDA startet keine Auswertung.
 - `--explore`, auch `--stochastic`, zieht stattdessen aus der Actor-Verteilung.
 - `--skip-comparisons` führt nur das Netz aus; `--seeds` wählt andere,
   von Training und Baseline getrennte Test-Seeds.
-- `--checkpoint checkpoint_episodes_12.pt` prüft einen tatsächlich gespeicherten
-  Zwischenstand. `--output` bestimmt den Berichtspfad.
+- `--output` bestimmt den Berichtspfad.
 - `--optimized-weights gewichte.json` ergänzt die optimierte Heuristik.
   Unterstützt werden ein direktes `HeuristicWeights`-Dictionary sowie
   `best_weights` oder `optimization_result.best_weights`.
 
 `evaluation.json` enthält pro Lauf Kennzahlen, Kosten, Status und reale Rechenzeit.
-Alle Steuerungen haben dasselbe Simulationszeitlimit; für das Netz gilt zusätzlich
-sein Entscheidungslimit. Sobald ein Testlauf einer Policy abbricht, bleiben ihre
+Alle Steuerungen haben dasselbe Simulationszeitlimit. Sobald ein Testlauf
+einer Policy abbricht, bleiben ihre
 Kosten- und Kennzahlenmittelwerte `null`. Bei Fehlern bleibt der Teilbericht erhalten.
 Erst vollständige getrennte Tests zeigen die Qualität; ein kurzer Trainingsprobelauf
 oder ein niedriger Trainings-Loss beweist keine Verbesserung.
@@ -3258,7 +3612,7 @@ metrics = runner.run_policy(policy, seed=101)
 
 Für zufällige Actor-Auswahl gilt `deterministic=False, seed=101`.
 Die Policy isoliert ihren Zufall vom Zufall der Simulation und überwacht
-die gespeicherten Zeit- und Entscheidungsgrenzen. Unfertige Läufe gelten
+die gespeicherte Simulationszeitgrenze. Unfertige Läufe gelten
 nicht als gültige Optimierungsergebnisse. `TrainedPolicyFactory` erstellt
 für mehrere Läufe jeweils eine neue Policy und ist auch im Prozesspool nutzbar.
 
@@ -3277,8 +3631,8 @@ ohne PyTorch und ohne Netztraining prüfen:
 `--policy random` wählt gültige Nicht-Warteaktionen und wartet nur bei Bedarf;
 `--policy heuristic` verwendet die Heuristik. Diese Zufallsauswahl unter
 RL-Kandidaten ist nicht identisch mit der eigenständigen `RandomPolicy`.
-Der Prüfbefehl verwendet standardmäßig `100000` Entscheidungen als Grenze,
-das Training dagegen `10000`.
+Der Prüfbefehl und das Training verwenden standardmäßig `10000` simulierte
+Stunden als Zeitgrenze; die Anzahl der Entscheidungen ist nicht fest begrenzt.
 
 Bei eigener Umgebungsnutzung immer `close()` aufrufen, auch nach Fehlern.
 Salabim und Python-Zufall besitzen pro Prozess gemeinsame Zustände;
@@ -3292,11 +3646,9 @@ Monte-Carlo-Trainings mit **Tianshou 2.0.1**. Die Worker liegen bewusst
 außerhalb des zentralen Trainingsprozesses. Dreamers Weltmodell ist ein
 anderer Trainingspfad und nicht Bestandteil dieser Grafik.
 
-> Stand der Darstellung: lokaler Monte-Carlo-Arbeitsstand vom 8. Dezember 2026,
-> geprüft mit Tianshou 2.0.1. Diese Veröffentlichung enthält nur die
-> Dokumentation, nicht die noch lokalen Trainingscode-Änderungen. Der ältere
-> veröffentlichte Quellcode kann deshalb abweichen, insbesondere beim
-> mitwachsenden Puffer und bei den umbenannten Shared-Dateien.
+> Stand der Prüfung: 8. Dezember 2026, Tianshou 2.0.1. Die Darstellung bezieht
+> sich auf den gemeinsam mit dieser Dokumentation veröffentlichten
+> Monte-Carlo-Trainingscode.
 
 [![Architektur unseres Monte-Carlo-Trainings mit Tianshou: Trainer, Policy, Actor, REINFORCE, Collector, Teilpuffer und getrennte Worker-Prozesse](docs/diagrams/monte-carlo-tianshou.svg)](docs/diagrams/monte-carlo-tianshou.svg)
 
@@ -3363,8 +3715,8 @@ Trainingssammelschleife nicht verwendet.
 | [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigenes trainierbares Actor-Netz auf CUDA. |
 | [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Tianshous `Collector` mit eigenen Prüfungen: alle gesammelten Übergänge vorhanden, keine unvollendeten Episoden im Puffer. |
 | `SubprocVectorEnv` | Tianshou: Worker-Prozesse starten und deren Gymnasium-Aufrufe vermitteln. |
-| `GrowingVectorReplayBuffer` in `MonteCarlo/GrowingReplayBuffer.py` | Eigene Erweiterung von Tianshous `VectorReplayBuffer`: getrennte Teilpuffer, die vor dem Überschreiben wachsen; im oben genannten lokalen Arbeitsstand. |
-| [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) → `EpisodeSeedWrapper` (lokal in `Shared/TrainingSetup.py`) → [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Unsere Umgebungsanbindung pro Worker: Abschlussinfos, zyklische Simulations-Seeds und Gymnasium-Schnittstelle zur Fabriksimulation. |
+| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py) | Eigene Erweiterung von Tianshous `VectorReplayBuffer`: getrennte Teilpuffer, die vor dem Überschreiben wachsen. |
+| [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) → [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) → [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Unsere Umgebungsanbindung pro Worker: Abschlussinfos, zyklische Simulations-Seeds und Gymnasium-Schnittstelle zur Fabriksimulation. |
 
 ### Drei Details, die die Grafik vereinfacht
 

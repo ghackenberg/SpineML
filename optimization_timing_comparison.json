@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "status": "failed",
+  "execution_order": [
+    "sequential",
+    "parallel"
+  ],
+  "requested_model": null,
+  "reports": {},
+  "active_mode": "sequential",
+  "error": "Vergleich unterbrochen."
+}

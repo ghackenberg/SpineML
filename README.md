@@ -3733,9 +3733,10 @@ gesammelt, aber das Netz würde nicht lernen.
 3. **Collector → VectorEnv → Worker:** Der Collector liest die gewählten
    Indizes aus dem Policy-Ergebnis. Er überträgt den Indextensor von der GPU
    auf die CPU und wandelt ihn in ein NumPy-Array um. Anschließend ruft
-   Tianshou intern `SubprocVectorEnv.step(...)` mit den Indizes und den
-   zugehörigen Worker-Nummern auf. Die VectorEnv verteilt jeden Index an
-   die passende Worker-Umgebung.
+   **der Collector** `SubprocVectorEnv.step(...)` mit den Indizes und den
+   zugehörigen Worker-Nummern auf. Dieser Aufruf steht im Tianshou-Code des
+   Collectors. Die VectorEnv verteilt jeden Index an die passende
+   Worker-Umgebung.
 
    Beispiel bei vier aktiven Workern und den gewählten Indizes
    `[2, 0, 1, 2]`: Worker 0 führt in seiner Umgebung `step(2)` aus,
@@ -3744,12 +3745,15 @@ gesammelt, aber das Netz würde nicht lernen.
    nicht auf eine gemeinsame Kandidatenliste aller Worker.
 
    Jede Umgebung liefert danach die nächste Beobachtung, die Belohnung,
-   die Endflags und `info` zurück. Der Collector schreibt den Übergang
-   (Beobachtung vor dem Schritt, gewählter Index, Belohnung, Endflags und
-   `info`) mit `buffer.add(..., buffer_ids=...)` in den Teilpuffer dieses
-   Workers. Die Schleife aus Aktionsauswahl, Umgebungsschritt und Speichern
-   wiederholt sich bis zum Sammlungsziel; fertige Umgebungen werden bei
-   Bedarf mit `reset()` neu gestartet.
+   die Endflags (`terminated`, `truncated`) und `info` zurück. Die VectorEnv
+   gibt diese Werte für die angesprochenen Worker gebündelt an den
+   Collector zurück, nicht als fertiges Tianshou-`Batch`-Objekt.
+   Erst der Collector stellt daraus und aus den vorherigen Beobachtungen
+   und gewählten Indizes einen `Batch` mit den Übergängen zusammen.
+   Mit `buffer.add(..., buffer_ids=...)` schreibt er die Einträge in die
+   jeweiligen Worker-Teilpuffer. Die Schleife aus Aktionsauswahl,
+   Umgebungsschritt und Speichern wiederholt sich bis zum Sammlungsziel;
+   fertige Umgebungen werden bei Bedarf mit `reset()` neu gestartet.
 4. **Trainer → REINFORCE: Erfahrungen lesen und Returns berechnen.**
    Sobald der Collector die angeforderten Episoden gesammelt hat, startet
    der Tianshou-Trainer intern das Lernen. Das passiert weiterhin innerhalb

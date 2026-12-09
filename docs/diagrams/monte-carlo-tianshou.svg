@@ -93,9 +93,9 @@
   <path class="collect" d="M150 504V548H450V655"/>
   <text class="small collect-label" x="176" y="539">Indizes als Tensor auf GPU</text>
   <path class="wire" d="M450 697H400" marker-end="url(#arrow)"/>
-  <text class="tiny center" x="425" y="683">step</text>
+  <text class="tiny center" x="425" y="683">step()</text>
   <path class="wire" d="M400 741H450" marker-end="url(#arrow)"/>
-  <text class="tiny center" x="425" y="783">Batch</text>
+  <text class="tiny center" x="425" y="783">Beobachtung, Reward, Endflags, info</text>
   <path class="wire" d="M750 697H800" marker-end="url(#arrow)"/>
   <text class="tiny center" x="775" y="683">add</text>
   <text class="tiny center" x="775" y="783">obs, act, rew, Flags, info</text>

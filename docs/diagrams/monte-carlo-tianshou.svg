@@ -114,9 +114,6 @@
   <path class="learn" d="M1200 741H1243V325H1224"/>
   <text class="mono learn-label center" transform="translate(1251 535) rotate(-90)">buffer.sample(0): alle Einträge</text>
 
-  <text class="tiny" x="500" y="808">Flächen: blau = Tianshou; weiß = eigener Code.</text>
-  <text class="tiny" x="500" y="825">Blau = Sammlung; braun gestrichelt = Lernen; grüne Rahmen/Pfeile = VectorEnv + Worker.</text>
-
   <!-- Die folgenden Umgebungen liegen in anderen Prozessen, nicht im Collector-Prozess. -->
   <path class="worker-link" d="M240 765V873" marker-start="url(#worker-arrow)" marker-end="url(#worker-arrow)"/>
   <path class="worker-link" d="M240 873H1044"/>

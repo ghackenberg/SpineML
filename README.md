@@ -3724,8 +3724,12 @@ gesammelt, aber das Netz würde nicht lernen.
 
    Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
    einer für die Beobachtung des zugehörigen Workers. Die Policy gibt dem
-   Collector ein Ergebnis zurück, dessen Feld `act` diese ausgewählten
-   Indizes als PyTorch-Tensor enthält.
+   Collector ein Ergebnisobjekt zurück. Dieses Objekt hat ein Attribut
+   namens `act` (von englisch "action"). Darin stehen die ausgewählten
+   Kandidatenindizes als PyTorch-Tensor, beispielsweise
+   `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
+   gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
+   im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
 3. **Collector → VectorEnv → Worker:** Der Collector liest die gewählten
    Indizes aus dem Policy-Ergebnis. Er überträgt den Indextensor von der GPU
    auf die CPU und wandelt ihn in ein NumPy-Array um. Anschließend ruft

@@ -67,12 +67,12 @@
   <rect class="tianshou" x="80" y="665" width="320" height="100" rx="6"/>
   <text class="heading center" x="240" y="692">SubprocVectorEnv</text>
   <text class="mono center" x="240" y="718">reset / step / close</text>
-  <text class="small center" x="240" y="744">Prozesskommunikation · spawn</text>
+  <text class="small center" x="240" y="744">Verteilt jeden Index an seinen Worker</text>
 
   <rect class="tianshou" x="450" y="655" width="300" height="110" rx="6"/>
   <text class="heading center" x="600" y="682">Collector._collect()</text>
   <text class="small center" x="600" y="709">Beobachtungen aktiver Worker</text>
-  <text class="small center" x="600" y="733">→ Aktionen → neue Übergänge</text>
+  <text class="small center" x="600" y="733">→ Indizes → neue Übergänge</text>
   <text class="tiny center" x="600" y="755">Wiederholen, bis N Episoden fertig sind</text>
 
   <rect class="own" x="800" y="665" width="400" height="100" rx="6"/>
@@ -91,7 +91,8 @@
   <path class="collect" d="M700 655V568H550V504"/>
   <text class="mono collect-label" x="459" y="591">2 policy(obs_batch)</text>
   <path class="collect" d="M150 504V548H450V655"/>
-  <text class="small collect-label" x="176" y="539">Indizes → CPU / NumPy</text>
+  <text class="small collect-label" x="176" y="522">Policy → Collector: Indizes als Tensor</text>
+  <text class="small collect-label" x="176" y="539">Collector: GPU → CPU / NumPy</text>
   <path class="wire" d="M450 697H400" marker-end="url(#arrow)"/>
   <text class="tiny center" x="425" y="683">step</text>
   <path class="wire" d="M400 741H450" marker-end="url(#arrow)"/>

@@ -3723,14 +3723,29 @@ gesammelt, aber das Netz würde nicht lernen.
    nicht während dieser Aktionsauswahl.
 
    Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
-   einer für die Beobachtung des zugehörigen Workers.
-3. **Collector → VectorEnv → Worker:** Der Collector wandelt die
-   Aktions-Tensoren in NumPy-Daten um und ruft `SubprocVectorEnv.step(...)`
-   auf. Die betreffenden Worker führen ihr `step(index)` aus und liefern
-   Beobachtung, Reward, Endflags und `info` zurück. Der Collector schreibt
-   die Übergänge mit `buffer.add(..., buffer_ids=...)` in den jeweiligen
-   Worker-Teilpuffer. Die Schleife wiederholt sich bis zum Sammlungsziel;
-   fertige Umgebungen werden bei Bedarf mit `reset()` neu gestartet.
+   einer für die Beobachtung des zugehörigen Workers. Die Policy gibt dem
+   Collector ein Ergebnis zurück, dessen Feld `act` diese ausgewählten
+   Indizes als PyTorch-Tensor enthält.
+3. **Collector → VectorEnv → Worker:** Der Collector liest die gewählten
+   Indizes aus dem Policy-Ergebnis. Er überträgt den Indextensor von der GPU
+   auf die CPU und wandelt ihn in ein NumPy-Array um. Anschließend ruft
+   Tianshou intern `SubprocVectorEnv.step(...)` mit den Indizes und den
+   zugehörigen Worker-Nummern auf. Die VectorEnv verteilt jeden Index an
+   die passende Worker-Umgebung.
+
+   Beispiel bei vier aktiven Workern und den gewählten Indizes
+   `[2, 0, 1, 2]`: Worker 0 führt in seiner Umgebung `step(2)` aus,
+   Worker 1 `step(0)`, Worker 2 `step(1)` und Worker 3 `step(2)`.
+   Jeder Index bezieht sich auf die Kandidaten seiner eigenen Beobachtung,
+   nicht auf eine gemeinsame Kandidatenliste aller Worker.
+
+   Jede Umgebung liefert danach die nächste Beobachtung, die Belohnung,
+   die Endflags und `info` zurück. Der Collector schreibt den Übergang
+   (Beobachtung vor dem Schritt, gewählter Index, Belohnung, Endflags und
+   `info`) mit `buffer.add(..., buffer_ids=...)` in den Teilpuffer dieses
+   Workers. Die Schleife aus Aktionsauswahl, Umgebungsschritt und Speichern
+   wiederholt sich bis zum Sammlungsziel; fertige Umgebungen werden bei
+   Bedarf mit `reset()` neu gestartet.
 4. **Trainer → REINFORCE → gesamter Puffer:** Erst nach der Sammlung ruft
    `OnPolicyTrainer._update_step()` den Algorithmus mit
    `Reinforce.update(buffer=..., batch_size=..., repeat=1)` auf.

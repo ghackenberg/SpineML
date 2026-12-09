@@ -3828,48 +3828,37 @@ Danach beginnt die nächste Sammlung mit den **aktualisierten Netzgewichten**.
 Die gesamte Abfolge wiederholt sich, bis die gewünschte Gesamtzahl an Episoden
 erreicht ist.
 
-**Wichtig zum Tianshou-Vorbild:** In älteren Architekturzeichnungen stehen
-`policy.update()`, `policy.process_fn()` und `policy.learn()`. In der bei
-uns verwendeten Version sind **Policy und Algorithmus getrennt**:
-`DiscreteActorPolicy` übernimmt den Vorwärtslauf und die Aktionsauswahl;
-`Reinforce` besitzt `update()`, `_preprocess_batch()` und
-`_update_with_batch()`. Unser `MonteCarloPolicy`-Netz enthält nicht selbst
-die REINFORCE-Lernregel. `MonteCarloModel.predict()` wird in dieser
-Trainingssammelschleife nicht verwendet.
-
 ### Was ist Tianshou, was ist unsere Anbindung?
 
-| Baustein | Herkunft und Aufgabe |
-|---|---|
-| `OnPolicyTrainer` | Tianshou: Sammlung starten, Algorithmus aktualisieren, Puffer logisch leeren. |
-| `DiscreteActorPolicy` | Tianshou: unseren Actor aufrufen, Aktionsverteilung bilden und einen Index ziehen. |
-| `Reinforce` und Optimierer-Anbindung | Tianshou: Returns, Loss und Optimiererschritte; PyTorch berechnet die Gradienten und führt Adam aus. |
-| [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigenes trainierbares Actor-Netz auf CUDA. |
-| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Tianshous `Collector` mit eigenen Prüfungen: alle gesammelten Übergänge vorhanden, keine unvollendeten Episoden im Puffer. |
-| `SubprocVectorEnv` | Tianshou: Worker-Prozesse starten und deren Gymnasium-Aufrufe vermitteln. |
-| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py) | Eigene Erweiterung von Tianshous `VectorReplayBuffer`: getrennte Teilpuffer, die vor dem Überschreiben wachsen. |
-| [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) → [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) → [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Unsere Umgebungsanbindung pro Worker: Abschlussinfos, zyklische Simulations-Seeds und Gymnasium-Schnittstelle zur Fabriksimulation. |
+| Baustein | Herkunft | Aufgabe |
+|---|---|---|
+| `OnPolicyTrainer` | Tianshou | Sammeln und Lernen organisieren. |
+| `DiscreteActorPolicy` | Tianshou | Actor aufrufen und einen Aktionsindex auswählen. |
+| `Reinforce` mit Adam | Tianshou / PyTorch | Returns und Loss berechnen, Gewichte aktualisieren. |
+| [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Code | Trainierbares Actor-Netz auf CUDA. |
+| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erweiterung von Tianshous `Collector` | Episoden sammeln und auf Vollständigkeit prüfen. |
+| `SubprocVectorEnv` | Tianshou | Worker-Prozesse starten und ihre Umgebungen bedienen. |
+| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py) | Erweiterung von Tianshous `VectorReplayBuffer` | Einträge pro Worker speichern; bei Bedarf wachsen. |
+| [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Eigener Code | Gymnasium-Schnittstelle zur Fabriksimulation. |
+| [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) und [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Eigene Gymnasium-Wrapper | Trainings-Seeds auswählen und Episodenabschlussinfos bereitstellen. |
 
-### Drei Details, die die Grafik vereinfacht
+### Abschluss und gespeicherte Dateien
 
-- **`epoch_num_steps=1` zählt Umgebungsschritte, nicht Episoden oder
-  Adam-Schritte.** Tianshou prüft dieses Ziel erst nach einem vollständigen
-  Sammel-und-Lern-Durchlauf. Unsere erste nichtleere Episodensammlung
-  erreicht das Ziel bereits. Deshalb enthält ein `execute_epoch()` hier
-  eine Sammlung und deren Lernphase, gegebenenfalls mit vielen Adam-Schritten.
-- **Umgebungsdaten und Netz sind zentral verbunden, aber nicht im selben
-  Prozess.** `SubprocVectorEnv` liegt im Trainingsprozess; die umhüllten
-  `SpineRLEnv`-Instanzen laufen in getrennten Worker-Prozessen. Pro Worker
-  läuft jeweils eine Episode nach der anderen in einem neu gestarteten
-  Simulationsthread. Der Actor bleibt im zentralen Prozess.
-- **Kein eigener Live-Logger wie im Vorbild:** `_EpisodeInfo` liefert am
-  Episodenende einen JSON-Text; der Hook `model._record_episode()` prüft und
-  zählt die Episode. Unser Berichtscode schreibt `manifest.json` vor
-  dem Lernen sowie `model.pt` und `training_report.json` am Abschluss.
-  Nach dem Lernen oder bei Fehlern schließt `collector.close()` im
-  `finally` des Modells die Worker-Umgebungen.
+Vor dem Lernen speichert das Trainingsprogramm die Einstellungen und
+Begleitinformationen in `manifest.json`.
+Nach erfolgreichem Training werden Actor-Gewichte und Angaben zum Netzaufbau
+in `model.pt` sowie der Abschlussbericht in `training_report.json` gespeichert.
+Wird das Lernen mit `Strg+C` unterbrochen, wird der aktuelle Netzstand mit
+Bericht gespeichert. Bei anderen Fehlern während des Lernens wird ein
+Fehlerbericht geschrieben.
 
-Die Verbindung der Bausteine steht in
-[`create_algorithm()`, `create_collector()` und `create_trainer()`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py).
-Die äußere Wiederholung steht in
-[`MonteCarloModel.learn()`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py).
+`collector.close()` im `finally` von `MonteCarloModel.learn()` schließt die
+Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
+
+### Zugehörige Code-Dateien
+
+- [`MonteCarloTraining.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py):
+  `create_algorithm()`, `create_collector()` und `create_trainer()` verbinden
+  die Bausteine.
+- [`MonteCarloModel.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py):
+  `learn()` wiederholt die Episodensammlung und die anschließende Lernphase.

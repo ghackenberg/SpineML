@@ -3660,6 +3660,14 @@ Unser Code ruft `trainer.execute_epoch()` auf. Das interne Aufrufen von
 Collector und Algorithmus übernimmt der Tianshou-Trainer; diese Steuerung
 implementieren wir nicht selbst.
 
+Die Diagrammzeile `collector.collect(...) → Reinforce.update(...)` beschreibt
+den gesamten `execute_epoch()`-Aufruf, nicht nur den ersten Sammelschritt.
+Der Pfeil bedeutet **zuerst sammeln, danach lernen**: `collector.collect()`
+sammelt die Erfahrungen, ohne die Netzgewichte anzupassen. Anschließend
+berechnet `Reinforce.update()` die Returns und den Loss und veranlasst die
+Adam-Gewichtsupdates. Ohne diesen zweiten Aufruf würden nur Erfahrungen
+gesammelt, aber das Netz würde nicht lernen.
+
 1. **Trainer → Collector:** Unser Aufruf `trainer.execute_epoch()` startet
    die Epoche (hier: einmal vollständige Episoden sammeln und anschließend
    die Netzgewichte mit Adam aktualisieren). Eine Epoche kann mehrere

@@ -3750,28 +3750,69 @@ gesammelt, aber das Netz würde nicht lernen.
    Workers. Die Schleife aus Aktionsauswahl, Umgebungsschritt und Speichern
    wiederholt sich bis zum Sammlungsziel; fertige Umgebungen werden bei
    Bedarf mit `reset()` neu gestartet.
-4. **Trainer → REINFORCE → gesamter Puffer:** Erst nach der Sammlung ruft
-   `OnPolicyTrainer._update_step()` den Algorithmus mit
+4. **Trainer → REINFORCE: Erfahrungen lesen und Returns berechnen.**
+   Sobald der Collector die angeforderten Episoden gesammelt hat, startet
+   der Tianshou-Trainer intern das Lernen. Das passiert weiterhin innerhalb
+   desselben `trainer.execute_epoch()`-Aufrufs. Wir müssen diese weiteren
+   Aufrufe nicht selbst in unsere Trainingsschleife schreiben.
+
+   Tianshou ruft intern
    `Reinforce.update(buffer=..., batch_size=..., repeat=1)` auf.
-   Die geerbte Implementierung liest über `buffer.sample(0)` **alle**
-   aktuellen Einträge. `Reinforce._preprocess_batch()` ergänzt deren
-   Returns, bevor die Einträge gemischt werden.
-5. **REINFORCE → dieselbe Policy und derselbe Actor:** In
-   `Reinforce._update_with_batch()` erzeugt `batch.split(...)` gemischte
-   Minibatches. Für jeden davon wird `policy(minibatch)` erneut aufgerufen.
-   Der Loss verwendet die aktuelle Wahrscheinlichkeit der **damals
-   gespeicherten Aktion**, nicht einen neu gezogenen Index:
-   `loss = -mean(Return * log(Wahrscheinlichkeit))`.
-6. **REINFORCE → Optimierer → Actor-Gewichte:** `self.optim.step(loss)`
-   ruft intern `zero_grad()`, `loss.backward()` und den eigentlichen
-   Adam-`step()` auf. Das ist **ein Gewichtsupdate pro Minibatch**, nicht
-   eines pro Episode. Der nächste Minibatch verwendet bereits die
-   aktualisierten Gewichte.
-7. **Trainer → Puffer zurücksetzen:** Nach dem Lernen ruft der Trainer
-   `collector.reset_buffer(keep_statistics=True)` auf. Die Einträge der
-   Sammlung werden logisch verworfen; die erreichte RAM-Kapazität unseres
-   mitwachsenden Puffers bleibt erhalten. Der nächste Aufruf von
-   `execute_epoch()` sammelt neue Episoden mit dem aktualisierten Actor.
+   REINFORCE liest mit `buffer.sample(0)` alle belegten Einträge der
+   aktuellen Sammlung aus allen Worker-Teilpuffern. Die `0` bedeutet bei
+   dieser Tianshou-Methode **alle Einträge**, nicht null Einträge.
+   `repeat=1` bedeutet einen Lerndurchlauf über diese Sammlung, nicht nur
+   ein einziges Gewichtsupdate.
+
+   Zuerst wird jedem Eintrag sein **Return** zugeordnet: die Summe der
+   Belohnungen ab diesem Eintrag bis zum Ende seiner Episode. Weil bei uns
+   `gamma=1` gilt und nur am Episodenende eine Belohnung vergeben wird,
+   erhält jeder Eintrag den Return in Höhe der Endbelohnung seiner Episode.
+   Beispiel: Aus den Belohnungen `[0, 0, 0.8]` werden die zusätzlichen
+   Returns `[0.8, 0.8, 0.8]`. Die ursprünglichen Belohnungen bleiben dabei
+   unverändert. **Erst danach werden die Einträge gemischt.**
+5. **REINFORCE → Policy → Actor: Minibatches auswerten und Loss berechnen.**
+   Tianshou mischt die vorbereiteten Einträge und teilt sie mit
+   `batch.split(...)` in Minibatches auf. `batch_size` gibt die gewünschte
+   Anzahl an Einträgen pro Minibatch vor.
+
+   Für jeden Minibatch ruft Tianshou intern `policy(minibatch)` auf.
+   Die darin gespeicherten Beobachtungen laufen erneut durch denselben
+   Actor. Daraus entstehen die aktuellen Auswahlwahrscheinlichkeiten.
+   Zum Lernen wird aber **die damals gespeicherte Aktion** verwendet;
+   ein bei diesem Vorwärtslauf neu gezogener Index ist nicht das Lernziel.
+   Beispiel: Steht im Eintrag der gewählte Index `1`, wird die aktuelle
+   Wahrscheinlichkeit von Kandidat `1` für den Loss verwendet. REINFORCE
+   berechnet aus diesen Wahrscheinlichkeiten und den zugeordneten Returns
+   den Loss des Minibatches.
+6. **REINFORCE → Optimierer → Actor: Netzgewichte aktualisieren.**
+   Mit dem berechneten Loss ruft REINFORCE intern
+   `self.optim.step(loss)` auf. Tianshous Optimierer-Anbindung führt dabei
+   diese Schritte nacheinander aus:
+
+   - `zero_grad()`: Gradienten des vorherigen Minibatches löschen, nicht
+     die Netzgewichte.
+   - `loss.backward()`: die Gradienten für die trainierbaren Netzparameter
+     berechnen. Hier werden die Gewichte noch nicht geändert.
+   - Adam-`step()`: die Gewichte und Biaswerte anhand der Gradienten,
+     der Lernrate und Adams interner Berechnung anpassen.
+
+   Das ist **ein Gewichtsupdate pro Minibatch**, nicht eines pro Episode.
+   Danach wird der nächste Minibatch mit den bereits aktualisierten
+   Gewichten ausgewertet. Die Schritte 5 und 6 wiederholen sich, bis alle
+   Minibatches dieses Lerndurchlaufs verarbeitet sind.
+7. **Trainer → Puffer: Platz für die nächste Sammlung freigeben.**
+   Nach dem Lernen aller Minibatches ruft Tianshou intern
+   `collector.reset_buffer(keep_statistics=True)` auf. Die bisherigen
+   Einträge gelten danach nicht mehr als verfügbare Trainingsdaten.
+   Das ist mit **logisch leeren** gemeint: Die bereits reservierte
+   RAM-Kapazität bleibt bestehen und kann für neue Einträge wiederverwendet
+   werden; der Puffer wird nicht jedes Mal neu angelegt.
+
+   `keep_statistics=True` erhält interne Episodenstatistiken des Puffers,
+   nicht die alten Einträge als weiterverwendbare Lerndaten. Falls noch
+   Episoden fehlen, startet unser nächster `trainer.execute_epoch()`-Aufruf
+   eine neue Sammlung mit den inzwischen aktualisierten Actor-Gewichten.
 
 ### Wiederholungen innerhalb der Abfolge
 

@@ -5,6 +5,7 @@
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
     <marker id="learn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#9a3412"/></marker>
+    <marker id="worker-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#15803d"/></marker>
     <style>
       text { font-family: Arial, Helvetica, sans-serif; fill: #172033; font-size: 18px; }
       .title { font-size: 23px; font-weight: 700; }
@@ -21,6 +22,9 @@
       .learn { fill: none; stroke: #9a3412; stroke-width: 2; stroke-dasharray: 7 4; marker-end: url(#learn-arrow); }
       .collect-label { fill: #1d4ed8; }
       .learn-label { fill: #9a3412; }
+      .worker-frame { stroke: #15803d; stroke-width: 2; }
+      .worker-link { fill: none; stroke: #15803d; stroke-width: 1.7; }
+      .worker-label { fill: #15803d; }
     </style>
   </defs>
 
@@ -64,8 +68,8 @@
   <text class="heading" x="76" y="632">CompleteEpisodeCollector</text>
   <text class="small" x="76" y="654">unsere Erweiterung von Tianshous Collector</text>
 
-  <rect class="tianshou" x="80" y="665" width="320" height="100" rx="6"/>
-  <text class="heading center" x="240" y="692">SubprocVectorEnv</text>
+  <rect class="tianshou worker-frame" x="80" y="665" width="320" height="100" rx="6"/>
+  <text class="heading center worker-label" x="240" y="692">SubprocVectorEnv</text>
   <text class="mono center" x="240" y="718">reset / step / close</text>
   <text class="small center" x="240" y="744">Verteilt jeden Index an seinen Worker</text>
 
@@ -111,34 +115,34 @@
   <text class="mono learn-label center" transform="translate(1251 535) rotate(-90)">buffer.sample(0): alle Einträge</text>
 
   <text class="tiny" x="500" y="808">Flächen: blau = Tianshou; weiß = eigener Code.</text>
-  <text class="tiny" x="500" y="825">Pfeile: blau = Sammlung; braun gestrichelt = Lernphase.</text>
+  <text class="tiny" x="500" y="825">Blau = Sammlung; braun gestrichelt = Lernen; grüne Rahmen/Pfeile = VectorEnv + Worker.</text>
 
   <!-- Die folgenden Umgebungen liegen in anderen Prozessen, nicht im Collector-Prozess. -->
-  <path class="wire" d="M240 765V873" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path class="wire" d="M240 873H1044"/>
-  <path class="wire" d="M240 873V915" marker-end="url(#arrow)"/>
-  <path class="wire" d="M640 873V915" marker-end="url(#arrow)"/>
-  <path class="wire" d="M1044 873V915" marker-end="url(#arrow)"/>
-  <text class="small" x="275" y="857">3 reset() / step(index) hin; Beobachtung, Reward, Flags und info zurück</text>
+  <path class="worker-link" d="M240 765V873" marker-start="url(#worker-arrow)" marker-end="url(#worker-arrow)"/>
+  <path class="worker-link" d="M240 873H1044"/>
+  <path class="worker-link" d="M240 873V915" marker-end="url(#worker-arrow)"/>
+  <path class="worker-link" d="M640 873V915" marker-end="url(#worker-arrow)"/>
+  <path class="worker-link" d="M1044 873V915" marker-end="url(#worker-arrow)"/>
+  <text class="small worker-label" x="275" y="857">3 reset() / step(index) hin; Beobachtung, Reward, Flags und info zurück</text>
 
-  <rect class="frame" x="56" y="915" width="360" height="182" rx="8"/>
-  <text class="heading center" x="236" y="944">Worker 0 · eigener Prozess</text>
+  <rect class="frame worker-frame" x="56" y="915" width="360" height="182" rx="8"/>
+  <text class="heading center worker-label" x="236" y="944">Worker 0 · eigener Prozess</text>
   <text class="mono center" x="236" y="970">_EpisodeInfo</text>
   <text class="mono center" x="236" y="994">→ EpisodeSeedWrapper</text>
   <text class="mono center" x="236" y="1018">→ SpineRLEnv</text>
   <text class="small center" x="236" y="1043">Gymnasium: reset / step / close</text>
   <text class="small center" x="236" y="1075">Salabim-Simulation im eigenen Thread</text>
 
-  <rect class="frame" x="460" y="915" width="360" height="182" rx="8"/>
-  <text class="heading center" x="640" y="944">Worker 1 · eigener Prozess</text>
+  <rect class="frame worker-frame" x="460" y="915" width="360" height="182" rx="8"/>
+  <text class="heading center worker-label" x="640" y="944">Worker 1 · eigener Prozess</text>
   <text class="mono center" x="640" y="970">_EpisodeInfo</text>
   <text class="mono center" x="640" y="994">→ EpisodeSeedWrapper</text>
   <text class="mono center" x="640" y="1018">→ SpineRLEnv</text>
   <text class="small center" x="640" y="1043">Gymnasium: reset / step / close</text>
   <text class="small center" x="640" y="1075">Salabim-Simulation im eigenen Thread</text>
 
-  <rect class="frame" x="864" y="915" width="360" height="182" rx="8"/>
-  <text class="heading center" x="1044" y="944">Worker W−1 · eigener Prozess</text>
+  <rect class="frame worker-frame" x="864" y="915" width="360" height="182" rx="8"/>
+  <text class="heading center worker-label" x="1044" y="944">Worker W−1 · eigener Prozess</text>
   <text class="mono center" x="1044" y="970">_EpisodeInfo</text>
   <text class="mono center" x="1044" y="994">→ EpisodeSeedWrapper</text>
   <text class="mono center" x="1044" y="1018">→ SpineRLEnv</text>

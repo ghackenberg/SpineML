@@ -184,6 +184,10 @@ class MonteCarloModel:
                 # Die letzte Sammlung kann weniger Episoden enthalten.
                 remaining_episodes = total_episodes - self.episodes_collected
 
+                # Legt in den Trainer-Einstellungen fest, wie viele Episoden beim nächsten execute_epoch() gesammelt werden.
+                # min() nimmt den kleineren Wert: gewünschte Episoden pro Sammlung oder insgesamt noch fehlende Episoden.
+                # Beispiel: min(4, 10) ergibt 4 Episoden; min(4, 2) ergibt nur noch 2 Episoden.
+                # Die Anzahl gilt insgesamt über alle Worker, nicht pro Worker.
                 trainer.params.collection_step_num_episodes = min(
                     self.episodes_per_update, remaining_episodes,
                 )

@@ -27,12 +27,13 @@
   <rect width="1280" height="1130" fill="#fff"/>
   <rect class="frame" x="20" y="20" width="1240" height="810" rx="18"/>
   <text class="title" x="46" y="54">Zentraler Trainingsprozess: ein gemeinsamer Actor, ein Collector, ein Sammelpuffer</text>
-  <text class="small" x="46" y="77">MonteCarloModel.learn(): execute_epoch() wiederholen, bis das gesamte Episodenbudget erreicht ist.</text>
+  <text class="small" x="46" y="77">MonteCarloModel.learn(): trainer.execute_epoch() wiederholen, bis das gesamte Episodenbudget erreicht ist.</text>
 
   <rect class="tianshou" x="56" y="96" width="1168" height="96" rx="8"/>
   <text class="heading" x="76" y="123">OnPolicyTrainer · Tianshou</text>
-  <text class="mono" x="76" y="148">execute_epoch() → _training_step(): zuerst collect(), danach _update_step()</text>
-  <text class="small" x="76" y="176">7 Danach: collector.reset_buffer(keep_statistics=True). Nächste Sammlung mit den aktualisierten Netzgewichten.</text>
+  <text class="mono" x="76" y="143">Unser Code: trainer.execute_epoch()</text>
+  <text class="mono" x="76" y="164">Tianshou intern: collector.collect(...) → Reinforce.update(...)</text>
+  <text class="small" x="76" y="185">7 Danach: collector.reset_buffer(keep_statistics=True). Nächste Sammlung mit den aktualisierten Netzgewichten.</text>
 
   <rect class="tianshou" x="56" y="270" width="550" height="234" rx="8"/>
   <text class="heading" x="76" y="298">DiscreteActorPolicy · Tianshou</text>
@@ -86,7 +87,7 @@
 
   <!-- Sammelaufrufe und Rückgaben im zentralen Prozess. -->
   <path class="collect" d="M270 192V220H34V646H56"/>
-  <text class="mono collect-label" x="68" y="244">1 collect(n_episode=N)</text>
+  <text class="mono collect-label" x="68" y="244">1 intern: collector.collect(n_episode=N)</text>
   <path class="collect" d="M700 655V568H550V504"/>
   <text class="mono collect-label" x="459" y="591">2 policy(obs_batch)</text>
   <path class="collect" d="M150 504V548H450V655"/>
@@ -101,7 +102,7 @@
 
   <!-- Erst nach abgeschlossener Sammlung wird die Lernphase ausgeführt. -->
   <path class="learn" d="M950 192V270"/>
-  <text class="mono learn-label" x="964" y="244">4 update(...)</text>
+  <text class="mono learn-label" x="964" y="244">4 intern: Reinforce.update(...)</text>
   <path class="learn" d="M686 405H606"/>
   <text class="small center learn-label" x="646" y="393">5 erneut</text>
   <path class="learn" d="M686 468H622V448H336V420H318"/>

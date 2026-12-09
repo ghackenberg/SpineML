@@ -3656,7 +3656,12 @@ anderer Trainingspfad und nicht Bestandteil dieser Grafik.
 
 ### Die nummerierten Aufrufe im Diagramm
 
-1. **Trainer → Collector:** `OnPolicyTrainer._training_step()` ruft
+Unser Code ruft `trainer.execute_epoch()` auf. Das interne Aufrufen von
+Collector und Algorithmus übernimmt der Tianshou-Trainer; diese Steuerung
+implementieren wir nicht selbst.
+
+1. **Trainer → Collector:** Unser Aufruf `trainer.execute_epoch()` startet
+   die Epoche. Tianshou ruft intern
    `collector.collect(n_step=None, n_episode=N)` auf. `N` ist die für
    diese Sammlung angeforderte Anzahl vollständiger Episoden, zuletzt
    gegebenenfalls kleiner als `episodes_per_update`.

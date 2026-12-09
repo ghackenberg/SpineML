@@ -3661,10 +3661,21 @@ Collector und Algorithmus übernimmt der Tianshou-Trainer; diese Steuerung
 implementieren wir nicht selbst.
 
 1. **Trainer → Collector:** Unser Aufruf `trainer.execute_epoch()` startet
-   die Epoche. Tianshou ruft intern
-   `collector.collect(n_step=None, n_episode=N)` auf. `N` ist die für
-   diese Sammlung angeforderte Anzahl vollständiger Episoden, zuletzt
-   gegebenenfalls kleiner als `episodes_per_update`.
+   die Epoche (hier: einmal vollständige Episoden sammeln und anschließend
+   die Netzgewichte mit Adam aktualisieren). Eine Epoche kann mehrere
+   Gewichtsupdates enthalten: eines pro Minibatch.
+   Tianshou ruft intern `collector.collect(n_step=None, n_episode=N)` auf.
+
+   - `n_step` wäre die Anzahl zu sammelnder Umgebungsschritte, also der
+     Einträge aus einzelnen `env.step(action)`-Aufrufen, insgesamt über alle
+     Worker. Es ist nicht die Anzahl der Adam-Schritte.
+   - `n_step=None` deaktiviert die Schrittanzahl als Sammelziel. Die
+     Umgebungsschritte werden trotzdem normal ausgeführt.
+   - `n_episode=N` aktiviert stattdessen die Episodenanzahl als Sammelziel:
+     insgesamt `N` vollständige Episoden über alle Worker sammeln. Diese
+     Anzahl kann bei der letzten Sammlung kleiner als `episodes_per_update`
+     sein, wenn insgesamt weniger Episoden fehlen.
+
 2. **Collector → Policy → Actor:** Der Collector ruft `policy(obs_batch)`
    auf. Dadurch läuft `DiscreteActorPolicy.forward()`, das unser
    `MonteCarloPolicy.forward()` aufruft. Die Actor-Logits werden zu

@@ -3730,16 +3730,30 @@ gesammelt, aber das Netz würde nicht lernen.
    `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
    gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
    im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker:** Der Collector liest die gewählten
-   Indizes aus dem Policy-Ergebnis. Er überträgt den Indextensor von der GPU
-   auf die CPU und wandelt ihn in ein NumPy-Array um. Anschließend ruft
-   **der Collector** `SubprocVectorEnv.step(...)` mit den Indizes und den
-   zugehörigen Worker-Nummern auf. Dieser Aufruf steht im Tianshou-Code des
-   Collectors. Die VectorEnv verteilt jeden Index an die passende
-   Worker-Umgebung.
+3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv` ist Tianshous
+   zentrale Verwaltung für mehrere RL-Umgebungen in getrennten
+   Worker-Prozessen. Sie leitet Aufrufe an die angesprochenen
+   Worker-Umgebungen weiter und nimmt deren Antworten entgegen.
 
-   Beispiel bei vier aktiven Workern und den gewählten Indizes
-   `[2, 0, 1, 2]`: Worker 0 führt in seiner Umgebung `step(2)` aus,
+   Der Collector liest die gewählten Indizes aus dem Policy-Ergebnis.
+   Wir setzen das Beispiel aus Schritt 2 fort:
+   `tensor([2, 0, 1, 2], device='cuda:0')` enthält die ausgewählten Indizes
+   auf der GPU. Der Collector überträgt den Tensor auf die CPU und wandelt
+   ihn in ein NumPy-Array mit denselben Zahlen um.
+
+   Vereinfacht entspricht der anschließende Aufruf im Tianshou-Code des
+   Collectors diesem Beispiel. `vector_env` steht hier für das
+   `SubprocVectorEnv`-Objekt:
+
+   ```python
+   indizes = np.array([2, 0, 1, 2])  # ausgewählte Kandidatenindizes, jetzt auf der CPU
+   worker_nummern = np.array([0, 1, 2, 3])  # zugehörige aktive Worker
+   vector_env.step(indizes, worker_nummern)
+   ```
+
+   Das erste Argument enthält die ausgewählten Indizes, das zweite die
+   Worker-Nummern. Die Einträge an derselben Position gehören zusammen.
+   Die VectorEnv verteilt sie entsprechend: Worker 0 führt `step(2)` aus,
    Worker 1 `step(0)`, Worker 2 `step(1)` und Worker 3 `step(2)`.
    Jeder Index bezieht sich auf die Kandidaten seiner eigenen Beobachtung,
    nicht auf eine gemeinsame Kandidatenliste aller Worker.

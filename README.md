@@ -3723,10 +3723,7 @@ gesammelt, aber das Netz würde nicht lernen.
    nicht während dieser Aktionsauswahl.
 
    Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
-   einer für die Beobachtung des zugehörigen Workers. Dieser Batch dient
-   der Aktionsauswahl und ist nicht der Lern-Minibatch aus dem Puffer,
-   dessen Größe `batch_size` festlegt. Gegen Ende einer Sammlung können
-   weniger Worker aktiv sein, damit genau das Episodenziel erreicht wird.
+   einer für die Beobachtung des zugehörigen Workers.
 3. **Collector → VectorEnv → Worker:** Der Collector wandelt die
    Aktions-Tensoren in NumPy-Daten um und ruft `SubprocVectorEnv.step(...)`
    auf. Die betreffenden Worker führen ihr `step(index)` aus und liefern

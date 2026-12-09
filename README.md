@@ -3694,10 +3694,34 @@ gesammelt, aber das Netz würde nicht lernen.
    Beobachtungen in diesem Batch: eine pro Worker. Alle verwenden dasselbe
    zentrale Actor-Netz; die Worker betreiben ihre eigenen Simulationen.
    Durch den Objektaufruf läuft `DiscreteActorPolicy.forward()`, das unser
-   `MonteCarloPolicy.forward()` aufruft. Die Actor-Logits werden zu
-   `Categorical(logits=...)`; `dist.sample()` zieht pro Beobachtung einen
-   Kandidatenindex. Beim Sammeln gibt es kein `backward()` und keine
-   Optimiererschritte.
+   `MonteCarloPolicy.forward()` aufruft. Das Actor-Netz gibt für jeden
+   Aktionskandidaten eine Zahl aus. Diese Zahlen heißen **Logits** und
+   drücken aus, welchen Kandidaten das Netz stärker bevorzugt. Sie sind
+   noch keine Wahrscheinlichkeiten und auch keine Belohnungen.
+
+   Beispiel für eine Beobachtung eines leeren Roboters; die Zahlen sind
+   eine erfundene Netzausgabe zur Erklärung:
+
+   | Kandidatenindex | Angebotene Aktion | Logit aus dem Netz | Daraus berechnete Auswahlwahrscheinlichkeit |
+   |---|---|---|---|
+   | `0` | Job 1 aufnehmen | `2` | ungefähr `66,5 %` |
+   | `1` | Job 2 aufnehmen | `1` | ungefähr `24,5 %` |
+   | `2` | Warten | `0` | ungefähr `9,0 %` |
+
+   `Categorical(logits=...)` erzeugt daraus eine Auswahlverteilung;
+   deren Wahrscheinlichkeiten summieren sich zu `100 %`. Ein größerer
+   Logit bedeutet innerhalb dieser Auswahl eine größere Wahrscheinlichkeit.
+   `dist.sample()` zieht anschließend einen Index nach diesen
+   Wahrscheinlichkeiten. Wird beispielsweise `1` gezogen, ist die Auswahl
+   **Job 2 aufnehmen**, obwohl Job 1 die größte Auswahlchance hatte.
+   Beim Sammeln wird also nicht automatisch immer der größte Logit gewählt.
+
+   Das Netz trifft beim Sammeln Entscheidungen mit seinen aktuellen
+   Gewichten; diese werden dabei nicht verändert. `backward()` berechnet
+   beim späteren Lernen die Gradienten, und Adam passt damit die Gewichte
+   an. Beides passiert erst in der Lernphase nach der Episodensammlung,
+   nicht während dieser Aktionsauswahl.
+
    Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
    einer für die Beobachtung des zugehörigen Workers. Dieser Batch dient
    der Aktionsauswahl und ist nicht der Lern-Minibatch aus dem Puffer,

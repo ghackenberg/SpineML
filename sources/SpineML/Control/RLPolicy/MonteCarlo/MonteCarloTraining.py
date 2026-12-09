@@ -106,21 +106,24 @@ def create_collector(model):
 
 def create_trainer(model, collector):
     parameters = OnPolicyTrainerParams(
-        # Verwendet unseren Collector zum Sammeln der Episodendaten.
+        # Dieser Collector sammelt die Episoden und schreibt ihre Einträge in den Puffer.
         training_collector=collector,
-        # Keine feste Anzahl von Aktionsentscheidungen als Grenze einer Sammlung.
+        # Deaktiviert die Anzahl einzelner env.step()-Aufrufe als Sammelziel.
         collection_step_num_env_steps=None,
-        # Vorgesehene Anzahl vollständiger Episoden, die vor einer Lernphase gesammelt werden.
+        # Aktiviert die Episodenanzahl als Sammelziel: so viele vollständige Episoden vor dem Lernen sammeln.
         collection_step_num_episodes=model.episodes_per_update,
-        # Ein Trainingsabschnitt führt hier eine Sammlung samt Lernphase aus.
+        # Pro execute_epoch()-Aufruf einmal Episoden sammeln und anschließend daraus lernen.
         epoch_num_steps=1,
-        # Gewünschte Anzahl von Entscheidungseinträgen pro Minibatch beim Lernen.
+        # Die Einträge aller gesammelten Episoden werden nach der Return-Berechnung gemischt und in Minibatches aufgeteilt.
+        # Ein Eintrag enthält u. a. Zustand (Beobachtung), gewählte Aktion und Belohnung; beim Lernen zusätzlich den Return.
+        # Gewünschte Anzahl solcher Einträge pro Minibatch; pro Minibatch ein Adam-Gewichtsupdate.
         batch_size=model.batch_size,
-        # Keine ausführliche Konsolenausgabe von Tianshous Trainer.
+        # Deaktiviert die zusätzlichen Konsolenausgaben des Tianshou-Trainers.
         verbose=False,
-        # Keinen Fortschrittsbalken von Tianshou anzeigen.
+        # Deaktiviert den Fortschrittsbalken des Tianshou-Trainers.
         show_progress=False,
     )
+    
     trainer = OnPolicyTrainer(model.algorithm, parameters)
 
     trainer.reset()

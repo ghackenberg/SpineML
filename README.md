@@ -3696,6 +3696,20 @@ anderer Trainingspfad und nicht Bestandteil dieser Grafik.
    mitwachsenden Puffers bleibt erhalten. Der nächste Aufruf von
    `execute_epoch()` sammelt neue Episoden mit dem aktualisierten Actor.
 
+### Wiederholungen innerhalb der Abfolge
+
+1. **Schritt 1:** Der Trainer startet eine Sammlung.
+2. **Schritte 2 und 3:** Aktionen auswählen → Umgebungsschritte ausführen →
+   Einträge speichern. Das wiederholt sich, bis genügend vollständige
+   Episoden gesammelt sind.
+3. **Schritte 4–6:** Returns berechnen und lernen. Vorwärtslauf, Loss und
+   Adam-Schritt wiederholen sich für jeden Minibatch.
+4. **Schritt 7:** Puffer logisch leeren.
+
+Danach beginnt die nächste Sammlung mit den **aktualisierten Netzgewichten**.
+Die gesamte Abfolge wiederholt sich, bis die gewünschte Gesamtzahl an Episoden
+erreicht ist.
+
 **Wichtig zum Tianshou-Vorbild:** In älteren Architekturzeichnungen stehen
 `policy.update()`, `policy.process_fn()` und `policy.learn()`. In der bei
 uns verwendeten Version sind **Policy und Algorithmus getrennt**:

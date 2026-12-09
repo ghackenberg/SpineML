@@ -35,9 +35,8 @@
 
   <rect class="tianshou" x="56" y="96" width="1168" height="96" rx="8"/>
   <text class="heading" x="76" y="123">OnPolicyTrainer · Tianshou</text>
-  <text class="mono" x="76" y="143">Unser Code: trainer.execute_epoch()</text>
-  <text class="mono" x="76" y="164">Tianshou intern: collector.collect(...) → Reinforce.update(...)</text>
-  <text class="small" x="76" y="185">7 Danach: collector.reset_buffer(keep_statistics=True). Nächste Sammlung mit den aktualisierten Netzgewichten.</text>
+  <text class="mono" x="76" y="148">Unser Code: trainer.execute_epoch()</text>
+  <text class="small" x="76" y="176">7 Danach: collector.reset_buffer(keep_statistics=True). Nächste Sammlung mit den aktualisierten Netzgewichten.</text>
 
   <rect class="tianshou" x="56" y="270" width="550" height="234" rx="8"/>
   <text class="heading" x="76" y="298">DiscreteActorPolicy · Tianshou</text>

@@ -3690,11 +3690,19 @@ gesammelt, aber das Netz würde nicht lernen.
    wir schreiben ihn nicht zusätzlich in unseren Trainingscode.
    `policy` ist hier unser eingebundenes `DiscreteActorPolicy`-Objekt;
    `obs_batch` enthält die aktuellen Beobachtungen der aktiven Worker.
+   Bei beispielsweise vier aktiven Workern bündelt der Collector vier
+   Beobachtungen in diesem Batch: eine pro Worker. Alle verwenden dasselbe
+   zentrale Actor-Netz; die Worker betreiben ihre eigenen Simulationen.
    Durch den Objektaufruf läuft `DiscreteActorPolicy.forward()`, das unser
    `MonteCarloPolicy.forward()` aufruft. Die Actor-Logits werden zu
    `Categorical(logits=...)`; `dist.sample()` zieht pro Beobachtung einen
    Kandidatenindex. Beim Sammeln gibt es kein `backward()` und keine
    Optimiererschritte.
+   Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
+   einer für die Beobachtung des zugehörigen Workers. Dieser Batch dient
+   der Aktionsauswahl und ist nicht der Lern-Minibatch aus dem Puffer,
+   dessen Größe `batch_size` festlegt. Gegen Ende einer Sammlung können
+   weniger Worker aktiv sein, damit genau das Episodenziel erreicht wird.
 3. **Collector → VectorEnv → Worker:** Der Collector wandelt die
    Aktions-Tensoren in NumPy-Daten um und ruft `SubprocVectorEnv.step(...)`
    auf. Die betreffenden Worker führen ihr `step(index)` aus und liefern

@@ -3684,8 +3684,13 @@ gesammelt, aber das Netz würde nicht lernen.
      Anzahl kann bei der letzten Sammlung kleiner als `episodes_per_update`
      sein, wenn insgesamt weniger Episoden fehlen.
 
-2. **Collector → Policy → Actor:** Der Collector ruft `policy(obs_batch)`
-   auf. Dadurch läuft `DiscreteActorPolicy.forward()`, das unser
+2. **Collector → Policy → Actor:** Der Tianshou-Collector ruft intern seine
+   Policy auf, vereinfacht geschrieben als `policy(obs_batch)`. Dieser
+   Aufruf ist Standardverhalten innerhalb von `collector.collect(...)`;
+   wir schreiben ihn nicht zusätzlich in unseren Trainingscode.
+   `policy` ist hier unser eingebundenes `DiscreteActorPolicy`-Objekt;
+   `obs_batch` enthält die aktuellen Beobachtungen der aktiven Worker.
+   Durch den Objektaufruf läuft `DiscreteActorPolicy.forward()`, das unser
    `MonteCarloPolicy.forward()` aufruft. Die Actor-Logits werden zu
    `Categorical(logits=...)`; `dist.sample()` zieht pro Beobachtung einen
    Kandidatenindex. Beim Sammeln gibt es kein `backward()` und keine

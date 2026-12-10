@@ -3716,11 +3716,14 @@ gesammelt, aber das Netz würde nicht lernen.
    **Job 2 aufnehmen**, obwohl Job 1 die größte Auswahlchance hatte.
    Beim Sammeln wird also nicht automatisch immer der größte Logit gewählt.
 
-   Das Netz trifft beim Sammeln Entscheidungen mit seinen aktuellen
-   Gewichten; diese werden dabei nicht verändert. `backward()` berechnet
-   beim späteren Lernen die Gradienten, und Adam passt damit die Gewichte
-   an. Beides passiert erst in der Lernphase nach der Episodensammlung,
-   nicht während dieser Aktionsauswahl.
+   Beim Vorwärtsdurchlauf (`forward`) berechnet das Netz seine Ausgabe
+   mit den aktuellen Gewichten, ohne diese zu verändern. Das gilt sowohl
+   beim Sammeln als auch beim späteren Lernen. Beim Sammeln folgt kein
+   Gewichtsupdate. Erst in der Lernphase nach der Episodensammlung folgen
+   auf den Vorwärtsdurchlauf und die Loss-Berechnung diese Schritte:
+   `loss.backward()` berechnet die Gradienten; danach passt Adam mit
+   `step()` die Gewichte an. Der Vorwärtsdurchlauf selbst ändert also auch
+   beim Lernen keine Gewichte.
 
    Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
    einer für die Beobachtung des zugehörigen Workers. Die Policy gibt dem

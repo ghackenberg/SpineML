@@ -3733,12 +3733,25 @@ gesammelt, aber das Netz würde nicht lernen.
    `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
    gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
    im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv` ist eine fertige
-   Klasse aus Tianshou für den **parallelen Betrieb mehrerer RL-Umgebungen**.
-   Sie startet für jede Umgebung einen eigenen Worker-Prozess.
-   Das erzeugte Objekt bleibt im Trainingsprozess. Über dessen Methoden
-   `reset()`, `step()` und `close()` bedient der Collector die Umgebungen
-   in den Workern. Im Beispiel heißt dieses Objekt `vector_env`.
+3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv`
+   (`tianshou.env.SubprocVectorEnv`) ist ein **Tianshou-Wrapper für mehrere
+   RL-Umgebungen, die in getrennten Prozessen parallel laufen**.
+   **Vektorisiert** bedeutet hier: Mehrere Umgebungen werden als Gruppe
+   bedient; beispielsweise wird jeder Umgebung ihr eigener Aktionsindex
+   übergeben und ihre Beobachtung zurückgeliefert.
+
+   Beim Erstellen erhält der Wrapper eine Liste von Umgebungserzeugern
+   (`env_fns`). Jeder Erzeuger erstellt eine Umgebung in einem eigenen
+   Worker-Prozess. Die Klasse erbt von `BaseVectorEnv` und verwendet
+   dieselbe Schnittstelle wie andere Tianshou-VectorEnvs: `reset()`,
+   `step()` und `close()`.
+
+   Diese Hülle für mehrere Umgebungen ist von unseren Gymnasium-Wrappern
+   zu unterscheiden, die jeweils eine einzelne Umgebung umgeben.
+   Das `SubprocVectorEnv`-Objekt bleibt im Trainingsprozess; der Collector
+   bedient darüber die Worker-Umgebungen. Im Beispiel heißt dieses Objekt
+   `vector_env`. Siehe auch die
+   [Tianshou-API-Dokumentation](https://tianshou.org/en/latest/03_api/env/venvs.html).
 
    Der Collector erhält die ausgewählten Indizes aus Schritt 2 als
    GPU-Tensor, zum Beispiel `tensor([2, 0, 1, 2], device='cuda:0')`.

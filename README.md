@@ -4013,15 +4013,42 @@ gesammelt, aber das Netz würde nicht lernen.
    Anzahl an Einträgen pro Minibatch vor, nicht die Speicherkapazität
    des Puffers.
 
-   Für jeden Minibatch ruft Tianshou intern `policy(minibatch)` auf.
-   Die darin gespeicherten Beobachtungen laufen erneut durch denselben
-   Actor. Daraus entstehen die aktuellen Auswahlwahrscheinlichkeiten.
-   Zum Lernen wird aber **die damals gespeicherte Aktion** verwendet;
-   ein bei diesem Vorwärtslauf neu gezogener Index ist nicht das Lernziel.
-   Beispiel: Steht im Eintrag der gewählte Index `1`, wird die aktuelle
-   Wahrscheinlichkeit von Kandidat `1` für den Loss verwendet. REINFORCE
-   berechnet aus diesen Wahrscheinlichkeiten und den zugeordneten Returns
-   den Loss des Minibatches.
+   **Konkretes Beispiel für einen Eintrag im Minibatch:** Bei der
+   Datensammlung war ein Roboter leer und hat **Kandidat `1`: Job 2
+   aufnehmen** gewählt. Seine Beobachtung mit den angebotenen Kandidaten
+   und die gewählte Nummer `1` wurden gespeichert. Die Episode endete mit
+   Belohnung `0.8`; dieser Eintrag hat deshalb den Return `0.8` aus Schritt 4.
+
+   Beim Lernen wird diese Entscheidung **nicht nochmals in der Simulation
+   ausgeführt**. Tianshou ruft `policy(minibatch)` auf und gibt dem Actor
+   die gespeicherten Beobachtungen samt damaligen Kandidaten. Für unseren
+   Eintrag lautet die Frage: **Welche Wahrscheinlichkeit gibst du mit
+   deinen jetzigen Gewichten der Aktion, die damals ausgeführt wurde?**
+
+   Aus den Actor-Ausgaben bildet `Categorical` die Auswahlwahrscheinlichkeiten.
+   Für unsere gespeicherte Situation könnten sie so aussehen
+   (erfundene Zahlen):
+
+   | Kandidatenindex | Damals angebotene Aktion | Aktuelle Wahrscheinlichkeit |
+   |---|---|---|
+   | `0` | Job 1 aufnehmen | `60 %` |
+   | `1` | Job 2 aufnehmen — damals gewählt | **`30 %`** |
+   | `2` | Warten | `10 %` |
+
+   Im gespeicherten Eintrag steht die Nummer **`1`**. Deshalb nimmt
+   REINFORCE für diesen Eintrag die **`30 %`** und den Return **`0.8`**.
+   Es ersetzt die gespeicherte Entscheidung nicht durch eine neu gezogene
+   Aktion. Die `60 %` von Kandidat `0` sind nicht die Wahrscheinlichkeit
+   der damals ausgeführten Aktion.
+
+   Daraus entsteht für diesen Eintrag der Loss-Beitrag
+   `-0.8 * ln(0.30) ≈ 0.963`; `ln` ist der natürliche Logarithmus.
+   REINFORCE berechnet für jeden Eintrag im Minibatch einen solchen Beitrag
+   und nimmt deren Mittelwert als **Loss des Minibatches**.
+   Der positive Return liefert dabei ein Lernsignal zugunsten der damals
+   gewählten Aktion; ein negativer Return liefert das entgegengesetzte
+   Signal. Die Endbelohnung bewertet aber die ganze Episode und beweist
+   nicht, dass jede einzelne Aktion darin die beste Wahl war.
 6. **REINFORCE → Optimierer → Actor: Netzgewichte aktualisieren.**
    Mit dem berechneten Loss ruft REINFORCE intern
    `self.optim.step(loss)` auf. Tianshous Optimierer-Anbindung führt dabei

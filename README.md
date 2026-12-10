@@ -3790,6 +3790,20 @@ gesammelt, aber das Netz würde nicht lernen.
    Gemessen wird reale verstrichene Zeit ab `_EpisodeInfo.reset()`,
    einschließlich Wartezeiten, nicht die simulierte Fabrikzeit.
 
+   Beispiel mit vier Workern, vier Episoden pro Sammlung und
+   `train_seeds=(10, 20, 30, 40)`: Jeder Worker trägt eine vollständige
+   Episode zur Sammlung bei. Bei weiteren Sammlungen bleiben dieselben
+   Worker und RL-Umgebungen bestehen; ihre Episoden verwenden diese Seeds:
+
+   | Sammlung | Worker 0 | Worker 1 | Worker 2 | Worker 3 |
+   |---|---|---|---|---|
+   | Erste Sammlung | `10` | `20` | `30` | `40` |
+   | Nächste Sammlung | `20` | `30` | `40` | `10` |
+
+   **Der Seed wechselt beim Reset nach dem jeweiligen Episodenende, nicht
+   durch ein Netzgewichtsupdate.** Der Collector kann die Umgebung bereits
+   vor der Lernphase für die nächste Episode zurücksetzen.
+
    **Eine gewählte Aktion ausführen: der Weg von `step()`**
 
    Der Collector erhält die ausgewählten Indizes aus Schritt 2 als

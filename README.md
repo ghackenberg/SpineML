@@ -3934,8 +3934,30 @@ gesammelt, aber das Netz würde nicht lernen.
    der jeweiligen Worker mit `context`, `entities` und `candidates`.
    Beim nächsten Schritt werden weitere Einträge angehängt. Eine belegte
    Pufferposition entspricht also einem Entscheidungseintrag, nicht einer
-   ganzen Episode. Bei uns wird die nächste Beobachtung nicht zusätzlich
-   als eigenes `obs_next`-Feld gespeichert (`ignore_obs_next=True`).
+   ganzen Episode.
+
+   **Was bedeutet `ignore_obs_next=True`?** `obs` ist die Beobachtung
+   **vor** einer Aktion; `obs_next` wäre die Beobachtung **nach** dieser
+   Aktion. Beispiel für zwei aufeinanderfolgende Schritte desselben
+   Workers, während die Episode weiterläuft: `S0`, `S1` und `S2` stehen
+   jeweils für eine vollständige kodierte Beobachtung.
+
+   | Schritt | Gespeichertes `obs` | Gespeicherte Aktion | Danach vom Worker erhaltene Beobachtung |
+   |---|---|---|---|
+   | 1 | `S0` | `2` | `S1` |
+   | 2 | `S1` | `0` | `S2` |
+
+   Der Collector erhält `S1` nach Schritt 1 und verwendet es für die nächste
+   Aktionsauswahl. Beim Speichern von Schritt 2 steht `S1` dann unter `obs`.
+   Wir speichern `S1` also nicht zusätzlich unter `obs_next` in Eintrag 1.
+   Das spart RAM. **Die nächste Beobachtung wird weiterhin an den Collector
+   und für die nächste Aktionsauswahl an das Netz gegeben.** Die Einstellung
+   betrifft nur die zusätzliche Speicherung im Puffer.
+
+   Am Episodenende folgt keine weitere Aktion dieser Episode. Unser
+   REINFORCE-Lernen aus vollständigen Episoden benötigt kein separat
+   gespeichertes `obs_next`: Die Returns werden aus den Belohnungen und
+   Endflags berechnet; das Actor-Netz lernt mit `obs`, Aktion und Return.
 
    **Warum heißt er „Growing“?** Bevor ein Teilpuffer seine vorhandenen
    Plätze aufbraucht, verdoppelt unser Code die Kapazität aller Teilpuffer

@@ -3965,15 +3965,6 @@ gesammelt, aber das Netz würde nicht lernen.
    Schritte langer Episoden bis zur Return-Berechnung erhalten.
    Wachsen setzt freien RAM voraus; der Speicher ist nicht unbegrenzt.
 
-   **Wann werden die Daten verwendet?** Nach der Sammlung liest
-   REINFORCE mit `buffer.sample(0)` alle belegten Einträge der aktuellen
-   Sammlung aus **allen Worker-Teilpuffern**. Leere Reserveplätze werden
-   nicht mitgelesen. Erst dann werden die Returns berechnet und die Lern-Minibatches gebildet
-   (Schritte 4 und 5). `batch_size` bestimmt die gewünschte Größe dieser
-   Minibatches, nicht die Speicherkapazität des Puffers. Nach dem Lernen
-   setzt der Trainer die belegten Bereiche logisch zurück; die erreichte
-   RAM-Kapazität bleibt für die nächste Sammlung verfügbar (Schritt 7).
-
    Aktionsauswahl, Umgebungsschritt und Speichern wiederholen sich, bis
    genügend Episoden gesammelt sind. Beendete Umgebungen werden bei Bedarf
    mit `reset()` für eine weitere Episode neu gestartet.
@@ -3986,8 +3977,9 @@ gesammelt, aber das Netz würde nicht lernen.
    Tianshou ruft intern
    `Reinforce.update(buffer=..., batch_size=..., repeat=1)` auf.
    REINFORCE liest mit `buffer.sample(0)` alle belegten Einträge der
-   aktuellen Sammlung aus allen Worker-Teilpuffern. Die `0` bedeutet bei
-   dieser Tianshou-Methode **alle Einträge**, nicht null Einträge.
+   aktuellen Sammlung aus **allen Worker-Teilpuffern**. Leere Reserveplätze
+   werden nicht mitgelesen. Die `0` bedeutet bei dieser Tianshou-Methode
+   **alle Einträge**, nicht null Einträge.
    `repeat=1` bedeutet einen Lerndurchlauf über diese Sammlung, nicht nur
    ein einziges Gewichtsupdate.
 
@@ -4001,7 +3993,8 @@ gesammelt, aber das Netz würde nicht lernen.
 5. **REINFORCE → Policy → Actor: Minibatches auswerten und Loss berechnen.**
    Tianshou mischt die vorbereiteten Einträge und teilt sie mit
    `batch.split(...)` in Minibatches auf. `batch_size` gibt die gewünschte
-   Anzahl an Einträgen pro Minibatch vor.
+   Anzahl an Einträgen pro Minibatch vor, nicht die Speicherkapazität
+   des Puffers.
 
    Für jeden Minibatch ruft Tianshou intern `policy(minibatch)` auf.
    Die darin gespeicherten Beobachtungen laufen erneut durch denselben

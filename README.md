@@ -3966,8 +3966,9 @@ gesammelt, aber das Netz würde nicht lernen.
    Wachsen setzt freien RAM voraus; der Speicher ist nicht unbegrenzt.
 
    **Wann werden die Daten verwendet?** Nach der Sammlung liest
-   REINFORCE mit `buffer.sample(0)` alle belegten Einträge. Erst dann
-   werden die Returns berechnet und die Lern-Minibatches gebildet
+   REINFORCE mit `buffer.sample(0)` alle belegten Einträge der aktuellen
+   Sammlung aus **allen Worker-Teilpuffern**. Leere Reserveplätze werden
+   nicht mitgelesen. Erst dann werden die Returns berechnet und die Lern-Minibatches gebildet
    (Schritte 4 und 5). `batch_size` bestimmt die gewünschte Größe dieser
    Minibatches, nicht die Speicherkapazität des Puffers. Nach dem Lernen
    setzt der Trainer die belegten Bereiche logisch zurück; die erreichte

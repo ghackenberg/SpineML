@@ -3816,24 +3816,47 @@ gesammelt, aber das Netz würde nicht lernen.
        Note over C,V: Jede Gruppe hat einen Eintrag pro Worker
    ```
 
-   Jeder Worker führt `step(index)` in seiner eigenen RL-Umgebung aus,
-   bei uns durch `_EpisodeInfo`, `EpisodeSeedWrapper` und `SpineRLEnv`.
-   Jedes oben bezeichnete Ergebnis enthält eine Beobachtung, einen Reward,
-   `terminated`, `truncated` und `info`.
-
-   `SubprocVectorEnv` wartet in unserer synchronen Sammlung auf alle
-   angesprochenen Worker. Es bildet **fünf getrennte Rückgabegruppen**:
-   Beobachtungen, Rewards, `terminated`, `truncated` und Infos, jeweils in
-   der Reihenfolge der übergebenen Worker-Nummern. Bei vier Workern enthält
-   jede Gruppe vier Einträge. Eine Beobachtung bleibt die strukturierte
-   Eingabe aus `context`, `entities` und `candidates`; die Zustände der
-   Worker werden nicht zu einem einzigen flachen Zustandsvektor vermischt.
-
    </details>
 
-   Die Worker liefern die nächste Beobachtung, die Belohnung, die
-   Endflags (`terminated`, `truncated`) und `info` zurück. Die VectorEnv
-   reicht diese Ergebnisse gemeinsam an den Collector weiter.
+   **Im Worker: die beiden Gymnasium-Hüllen getrennt betrachtet**
+
+   Der Index durchläuft von außen nach innen:
+   `_EpisodeInfo.step(index)` → `EpisodeSeedWrapper.step(index)` →
+   `SpineRLEnv.step(index)`.
+
+   - **`_EpisodeInfo` ist die äußere Hülle.** Bei `reset()` startet sie die
+     Messung der tatsächlichen Episodenlaufzeit. Bei `step()` gibt sie den
+     Index an die innere Hülle weiter. Auf dem Rückweg ersetzt sie `info`
+     durch `{"episode_summary": ...}`: während der Episode mit leerem Text,
+     am Ende mit einem JSON-Text aus Abschlussinfos, Prozess-ID (`worker_pid`)
+     und Laufzeit. Beobachtung, Belohnung und Endflags gibt sie unverändert
+     von der inneren Hülle weiter.
+   - **`EpisodeSeedWrapper` ist die innere Hülle.** Bei `reset()` wählt sie
+     den vorgesehenen Trainings-Seed zyklisch aus der Liste und startet damit die Episode über
+     `SpineRLEnv.reset(seed=...)`. Bei `step()` gibt sie den Index an
+     `SpineRLEnv.step(index)` weiter. Endet die Episode, erhöht sie ihren
+     Episodenzähler, damit beim nächsten `reset()` der nächste Seed folgt.
+     Ein Zeitlimit-Ende mit `truncated=True` meldet sie für das Training
+     als `terminated=True, truncated=False`; der Abbruchgrund bleibt in
+     `info`. Das ist kein erfolgreicher Fabrikabschluss. Die Belohnung
+     verändert diese Hülle nicht; bei diesem Abbruch bleibt sie `-1`.
+
+   **`SpineRLEnv` ist die eigentliche RL-Umgebung unter diesen Hüllen.**
+   Ihr `step(index)` gibt den Index an den Simulationsthread und wartet auf
+   die nächste Entscheidungsanfrage oder das Episodenende. Sie liefert
+   Beobachtung, Reward, `terminated`, `truncated` und `info` zurück.
+   Die Antwort läuft zuerst durch `EpisodeSeedWrapper`, danach durch
+   `_EpisodeInfo` und schließlich zurück zur VectorEnv.
+
+   **Im Trainingsprozess: die Antworten der Worker bündeln**
+
+   `SubprocVectorEnv` ist davon getrennt die Hülle für die Umgebungsgruppe.
+   Sie wartet in unserer synchronen Sammlung auf alle angesprochenen
+   Worker und bildet fünf getrennte Rückgabegruppen: Beobachtungen,
+   Rewards, `terminated`, `truncated` und Infos. Die Reihenfolge entspricht
+   den übergebenen Worker-Nummern. Bei vier Workern enthält jede Gruppe
+   vier Einträge. Jede Beobachtung behält ihre eigene Struktur mit
+   `context`, `entities` und `candidates`.
 
    Der Collector bildet daraus die Erfahrungseinträge: jeweils die
    Beobachtung vor dem Schritt, den gewählten Index sowie die erhaltene

@@ -3824,14 +3824,24 @@ gesammelt, aber das Netz würde nicht lernen.
    `_EpisodeInfo.step(index)` → `EpisodeSeedWrapper.step(index)` →
    `SpineRLEnv.step(index)`.
 
-   - **`_EpisodeInfo` ist die äußere Hülle.** Bei `reset()` startet sie die
-     Messung der tatsächlichen Episodenlaufzeit. Bei `step()` gibt sie den
-     Index an die innere Hülle weiter. Auf dem Rückweg ersetzt sie `info`
+   Beim Start einer Episode ruft der Collector `SubprocVectorEnv.reset(...)`
+   auf. Die VectorEnv leitet den Auftrag an die angesprochenen Worker weiter.
+   In jedem dieser Worker werden die folgenden Methoden nacheinander aufgerufen:
+   `_EpisodeInfo.reset(...)` → `EpisodeSeedWrapper.reset(...)` →
+   `SpineRLEnv.reset(seed=...)`. Es sind verschiedene Methoden mit demselben
+   Namen, nicht ein einziges gemeinsames `reset()`.
+
+   - **`_EpisodeInfo` ist die äußere Hülle.** In `_EpisodeInfo.reset()`
+     startet sie die Messung der tatsächlichen Episodenlaufzeit, bevor sie
+     `EpisodeSeedWrapper.reset(...)` aufruft. Die Zeitmessung startet also
+     im jeweiligen Worker, nicht in `SubprocVectorEnv.reset()`.
+     In `_EpisodeInfo.step(index)` gibt sie den Index an die innere Hülle
+     weiter. Auf dem Rückweg ersetzt sie `info`
      durch `{"episode_summary": ...}`: während der Episode mit leerem Text,
      am Ende mit einem JSON-Text aus Abschlussinfos, Prozess-ID (`worker_pid`)
      und Laufzeit. Beobachtung, Belohnung und Endflags gibt sie unverändert
      von der inneren Hülle weiter.
-   - **`EpisodeSeedWrapper` ist die innere Hülle.** Bei `reset()` wählt sie
+   - **`EpisodeSeedWrapper` ist die innere Hülle.** In `EpisodeSeedWrapper.reset()` wählt sie
      den vorgesehenen Trainings-Seed zyklisch aus der Liste und startet damit die Episode über
      `SpineRLEnv.reset(seed=...)`. Bei `step()` gibt sie den Index an
      `SpineRLEnv.step(index)` weiter. Endet die Episode, erhöht sie ihren

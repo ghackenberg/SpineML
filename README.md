@@ -3749,8 +3749,12 @@ gesammelt, aber das Netz würde nicht lernen.
    **Jede einzelne RL-Umgebung in einem Worker** besitzt ebenfalls eigene
    `reset()`, `step()` und `close()`-Methoden. Bei uns kommen diese von
    `SpineRLEnv` und ihren Gymnasium-Wrappern, nicht von `BaseVectorEnv`.
-   Der Collector ruft die Methode am VectorEnv-Objekt auf; dieses lässt
-   die passende Methode in den jeweiligen Worker-Umgebungen ausführen.
+   Bei einem Schritt ruft der Collector das **äußere Tianshou-step** auf:
+   `vector_env.step(indizes, worker_nummern)` für mehrere Umgebungen.
+   Daraufhin führt jeder angesprochene Worker sein **inneres Gymnasium-step**
+   `env.step(index)` mit einem einzelnen Index aus. Gemeint ist die
+   Gymnasium-kompatible Methode unserer eigenen Umgebung: über die Wrapper
+   geht der Aufruf an `SpineRLEnv.step(index)`.
 
    Diese Hülle für mehrere Umgebungen ist von unseren Gymnasium-Wrappern
    zu unterscheiden, die jeweils eine einzelne Umgebung umgeben.

@@ -3742,9 +3742,15 @@ gesammelt, aber das Netz würde nicht lernen.
 
    Beim Erstellen erhält der Wrapper eine Liste von Umgebungserzeugern
    (`env_fns`). Jeder Erzeuger erstellt eine Umgebung in einem eigenen
-   Worker-Prozess. Die Klasse erbt von `BaseVectorEnv` und verwendet
-   dieselbe Schnittstelle wie andere Tianshou-VectorEnvs: `reset()`,
-   `step()` und `close()`.
+   Worker-Prozess. Die Klasse `SubprocVectorEnv` erbt von `BaseVectorEnv`.
+   Dadurch bietet das **gemeinsame VectorEnv-Objekt im Trainingsprozess**
+   die Methoden `reset()`, `step()` und `close()` für mehrere Umgebungen an.
+
+   **Jede einzelne RL-Umgebung in einem Worker** besitzt ebenfalls eigene
+   `reset()`, `step()` und `close()`-Methoden. Bei uns kommen diese von
+   `SpineRLEnv` und ihren Gymnasium-Wrappern, nicht von `BaseVectorEnv`.
+   Der Collector ruft die Methode am VectorEnv-Objekt auf; dieses lässt
+   die passende Methode in den jeweiligen Worker-Umgebungen ausführen.
 
    Diese Hülle für mehrere Umgebungen ist von unseren Gymnasium-Wrappern
    zu unterscheiden, die jeweils eine einzelne Umgebung umgeben.

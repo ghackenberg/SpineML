@@ -3969,10 +3969,13 @@ gesammelt, aber das Netz würde nicht lernen.
    genügend Episoden gesammelt sind. Beendete Umgebungen werden bei Bedarf
    mit `reset()` für eine weitere Episode neu gestartet.
 4. **Trainer → REINFORCE: Erfahrungen lesen und Returns berechnen.**
-   Sobald der Collector die angeforderten Episoden gesammelt hat, startet
-   der Tianshou-Trainer intern das Lernen. Das passiert weiterhin innerhalb
-   desselben `trainer.execute_epoch()`-Aufrufs. Wir müssen diese weiteren
-   Aufrufe nicht selbst in unsere Trainingsschleife schreiben.
+   Sobald der Collector die angeforderte **Gesamtzahl vollständiger
+   Episoden über alle Worker** gesammelt hat, startet der Tianshou-Trainer
+   intern das Lernen. Beispiel: Vier angeforderte Episoden bei vier
+   Workern bedeuten **vier Episoden insgesamt, nicht vier pro Worker
+   und damit 16**. Sammlung und Lernen erfolgen innerhalb desselben
+   `trainer.execute_epoch()`-Aufrufs. Wir müssen diese weiteren Aufrufe
+   nicht selbst in unsere Trainingsschleife schreiben.
 
    Tianshou ruft intern
    `Reinforce.update(buffer=..., batch_size=..., repeat=1)` auf.

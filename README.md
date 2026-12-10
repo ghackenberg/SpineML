@@ -3733,35 +3733,64 @@ gesammelt, aber das Netz würde nicht lernen.
    `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
    gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
    im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv`
-   (`tianshou.env.SubprocVectorEnv`) ist ein **Tianshou-Wrapper für mehrere
-   RL-Umgebungen, die in getrennten Prozessen parallel laufen**.
-   **Vektorisiert** bedeutet hier: Mehrere Umgebungen werden als Gruppe
-   bedient; beispielsweise wird jeder Umgebung ihr eigener Aktionsindex
-   übergeben und ihre Beobachtung zurückgeliefert.
+3. **Collector → VectorEnv → Worker**
 
-   Beim Erstellen erhält der Wrapper eine Liste von Umgebungserzeugern
-   (`env_fns`). Jeder Erzeuger erstellt eine Umgebung in einem eigenen
-   Worker-Prozess. Die Klasse `SubprocVectorEnv` erbt von `BaseVectorEnv`.
-   Dadurch bietet das **gemeinsame VectorEnv-Objekt im Trainingsprozess**
-   die Methoden `reset()`, `step()` und `close()` für mehrere Umgebungen an.
+   **Zuerst im Trainingsprozess: `SubprocVectorEnv`**
 
-   **Jede einzelne RL-Umgebung in einem Worker** besitzt ebenfalls eigene
-   `reset()`, `step()` und `close()`-Methoden. Bei uns kommen diese von
-   `SpineRLEnv` und ihren Gymnasium-Wrappern, nicht von `BaseVectorEnv`.
-   Bei einem Schritt ruft der Collector das **äußere Tianshou-step** auf:
-   `vector_env.step(indizes, worker_nummern)` für mehrere Umgebungen.
-   Daraufhin führt jeder angesprochene Worker sein **inneres Gymnasium-step**
-   `env.step(index)` mit einem einzelnen Index aus. Gemeint ist die
-   Gymnasium-kompatible Methode unserer eigenen Umgebung: über die Wrapper
-   geht der Aufruf an `SpineRLEnv.step(index)`.
+   `SubprocVectorEnv` (`tianshou.env.SubprocVectorEnv`) ist Tianshous Hülle
+   für **mehrere RL-Umgebungen in getrennten Worker-Prozessen**.
+   Dieses eine VectorEnv-Objekt bleibt beim Collector im Trainingsprozess.
+   Es erhält eine Liste von Umgebungserzeugern (`env_fns`), mit denen die
+   Umgebungen in den Worker-Prozessen erstellt werden.
 
-   Diese Hülle für mehrere Umgebungen ist von unseren Gymnasium-Wrappern
-   zu unterscheiden, die jeweils eine einzelne Umgebung umgeben.
-   Das `SubprocVectorEnv`-Objekt bleibt im Trainingsprozess; der Collector
-   bedient darüber die Worker-Umgebungen. Im Beispiel heißt dieses Objekt
-   `vector_env`. Siehe auch die
+   Die Klasse erbt von `BaseVectorEnv` und bietet `reset()`, `step()` und
+   `close()` für die Umgebungsgruppe an. **Vektorisiert** heißt hier:
+   Der Collector kann mehrere Umgebungen mit einem Aufruf bedienen;
+   trotzdem erhält jede ihren eigenen Aktionsindex und liefert ihr
+   eigenes Ergebnis. Im folgenden Beispiel heißt das Objekt `vector_env`.
+   Siehe auch die
    [Tianshou-API-Dokumentation](https://tianshou.org/en/latest/03_api/env/venvs.html).
+
+   **Danach in jedem Worker: `SpineRLEnv` mit zwei Gymnasium-Hüllen**
+
+   Jeder Worker enthält eine eigene `SpineRLEnv` mit zwei Gymnasium-Hüllen.
+   Von der eigentlichen Umgebung nach außen ist der Aufbau:
+
+   - **`SpineRLEnv` ist die eigentliche RL-Umgebung.** Sie verbindet die
+     Gymnasium-Methoden mit unserer Salabim-Simulation und startet pro
+     Episode einen neuen Simulationsthread.
+   - **`EpisodeSeedWrapper` liegt direkt um `SpineRLEnv`.** Er übernimmt
+     die Auswahl der Trainings-Seeds und zählt die beendeten Episoden.
+   - **`_EpisodeInfo` liegt außen um `EpisodeSeedWrapper`.** Diese Hülle
+     misst die reale Episodenlaufzeit und bereitet die Abschlussinfos auf.
+
+   Die VectorEnv spricht im Worker also zuerst `_EpisodeInfo` an;
+   diese ruft `EpisodeSeedWrapper` auf, der wiederum `SpineRLEnv` aufruft.
+   Diese einzelnen Gymnasium-Hüllen sind nicht mit der VectorEnv zu
+   verwechseln: **Die VectorEnv bedient die Gruppe; die beiden Hüllen
+   umgeben jeweils nur eine Worker-Umgebung.**
+
+   **Eine Episode starten: der Weg von `reset()`**
+
+   Der Collector ruft `SubprocVectorEnv.reset(...)` auf. Die VectorEnv
+   leitet den Reset-Auftrag an die angesprochenen Worker weiter. Dort
+   werden nacheinander drei verschiedene `reset()`-Methoden ausgeführt:
+
+   - `_EpisodeInfo.reset()` merkt sich zuerst den Startzeitpunkt für die
+     Laufzeitmessung und ruft dann `EpisodeSeedWrapper.reset()` auf.
+   - `EpisodeSeedWrapper.reset()` wählt den nächsten Trainings-Seed
+     zyklisch aus seiner Liste und ruft `SpineRLEnv.reset(seed=...)` auf.
+   - `SpineRLEnv.reset(seed=...)` startet die neue Episode in ihrem
+     Simulationsthread und wartet auf die erste Entscheidungsanfrage.
+     Dann liefert sie die erste kodierte Beobachtung zurück.
+
+   Auf dem Rückweg ersetzt `_EpisodeInfo.reset()` die Reset-Infos durch
+   `{"episode_summary": ""}`. Die VectorEnv gibt die ersten Beobachtungen
+   und Infos der angesprochenen Worker an den Collector zurück.
+   Gemessen wird reale verstrichene Zeit ab `_EpisodeInfo.reset()`,
+   einschließlich Wartezeiten, nicht die simulierte Fabrikzeit.
+
+   **Eine gewählte Aktion ausführen: der Weg von `step()`**
 
    Der Collector erhält die ausgewählten Indizes aus Schritt 2 als
    GPU-Tensor, zum Beispiel `tensor([2, 0, 1, 2], device='cuda:0')`.
@@ -3776,8 +3805,41 @@ gesammelt, aber das Netz würde nicht lernen.
 
    Die VectorEnv ordnet jedem Worker seinen Index zu: Worker 0 erhält `2`,
    Worker 1 erhält `0`, Worker 2 erhält `1` und Worker 3 erhält `2`.
-   In jeder angesprochenen Umgebung wird damit `step(index)` ausgeführt.
-   Der Index bezeichnet einen Kandidaten dieser Umgebung.
+   Jeder Index bezeichnet einen Kandidaten der jeweiligen Worker-Umgebung.
+   Im Worker läuft der Aufruf von außen nach innen:
+   `_EpisodeInfo.step(index)` → `EpisodeSeedWrapper.step(index)` →
+   `SpineRLEnv.step(index)`. Beide Hüllen reichen den Index unverändert
+   weiter. Erst `SpineRLEnv.step(index)` übergibt ihn an die Simulation
+   und wartet auf die nächste Entscheidungsanfrage oder das Episodenende.
+
+   **Der Rückweg: von `SpineRLEnv` über die Hüllen zur VectorEnv**
+
+   `SpineRLEnv.step(index)` liefert fünf Werte: Beobachtung, Belohnung,
+   `terminated`, `truncated` und `info`. Diese laufen in umgekehrter
+   Reihenfolge durch die Hüllen:
+
+   - **Zuerst `EpisodeSeedWrapper.step()`:** Am Episodenende erhöht er
+     seinen Episodenzähler; erst beim nächsten `reset()` wird damit der
+     nächste Seed gewählt und eine neue Episode gestartet.
+     Ein Zeitlimit-Ende mit `truncated=True` meldet er für das Training
+     als `terminated=True, truncated=False`; der Abbruchgrund bleibt in
+     `info`. Das ist kein erfolgreicher Fabrikabschluss. Die Belohnung
+     wird nicht verändert und bleibt bei diesem Abbruch `-1`.
+   - **Danach `_EpisodeInfo.step()`:** Diese Hülle ersetzt `info` durch
+     `{"episode_summary": ...}`. Während der Episode steht darin leerer
+     Text; am Ende ein JSON-Text mit den Abschlussinfos, der Prozess-ID
+     (`worker_pid`) und der gemessenen Laufzeit. Beobachtung, Belohnung
+     und die von `EpisodeSeedWrapper` erhaltenen Endflags gibt sie
+     unverändert weiter.
+   - **Schließlich `SubprocVectorEnv` im Trainingsprozess:** Sie wartet
+     in unserer synchronen Sammlung auf alle angesprochenen Worker und
+     bündelt deren Antworten für den Collector.
+
+   Dabei entstehen **fünf getrennte Rückgabegruppen**: Beobachtungen,
+   Rewards, `terminated`, `truncated` und Infos, jeweils in der Reihenfolge
+   der übergebenen Worker-Nummern. Bei vier Workern hat jede Gruppe vier
+   Einträge. Jede Beobachtung behält ihre eigene Struktur mit `context`,
+   `entities` und `candidates`.
 
    <details>
    <summary>Visualisierung: ein step()-Aufruf mit vier Workern</summary>
@@ -3817,56 +3879,6 @@ gesammelt, aber das Netz würde nicht lernen.
    ```
 
    </details>
-
-   **Im Worker: die beiden Gymnasium-Hüllen getrennt betrachtet**
-
-   Der Index durchläuft von außen nach innen:
-   `_EpisodeInfo.step(index)` → `EpisodeSeedWrapper.step(index)` →
-   `SpineRLEnv.step(index)`.
-
-   Beim Start einer Episode ruft der Collector `SubprocVectorEnv.reset(...)`
-   auf. Die VectorEnv leitet den Auftrag an die angesprochenen Worker weiter.
-   In jedem dieser Worker werden die folgenden Methoden nacheinander aufgerufen:
-   `_EpisodeInfo.reset(...)` → `EpisodeSeedWrapper.reset(...)` →
-   `SpineRLEnv.reset(seed=...)`. Es sind verschiedene Methoden mit demselben
-   Namen, nicht ein einziges gemeinsames `reset()`.
-
-   - **`_EpisodeInfo` ist die äußere Hülle.** In `_EpisodeInfo.reset()`
-     startet sie die Messung der tatsächlichen Episodenlaufzeit, bevor sie
-     `EpisodeSeedWrapper.reset(...)` aufruft. Die Zeitmessung startet also
-     im jeweiligen Worker, nicht in `SubprocVectorEnv.reset()`.
-     In `_EpisodeInfo.step(index)` gibt sie den Index an die innere Hülle
-     weiter. Auf dem Rückweg ersetzt sie `info`
-     durch `{"episode_summary": ...}`: während der Episode mit leerem Text,
-     am Ende mit einem JSON-Text aus Abschlussinfos, Prozess-ID (`worker_pid`)
-     und Laufzeit. Beobachtung, Belohnung und Endflags gibt sie unverändert
-     von der inneren Hülle weiter.
-   - **`EpisodeSeedWrapper` ist die innere Hülle.** In `EpisodeSeedWrapper.reset()` wählt sie
-     den vorgesehenen Trainings-Seed zyklisch aus der Liste und startet damit die Episode über
-     `SpineRLEnv.reset(seed=...)`. Bei `step()` gibt sie den Index an
-     `SpineRLEnv.step(index)` weiter. Endet die Episode, erhöht sie ihren
-     Episodenzähler, damit beim nächsten `reset()` der nächste Seed folgt.
-     Ein Zeitlimit-Ende mit `truncated=True` meldet sie für das Training
-     als `terminated=True, truncated=False`; der Abbruchgrund bleibt in
-     `info`. Das ist kein erfolgreicher Fabrikabschluss. Die Belohnung
-     verändert diese Hülle nicht; bei diesem Abbruch bleibt sie `-1`.
-
-   **`SpineRLEnv` ist die eigentliche RL-Umgebung unter diesen Hüllen.**
-   Ihr `step(index)` gibt den Index an den Simulationsthread und wartet auf
-   die nächste Entscheidungsanfrage oder das Episodenende. Sie liefert
-   Beobachtung, Reward, `terminated`, `truncated` und `info` zurück.
-   Die Antwort läuft zuerst durch `EpisodeSeedWrapper`, danach durch
-   `_EpisodeInfo` und schließlich zurück zur VectorEnv.
-
-   **Im Trainingsprozess: die Antworten der Worker bündeln**
-
-   `SubprocVectorEnv` ist davon getrennt die Hülle für die Umgebungsgruppe.
-   Sie wartet in unserer synchronen Sammlung auf alle angesprochenen
-   Worker und bildet fünf getrennte Rückgabegruppen: Beobachtungen,
-   Rewards, `terminated`, `truncated` und Infos. Die Reihenfolge entspricht
-   den übergebenen Worker-Nummern. Bei vier Workern enthält jede Gruppe
-   vier Einträge. Jede Beobachtung behält ihre eigene Struktur mit
-   `context`, `entities` und `candidates`.
 
    Der Collector bildet daraus die Erfahrungseinträge: jeweils die
    Beobachtung vor dem Schritt, den gewählten Index sowie die erhaltene

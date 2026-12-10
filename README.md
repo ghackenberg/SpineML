@@ -4041,14 +4041,47 @@ gesammelt, aber das Netz würde nicht lernen.
    Aktion. Die `60 %` von Kandidat `0` sind nicht die Wahrscheinlichkeit
    der damals ausgeführten Aktion.
 
-   Daraus entsteht für diesen Eintrag der Loss-Beitrag
-   `-0.8 * ln(0.30) ≈ 0.963`; `ln` ist der natürliche Logarithmus.
-   REINFORCE berechnet für jeden Eintrag im Minibatch einen solchen Beitrag
-   und nimmt deren Mittelwert als **Loss des Minibatches**.
-   Der positive Return liefert dabei ein Lernsignal zugunsten der damals
-   gewählten Aktion; ein negativer Return liefert das entgegengesetzte
-   Signal. Die Endbelohnung bewertet aber die ganze Episode und beweist
-   nicht, dass jede einzelne Aktion darin die beste Wahl war.
+   **Warum lautet der Loss-Beitrag `-0.8 * ln(0.30)`?**
+
+   Die REINFORCE-Lernregel lautet für einen Eintrag:
+   **`Loss-Beitrag = -Return * ln(Wahrscheinlichkeit der gespeicherten Aktion)`**.
+   Sie ist keine neue Belohnungsberechnung, sondern liefert das Lernsignal
+   für die Netzgewichte.
+
+   - **`0.8` ist der Return:** Er gewichtet den Lernbeitrag dieser
+     gespeicherten Entscheidung. Ein positiver Return liefert ein Signal
+     zugunsten der gewählten Aktion; ein negativer liefert die Gegenrichtung.
+   - **`0.30` ist die aktuelle Wahrscheinlichkeit der gespeicherten Aktion:**
+     Hier also die Wahrscheinlichkeit von „Job 2 aufnehmen“, nicht deren
+     Kandidatennummer `1` und nicht die Wahrscheinlichkeit einer anderen Aktion.
+   - **`ln` ist der natürliche Logarithmus:** Er stammt aus der mathematischen
+     Herleitung von REINFORCE. Die Gradienten werden über die Wahrscheinlichkeit
+     der gezogenen Aktion berechnet, nicht durch die zufällig gezogene ganze
+     Kandidatennummer. Das Logarithmieren liefert dabei die für den
+     Policy-Gradienten benötigte Ableitung.
+   - **Das Minus steht davor, weil der Optimierer einen Loss minimiert:**
+     Unser eigentliches Ziel ist dagegen, den erwarteten Return zu maximieren.
+     Das Vorzeichen übersetzt diese Maximierung in eine Minimierung. Siehe die
+     [REINFORCE-Erklärung von PyTorch](https://docs.pytorch.org/docs/stable/distributions.html#score-function).
+
+   Konkret ist `ln(0.30) ≈ -1.204`, also
+   `-0.8 * (-1.204) ≈ 0.963`. Bei unverändertem positivem Return `0.8`
+   ergibt sich zum Vergleich:
+
+   | Wahrscheinlichkeit derselben gespeicherten Aktion | Loss-Beitrag |
+   |---|---|
+   | `10 %` | `1.842` |
+   | `30 %` | `0.963` |
+   | `60 %` | `0.409` |
+
+   **Wird diese belohnte Aktion wahrscheinlicher, sinkt ihr Loss-Beitrag.**
+   Bei einem negativen Return ist die gewünschte Richtung umgekehrt.
+   Die Zahl `0.963` ist also weder eine neue Belohnung noch Produktionskosten.
+   REINFORCE nimmt den Mittelwert der Beiträge aller Einträge als
+   **Loss des Minibatches**; aus diesem gemeinsamen Loss werden die
+   Gradienten für Schritt 6 berechnet.
+   Die Endbelohnung bewertet die ganze Episode und beweist nicht, dass jede
+   einzelne Aktion darin die beste Wahl war.
 6. **REINFORCE → Optimierer → Actor: Netzgewichte aktualisieren.**
    Mit dem berechneten Loss ruft REINFORCE intern
    `self.optim.step(loss)` auf. Tianshous Optimierer-Anbindung führt dabei

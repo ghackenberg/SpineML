@@ -3775,6 +3775,58 @@ gesammelt, aber das Netz würde nicht lernen.
    In jeder angesprochenen Umgebung wird damit `step(index)` ausgeführt.
    Der Index bezeichnet einen Kandidaten dieser Umgebung.
 
+   <details>
+   <summary>Visualisierung: ein step()-Aufruf mit vier Workern</summary>
+
+   Die Methoden heißen `reset()`, `step()` und `close()`.
+   `reward` ist keine Methode, sondern einer der Rückgabewerte von
+   `step()`. Im folgenden Beispiel sind alle vier Worker aktiv; im mit
+   `par` bezeichneten Bereich arbeiten ihre Umgebungen parallel:
+
+   ```mermaid
+   %%{init: {"sequence": {"useMaxWidth": true, "wrap": true, "width": 110, "height": 50, "actorMargin": 25, "messageMargin": 20, "mirrorActors": false}}}%%
+   sequenceDiagram
+       participant C as Collector
+       participant V as Subproc<br/>VectorEnv
+       participant W0 as Worker 0
+       participant W1 as Worker 1
+       participant W2 as Worker 2
+       participant W3 as Worker 3
+
+       C->>V: step([2, 0, 1, 2], [0, 1, 2, 3])
+       par Parallel: Umgebung in Worker 0
+           V->>W0: env.step(2)
+           W0-->>V: Ergebnis 0
+       and Umgebung in Worker 1
+           V->>W1: env.step(0)
+           W1-->>V: Ergebnis 1
+       and Umgebung in Worker 2
+           V->>W2: env.step(1)
+           W2-->>V: Ergebnis 2
+       and Umgebung in Worker 3
+           V->>W3: env.step(2)
+           W3-->>V: Ergebnis 3
+       end
+       Note over V: Alle vier Antworten abwarten
+       V-->>C: Beobachtungen, Rewards, terminated, truncated, infos
+       Note over C,V: Jede Gruppe hat einen Eintrag pro Worker
+   ```
+
+   Jeder Worker führt `step(index)` in seiner eigenen RL-Umgebung aus,
+   bei uns durch `_EpisodeInfo`, `EpisodeSeedWrapper` und `SpineRLEnv`.
+   Jedes oben bezeichnete Ergebnis enthält eine Beobachtung, einen Reward,
+   `terminated`, `truncated` und `info`.
+
+   `SubprocVectorEnv` wartet in unserer synchronen Sammlung auf alle
+   angesprochenen Worker. Es bildet **fünf getrennte Rückgabegruppen**:
+   Beobachtungen, Rewards, `terminated`, `truncated` und Infos, jeweils in
+   der Reihenfolge der übergebenen Worker-Nummern. Bei vier Workern enthält
+   jede Gruppe vier Einträge. Eine Beobachtung bleibt die strukturierte
+   Eingabe aus `context`, `entities` und `candidates`; die Zustände der
+   Worker werden nicht zu einem einzigen flachen Zustandsvektor vermischt.
+
+   </details>
+
    Die Worker liefern die nächste Beobachtung, die Belohnung, die
    Endflags (`terminated`, `truncated`) und `info` zurück. Die VectorEnv
    reicht diese Ergebnisse gemeinsam an den Collector weiter.

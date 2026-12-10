@@ -3733,10 +3733,12 @@ gesammelt, aber das Netz würde nicht lernen.
    `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
    gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
    im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker:** Das Tianshou-Objekt
-   `SubprocVectorEnv` läuft im Trainingsprozess und verbindet den Collector
-   mit den RL-Umgebungen in den Worker-Prozessen. Im Beispiel heißt dieses
-   Objekt `vector_env`.
+3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv` ist eine fertige
+   Klasse aus Tianshou für den **parallelen Betrieb mehrerer RL-Umgebungen**.
+   Sie startet für jede Umgebung einen eigenen Worker-Prozess.
+   Das erzeugte Objekt bleibt im Trainingsprozess. Über dessen Methoden
+   `reset()`, `step()` und `close()` bedient der Collector die Umgebungen
+   in den Workern. Im Beispiel heißt dieses Objekt `vector_env`.
 
    Der Collector erhält die ausgewählten Indizes aus Schritt 2 als
    GPU-Tensor, zum Beispiel `tensor([2, 0, 1, 2], device='cuda:0')`.

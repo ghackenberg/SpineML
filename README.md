@@ -4094,6 +4094,72 @@ gesammelt, aber das Netz würde nicht lernen.
    - Adam-`step()`: die Gewichte und Biaswerte anhand der Gradienten,
      der Lernrate und Adams interner Berechnung anpassen.
 
+   <details>
+   <summary>Mathematisch: Was berechnen backward() und Adam?</summary>
+
+   Wir betrachten ein einzelnes Gewicht oder einen Biasparameter `w`.
+   `L` ist der gemeinsame Loss des aktuellen Minibatches.
+
+   **`zero_grad()` entfernt die vorherigen Gradienten.** PyTorch addiert
+   neue Gradienten sonst zu vorhandenen hinzu. Technisch kann der geleerte
+   Gradient dabei `None` sein, nicht zwingend die Zahl `0`. Das Gewicht `w`
+   und Adams unten beschriebenes Gedächtnis bleiben erhalten.
+
+   **`loss.backward()` berechnet für jeden Parameter die Ableitung:**
+
+   ```text
+   g = ∂L / ∂w
+   ```
+
+   `g` beschreibt, wie der Loss auf eine kleine Änderung dieses Gewichts
+   reagiert. PyTorch berechnet diese Ableitungen rückwärts durch die
+   Netzberechnungen mit der Kettenregel. Beim REINFORCE-Loss aus Schritt 5
+   ist das für einen Minibatch mit `N` Einträgen:
+
+   ```text
+   g = -(1/N) * Summe_i [(Return_i / p_i) * (∂p_i / ∂w)]
+   ```
+
+   `p_i` ist die Wahrscheinlichkeit der gespeicherten Aktion von Eintrag
+   `i`. Die Returns werden dabei als feste Zahlen behandelt. Die Gewichte
+   werden durch `backward()` noch nicht verändert.
+
+   **Adam berechnet anschließend die Gewichtsänderung.** Für jeden
+   Parameter speichert Adam zwei geglättete Verläufe: `m` für die Gradienten
+   und `v` für deren Quadrate. Bei einem neuen Optimierer sind `m_0 = v_0 = 0`.
+   Mit dem Gradienten `g_t` des aktuellen Minibatches berechnet Adam:
+
+   ```text
+   m_t = beta1 * m_(t-1) + (1 - beta1) * g_t
+   v_t = beta2 * v_(t-1) + (1 - beta2) * g_t²
+
+   m_hat = m_t / (1 - beta1^t)
+   v_hat = v_t / (1 - beta2^t)
+
+   w_t = w_(t-1) - alpha * m_hat / (sqrt(v_hat) + epsilon)
+   ```
+
+   - `t` zählt die Adam-Updates, nicht die Episoden.
+   - `alpha` ist die konfigurierte Lernrate.
+   - `beta1=0.9` und `beta2=0.999` bestimmen bei uns die Glättung.
+   - `m_hat` und `v_hat` korrigieren den Einfluss des Starts mit Nullen.
+   - `epsilon=0.00000001` stabilisiert die Division.
+
+   `m` und `v` bleiben über die Minibatches hinweg erhalten. Adam verwendet
+   also nicht nur den aktuellen Gradienten für seine Anpassung.
+   Diese Formeln entsprechen unserem Adam ohne Gewichtszerfall
+   (`weight_decay=0`); siehe die
+   [mathematische Adam-Beschreibung von PyTorch](https://docs.pytorch.org/docs/2.15/generated/torch.optim.Adam.html).
+
+   Beispiel für den **ersten** Adam-Schritt eines einzelnen Gewichts:
+   `w_0=0.5`, `g_1=0.2`, `alpha=0.0001`. Nach der Startkorrektur gilt
+   `m_hat=0.2` und `v_hat=0.04`. Damit wird das neue Gewicht ungefähr
+   `w_1=0.5 - 0.0001 * 0.2 / (0.2 + epsilon) ≈ 0.4999`.
+   Adam zielt auf eine Verringerung des Loss; dass der gemessene Loss nach
+   jedem einzelnen Schritt tatsächlich sinkt, ist nicht garantiert.
+
+   </details>
+
    Das ist **ein Gewichtsupdate pro Minibatch**, nicht eines pro Episode.
    Danach wird der nächste Minibatch mit den bereits aktualisierten
    Gewichten ausgewertet. Die Schritte 5 und 6 wiederholen sich, bis alle

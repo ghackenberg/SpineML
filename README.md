@@ -3864,6 +3864,71 @@ gesammelt, aber das Netz würde nicht lernen.
    und schreibt sie mit `buffer.add(..., buffer_ids=...)` in die
    zugehörigen Worker-Teilpuffer.
 
+   **Was ist `GrowingVectorReplayBuffer`?**
+
+   Ein **Puffer** ist hier ein Zwischenspeicher im Arbeitsspeicher (RAM)
+   für die Erfahrungen der aktuellen Episodensammlung. Der Collector
+   sammelt diese Erfahrungen; das Pufferobjekt bewahrt sie für das spätere
+   Lernen auf.
+
+   `VectorReplayBuffer` ist die fertige Tianshou-Klasse für einen Puffer
+   mit getrennten Bereichen für mehrere Umgebungen.
+   [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py)
+   ist unsere eigene Erweiterung davon. In `create_collector()` wird ein
+   solches Objekt erstellt:
+
+   ```python
+   buffer = GrowingVectorReplayBuffer(worker_count)
+   ```
+
+   „Replay“ bedeutet hier, gespeicherte Erfahrungen später zum Lernen
+   auszulesen. Bei unserem Monte-Carlo-Training werden dafür nur die
+   Einträge der aktuellen Sammlung verwendet, nicht zusätzlich alte
+   Sammlungen aus früheren Lernphasen.
+
+   **Ein Teilpuffer pro Worker:** Bei vier Workern enthält dieses eine
+   Pufferobjekt vier Teilpuffer. Der Eintrag von Worker 0 kommt in Puffer 0,
+   der von Worker 1 in Puffer 1 usw. `buffer_ids` beim `add()`-Aufruf legt
+   diese Zuordnung fest. Die Teilpuffer liegen bei uns gemeinsam im
+   Trainingsprozess, nicht als eigene Speicherobjekte in den Worker-Prozessen.
+   Innerhalb jedes Teilpuffers bleibt die Reihenfolge der Einträge seines
+   Workers erhalten. Dort können mehrere nacheinander abgeschlossene
+   Episoden dieses Workers aus derselben Sammlung stehen.
+
+   Ein Eintrag enthält unter anderem die kodierte Beobachtung vor dem
+   Schritt (`obs`), den gewählten Kandidatenindex (`act`), die erhaltene
+   Belohnung (`rew`), die Endflags und `info`. Beispiel für einen
+   Zwischenschritt, bei dem alle vier Episoden noch laufen; die Tabelle
+   zeigt zur Übersicht nur drei dieser Angaben:
+
+   | Teilpuffer | Beobachtung vor dem Schritt | Gewählter Index | Belohnung |
+   |---|---|---|---|
+   | Puffer 0 | `obs_0` | `2` | `0.0` |
+   | Puffer 1 | `obs_1` | `0` | `0.0` |
+   | Puffer 2 | `obs_2` | `1` | `0.0` |
+   | Puffer 3 | `obs_3` | `2` | `0.0` |
+
+   `obs_0` bis `obs_3` stehen für die vollständigen kodierten Beobachtungen
+   der jeweiligen Worker mit `context`, `entities` und `candidates`.
+   Beim nächsten Schritt werden weitere Einträge angehängt. Eine belegte
+   Pufferposition entspricht also einem Entscheidungseintrag, nicht einer
+   ganzen Episode. Bei uns wird die nächste Beobachtung nicht zusätzlich
+   als eigenes `obs_next`-Feld gespeichert (`ignore_obs_next=True`).
+
+   **Warum heißt er „Growing“?** Bevor ein Teilpuffer seine vorhandenen
+   Plätze aufbraucht, verdoppelt unser Code die Kapazität aller Teilpuffer
+   und übernimmt die bisherigen Einträge. So bleiben auch die frühen
+   Schritte langer Episoden bis zur Return-Berechnung erhalten.
+   Wachsen setzt freien RAM voraus; der Speicher ist nicht unbegrenzt.
+
+   **Wann werden die Daten verwendet?** Nach der Sammlung liest
+   REINFORCE mit `buffer.sample(0)` alle belegten Einträge. Erst dann
+   werden die Returns berechnet und die Lern-Minibatches gebildet
+   (Schritte 4 und 5). `batch_size` bestimmt die gewünschte Größe dieser
+   Minibatches, nicht die Speicherkapazität des Puffers. Nach dem Lernen
+   setzt der Trainer die belegten Bereiche logisch zurück; die erreichte
+   RAM-Kapazität bleibt für die nächste Sammlung verfügbar (Schritt 7).
+
    Aktionsauswahl, Umgebungsschritt und Speichern wiederholen sich, bis
    genügend Episoden gesammelt sind. Beendete Umgebungen werden bei Bedarf
    mit `reset()` für eine weitere Episode neu gestartet.

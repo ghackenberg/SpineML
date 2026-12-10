@@ -3733,33 +3733,15 @@ gesammelt, aber das Netz würde nicht lernen.
    `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
    gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
    im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv` ist ein
-   Tianshou-Objekt im Trainingsprozess. Es startet die Worker-Prozesse,
-   in denen unsere RL-Umgebungen laufen. Der Collector spricht mit diesem
-   einen Objekt, das die Anweisungen an die jeweiligen Worker weitergibt.
+3. **Collector → VectorEnv → Worker:** Das Tianshou-Objekt
+   `SubprocVectorEnv` läuft im Trainingsprozess und verbindet den Collector
+   mit den RL-Umgebungen in den Worker-Prozessen. Im Beispiel heißt dieses
+   Objekt `vector_env`.
 
-   Mit einem **Methodenaufruf** ist gemeint, eine Methode ausführen zu
-   lassen. Hier sind das beispielsweise:
-
-   - `vector_env.reset(...)`: Die angesprochenen Worker führen das
-     `reset()` ihrer Umgebung aus und starten damit neue Episoden.
-   - `vector_env.step(indizes, worker_nummern)`: Jeder angesprochene Worker
-     führt das `step(index)` seiner Umgebung mit dem zugeordneten Index aus.
-   - `vector_env.close()`: Die Umgebungen werden geschlossen und die
-     Worker-Prozesse beendet.
-
-   Nach `reset()` oder `step()` sammelt `SubprocVectorEnv` die Rückgaben
-   der Umgebungen und gibt sie gemeinsam an den Collector zurück.
-
-   Der Collector liest die gewählten Indizes aus dem Policy-Ergebnis.
-   Wir setzen das Beispiel aus Schritt 2 fort:
-   `tensor([2, 0, 1, 2], device='cuda:0')` enthält die ausgewählten Indizes
-   auf der GPU. Der Collector überträgt den Tensor auf die CPU und wandelt
-   ihn in ein NumPy-Array mit denselben Zahlen um.
-
-   Vereinfacht entspricht der anschließende Aufruf im Tianshou-Code des
-   Collectors diesem Beispiel. `vector_env` steht hier für das
-   `SubprocVectorEnv`-Objekt:
+   Der Collector erhält die ausgewählten Indizes aus Schritt 2 als
+   GPU-Tensor, zum Beispiel `tensor([2, 0, 1, 2], device='cuda:0')`.
+   Er überträgt sie auf die CPU und wandelt sie in ein NumPy-Array um.
+   Danach ruft er `step()` an der VectorEnv auf, sinngemäß:
 
    ```python
    indizes = np.array([2, 0, 1, 2])  # ausgewählte Kandidatenindizes, jetzt auf der CPU
@@ -3767,23 +3749,24 @@ gesammelt, aber das Netz würde nicht lernen.
    vector_env.step(indizes, worker_nummern)
    ```
 
-   Das erste Argument enthält die ausgewählten Indizes, das zweite die
-   Worker-Nummern. Die Einträge an derselben Position gehören zusammen.
-   Die VectorEnv verteilt sie entsprechend: Worker 0 führt `step(2)` aus,
-   Worker 1 `step(0)`, Worker 2 `step(1)` und Worker 3 `step(2)`.
-   Jeder Index bezieht sich auf die Kandidaten seiner eigenen Beobachtung,
-   nicht auf eine gemeinsame Kandidatenliste aller Worker.
+   Die VectorEnv ordnet jedem Worker seinen Index zu: Worker 0 erhält `2`,
+   Worker 1 erhält `0`, Worker 2 erhält `1` und Worker 3 erhält `2`.
+   In jeder angesprochenen Umgebung wird damit `step(index)` ausgeführt.
+   Der Index bezeichnet einen Kandidaten dieser Umgebung.
 
-   Jede Umgebung liefert danach die nächste Beobachtung, die Belohnung,
-   die Endflags (`terminated`, `truncated`) und `info` zurück. Die VectorEnv
-   gibt diese Werte für die angesprochenen Worker gebündelt an den
-   Collector zurück, nicht als fertiges Tianshou-`Batch`-Objekt.
-   Erst der Collector stellt daraus und aus den vorherigen Beobachtungen
-   und gewählten Indizes einen `Batch` mit den Übergängen zusammen.
-   Mit `buffer.add(..., buffer_ids=...)` schreibt er die Einträge in die
-   jeweiligen Worker-Teilpuffer. Die Schleife aus Aktionsauswahl,
-   Umgebungsschritt und Speichern wiederholt sich bis zum Sammlungsziel;
-   fertige Umgebungen werden bei Bedarf mit `reset()` neu gestartet.
+   Die Worker liefern die nächste Beobachtung, die Belohnung, die
+   Endflags (`terminated`, `truncated`) und `info` zurück. Die VectorEnv
+   reicht diese Ergebnisse gemeinsam an den Collector weiter.
+
+   Der Collector bildet daraus die Erfahrungseinträge: jeweils die
+   Beobachtung vor dem Schritt, den gewählten Index sowie die erhaltene
+   Belohnung, Endflags und `info`. Er fasst sie in einem `Batch` zusammen
+   und schreibt sie mit `buffer.add(..., buffer_ids=...)` in die
+   zugehörigen Worker-Teilpuffer.
+
+   Aktionsauswahl, Umgebungsschritt und Speichern wiederholen sich, bis
+   genügend Episoden gesammelt sind. Beendete Umgebungen werden bei Bedarf
+   mit `reset()` für eine weitere Episode neu gestartet.
 4. **Trainer → REINFORCE: Erfahrungen lesen und Returns berechnen.**
    Sobald der Collector die angeforderten Episoden gesammelt hat, startet
    der Tianshou-Trainer intern das Lernen. Das passiert weiterhin innerhalb

@@ -3733,10 +3733,23 @@ gesammelt, aber das Netz würde nicht lernen.
    `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
    gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
    im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv` ist Tianshous
-   zentrale Verwaltung für mehrere RL-Umgebungen in getrennten
-   Worker-Prozessen. Sie leitet Aufrufe an die angesprochenen
-   Worker-Umgebungen weiter und nimmt deren Antworten entgegen.
+3. **Collector → VectorEnv → Worker:** `SubprocVectorEnv` ist ein
+   Tianshou-Objekt im Trainingsprozess. Es startet die Worker-Prozesse,
+   in denen unsere RL-Umgebungen laufen. Der Collector spricht mit diesem
+   einen Objekt, das die Anweisungen an die jeweiligen Worker weitergibt.
+
+   Mit einem **Methodenaufruf** ist gemeint, eine Methode ausführen zu
+   lassen. Hier sind das beispielsweise:
+
+   - `vector_env.reset(...)`: Die angesprochenen Worker führen das
+     `reset()` ihrer Umgebung aus und starten damit neue Episoden.
+   - `vector_env.step(indizes, worker_nummern)`: Jeder angesprochene Worker
+     führt das `step(index)` seiner Umgebung mit dem zugeordneten Index aus.
+   - `vector_env.close()`: Die Umgebungen werden geschlossen und die
+     Worker-Prozesse beendet.
+
+   Nach `reset()` oder `step()` sammelt `SubprocVectorEnv` die Rückgaben
+   der Umgebungen und gibt sie gemeinsam an den Collector zurück.
 
    Der Collector liest die gewählten Indizes aus dem Policy-Ergebnis.
    Wir setzen das Beispiel aus Schritt 2 fort:

@@ -4187,9 +4187,10 @@ Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
 Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic.
 
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](docs/diagrams/dreamer-training.svg)](docs/diagrams/dreamer-training.svg)
+<!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)
 
 ### Die Phasen im Dreamer-Diagramm
 

@@ -3342,6 +3342,14 @@ ist die projektbezogene Dreamer-Implementierung. Sie verwendet
 TorchRL-Bausteine, ist aber **keine unveränderte offizielle
 DreamerV3-Implementierung**. Monte Carlo mit Tianshou bleibt davon unabhängig.
 
+**Einstieg zum gemeinsamen Lesen des Codes:** Wir beginnen in
+`CandidateDreamer.py`: zuerst `learn()` als Überblick, danach `__init__()`
+und `_setup_model()` und anschließend die jeweils aufgerufenen Hilfsmethoden.
+Diese Datei organisiert den Trainingsablauf. Die Netze und ihre
+Lernberechnungen in `DreamerNetworks.py` betrachten wir danach.
+Der äußere Aufrufer ist `train_dreamer()` in
+[`tools/dreamer_training.py`](sources/tools/dreamer_training.py).
+
 Dreamer verwendet drei Bestandteile:
 
 - **Weltmodell:** Lernt aus echten Erfahrungsfolgen, wie sich die Fabrik nach

@@ -189,7 +189,7 @@
 
   <rect class="own" x="44" y="1250" width="1192" height="104" rx="7"/>
   <text class="heading" x="64" y="1279">Nach Phase 1 · EpisodeFileDataset für das Lernen in Phase 2 und 4 lesen</text>
-  <text class="mono" x="64" y="1305">sample_sequences(batch_size, sequence_length) → gespeicherte Episoden laden → Lernfenster auswählen</text>
+  <text class="mono" x="64" y="1305">sample_sequences(batch_size, sequence_length) → Positionen wählen → benötigte Episoden laden → Fenster bilden</text>
   <text class="small" x="64" y="1328">Fenster je aus einer Episode; Vorlauf ab Reset baut das Gedächtnis auf. Ein Batch kann mehrere Episoden enthalten.</text>
   <text class="small" x="64" y="1349">Erst nach Schließen aller Sammel-Worker. Im RAM-Pfad: gleicher Aufruf am EpisodeReplayBuffer.</text>
   <path class="wire" d="M414 1207V1250"/>

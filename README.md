@@ -4193,14 +4193,6 @@ mit Weltmodell, Actor und Critic.
 
 [Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)
 
-**Vor dem Workerstart:** `_collect_episodes()` legt zentral zwei zunächst
-leere Speicher an: `validation_replay` für eine Prüfepisode und
-`self.replay_buffer` für die Lern-Episoden. Der Lernspeicher ist entweder
-ein `EpisodeReplayBuffer` im RAM (`data_directory is None`) oder ein
-`EpisodeFileDataset` auf Festplatte — nicht beides gleichzeitig.
-`sys.maxsize` ist eine sehr große Obergrenze für gespeicherte Übergänge,
-keine vorab reservierte RAM-Menge.
-
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das
 Episodenbudget begrenzt. Jeder Worker führt seine eigene Episode aus und
@@ -4241,18 +4233,72 @@ müssen kein natürliches Episodenende erreichen.
 ### Die Phasen im Dreamer-Diagramm
 
 1. **Reale Episoden sammeln:** `DreamerModel.learn()` ruft
-   `_collect_episodes()` auf. Deren `DreamerEpisodeRunner` startet getrennte
-   Worker-Prozesse. Jeder enthält einen `EpisodeSeedWrapper` um seine
-   `SpineRLEnv`; Salabim läuft darin auf der CPU in einem Simulationsthread.
-   Jeder Worker besitzt außerdem eine eigene `DreamerInferencePolicy` auf
-   CUDA. Deren Encoder, Zustandsnetze und Actor wählen die realen Aktionen;
-   alle Worker-Kopien behalten während der Sammlung denselben festen Netzstand.
-   Ein fertiger Worker beginnt ohne gemeinsame Episodenbarriere eine weitere
-   Episode, solange das Budget reicht. Ganze fertige Episoden gehen über eine
-   Warteschlange zum zentralen Runner zurück, nicht einzelne Schritte zu einem
-   zentralen Actor. Der normale Trainingsaufruf speichert die Lern-Episoden mit
-   `EpisodeFileDataset` unter `world_model_data/`; eine Episode bleibt getrennt
-   zur Prüfung zurück. Anschließend werden die Simulationsprozesse beendet.
+   `_collect_episodes()` auf. Diese Methode organisiert die Sammlung im
+   zentralen Trainingsprozess. Zuerst werden die Speicher vorbereitet;
+   danach folgen die Aufrufe **1–6 aus dem Diagramm**:
+
+   - **Vorbereitung: zwei leere Speicher anlegen, noch keine Episode starten.**
+     `validation_replay = EpisodeReplayBuffer(1, sys.maxsize)` ist der
+     RAM-Speicher für genau eine Prüfepisode. Für die Lern-Episoden wird
+     `self.replay_buffer` angelegt: bei `data_directory is None` als
+     `EpisodeReplayBuffer(total_episodes, sys.maxsize)` im RAM, sonst als
+     `EpisodeFileDataset(data_directory)` auf Festplatte. Das sind zwei
+     **Alternativen für denselben Lernspeicher**, nicht zwei zusätzliche
+     Speicher. `sys.maxsize` ist eine sehr große Obergrenze für gespeicherte
+     Übergänge, keine vorab reservierte RAM-Menge.
+
+   - **1 · Worker starten.** `_collect_episodes()` erstellt den
+     `DreamerEpisodeRunner` und ruft dessen `start(...)` auf. Dieser startet
+     getrennte Worker-Prozesse. Jeder erzeugt einen `EpisodeSeedWrapper` um
+     seine `SpineRLEnv` und eine eigene `DreamerInferencePolicy` auf CUDA.
+     Deren Encoder, Zustandsnetze und Actor-Scorer erhalten denselben festen
+     Netzstand. Während der gesamten Sammlung werden keine Gewichte verändert.
+     Die Netzkopien können dieselbe physische GPU verwenden.
+
+   - **2 · Eine Episode im Worker starten.** Der Worker reserviert eine
+     Episode aus dem gemeinsamen Budget und setzt sein Netzgedächtnis auf
+     `None`. `environment.reset()` läuft durch den `EpisodeSeedWrapper` zur
+     `SpineRLEnv`: Der Wrapper wählt den nächsten Trainings-Simulationsseed,
+     und die innere Umgebung startet den Salabim-Simulationsthread auf der
+     CPU. Zurück kommt die erste kodierte Beobachtung mit `context`,
+     `entities` und `candidates`.
+
+   - **3 · Einen Kandidaten auswählen.** Der Worker ruft
+     `policy.predict(observation, state=recurrent_state, deterministic=False)`
+     auf. Seine eigene `DreamerInferencePolicy` verarbeitet die aktuelle
+     Beobachtung und das bisherige Netzgedächtnis. Sie liefert einen
+     Kandidatenindex und das aktualisierte Gedächtnis zurück.
+
+   - **4 · Den Index in der Umgebung ausführen.** Der Worker ruft
+     `environment.step(index)` auf. Über den Wrapper und `SpineRLEnv` gelangt
+     die Auswahl zur wartenden Simulation. Zurück kommen die nächste
+     Beobachtung, Belohnung, `terminated`, `truncated` und `info`. Der Worker
+     merkt sich Aktion, Belohnung, Endflags und Folgebeobachtung.
+     **3 und 4 wiederholen sich bis zum Episodenende.**
+
+   - **5 · Die vollständige Episode zurückgeben.** Erst jetzt sendet der
+     Worker den ganzen Verlauf über die Ergebnisqueue an den zentralen
+     Runner: bei `T` Schritten sind das `T` Aktionen, Belohnungen und
+     Endflags sowie `T+1` Beobachtungen einschließlich der Anfangsbeobachtung.
+     `get_completed()` liefert die nächste eingetroffene fertige Episode,
+     nicht zwingend zuerst die von Worker 0. Ein Worker kann anschließend
+     eine weitere Episode reservieren, ohne auf die anderen zu warten.
+     `total_episodes` gilt **für alle Worker zusammen**, nicht pro Worker.
+
+   - **6 · Lern- und Prüfepisode getrennt speichern.** Die Zentrale hält
+     genau eine vor dem Episodenstart festgelegte Episode in
+     `validation_replay` zurück. Die Auswahl erfolgt über `collection_ticket`,
+     nicht danach, welche Episode zuletzt fertig wird. Die übrigen
+     `N−1` Episoden gelangen bei einer vollständigen Sammlung über
+     `_record_episode(...)` in `self.replay_buffer`. Im normalen
+     Trainingsaufruf ist das ein `EpisodeFileDataset` unter
+     `world_model_data/`; die Prüfepisode wird zusätzlich separat als
+     `validation_episode.pkl` gespeichert. Sie gehört nie zu den Lerndaten.
+
+   Nach der vollständigen Sammlung werden die Worker geschlossen.
+   **Erst danach beginnt Phase 2** mit den gespeicherten Lern-Episoden;
+   während Phase 1 findet noch kein Weltmodell-, Actor- oder Critic-Training statt.
+
 2. **Weltmodell lernen:** `_learn_offline_updates("world_model", ...)` ruft
    `policy.train_world_model(windows)` auf. Das Weltmodell lernt aus Fenstern
    der gespeicherten realen Erfahrungsfolgen. Actor und Critic werden dabei

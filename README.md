@@ -4189,9 +4189,22 @@ Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/966097bf238e12ca5f487f2479f5cc41c42563eb/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/966097bf238e12ca5f487f2479f5cc41c42563eb/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/ea7a6db72783f46aab45ed1bd7b537b68c5dfad6/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/ea7a6db72783f46aab45ed1bd7b537b68c5dfad6/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/966097bf238e12ca5f487f2479f5cc41c42563eb/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/ea7a6db72783f46aab45ed1bd7b537b68c5dfad6/docs/diagrams/dreamer-training.svg)
+
+**Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
+ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das
+Episodenbudget begrenzt. Jeder Worker führt seine eigene Episode aus und
+besitzt eine eigene Vorhersagenetz-Kopie. Diese Kopien können dieselbe GPU
+nutzen — vier Worker bedeuten nicht vier benötigte GPUs.
+
+**Die Aufrufnummern 1–6 beschreiben den Ablauf pro Worker**, keine globale
+Reihenfolge zwischen den Workern. Die Schritte **3 und 4** bilden die
+Entscheidungsschleife bis zum Episodenende. Fertige Episoden gelangen
+unabhängig voneinander zur Ergebnisqueue; die Zentrale wartet nicht nach
+jedem Schritt auf alle Worker. Erst nach der vollständigen Sammlung und
+dem Beenden der Sammel-Worker beginnen die Lernphasen.
 
 ### Begriffe: Rollout und Trajektorie
 

@@ -3360,36 +3360,60 @@ Dreamer verwendet drei Bestandteile:
 - **Critic:** Schätzt die spätere Belohnung eines internen Zustands und hilft
   beim Training des Actors.
 
-**Ablauf:**
+**Ablauf im Diagramm:**
 
-1. **Reale Episoden sammeln:** Getrennte Worker-Prozesse führen Salabim auf
-   der CPU aus. In dieser Sammelphase wird das Netz noch nicht trainiert.
-   Ein fertiger Worker erhält eine weitere Episode, solange das Budget reicht.
-   Anschließend werden die Simulationsprozesse beendet.
-2. **Weltmodell lernen:** Das Weltmodell lernt aus den gespeicherten
-   Erfahrungsfolgen. Actor und Critic werden dabei noch nicht angepasst.
-3. **Vorhersagen prüfen:** Eine getrennt zurückgehaltene reale Episode wird
-   nicht zum Lernen verwendet. An ihr werden die Vorhersagefehler gemessen.
+1. **Reale Episoden sammeln:** `CandidateDreamer.learn()` ruft
+   `_collect_episodes()` auf. Deren `DreamerEpisodeRunner` startet getrennte
+   Worker-Prozesse. Jeder enthält einen `EpisodeSeedWrapper` um seine
+   `SpineRLEnv`; Salabim läuft darin auf der CPU in einem Simulationsthread.
+   Jeder Worker besitzt außerdem eine eigene `DreamerInferencePolicy` auf
+   CUDA. Deren Encoder, Zustandsnetze und Actor wählen die realen Aktionen;
+   alle Worker-Kopien behalten während der Sammlung denselben festen Netzstand.
+   Ein fertiger Worker beginnt ohne gemeinsame Episodenbarriere eine weitere
+   Episode, solange das Budget reicht. Ganze fertige Episoden gehen über eine
+   Warteschlange zum zentralen Runner zurück, nicht einzelne Schritte zu einem
+   zentralen Actor. Der normale Trainingsaufruf speichert die Lern-Episoden mit
+   `EpisodeDataset` unter `world_model_data/`; eine Episode bleibt getrennt
+   zur Prüfung zurück. Anschließend werden die Simulationsprozesse beendet.
+2. **Weltmodell lernen:** `_learn_offline_updates("world_model", ...)` ruft
+   `policy.train_world_model(windows)` auf. Das Weltmodell lernt aus Fenstern
+   der gespeicherten realen Erfahrungsfolgen. Actor und Critic werden dabei
+   noch nicht angepasst.
+3. **Vorhersagen prüfen:** `_validate_world_model(...)` verwendet die
+   getrennt zurückgehaltene reale Episode, ohne Gewichte zu verändern.
+   An ihr werden die Vorhersagefehler gemessen.
    Ihr Seed kann auch in den Lerndaten vorkommen; getrennt ist hier die
    konkrete Episode. Für den abschließenden Salabim-Vergleich werden dagegen
    bisher nicht verwendete Test-Seeds reserviert.
-4. **Actor und Critic trainieren:** Die Weltmodellgewichte bleiben fest.
-   Actor und Critic lernen mit vorausberechneten Verläufen im Ersatzmodell.
-   **Diese Lernphase startet keine neuen Salabim-Episoden.**
-5. **In Salabim vergleichen:** Ein eigener Testlauf prüft die trainierte
-   Steuerung auf getrennten Test-Seeds. Erst diese Ergebnisse zeigen, ob sie
-   tatsächlich günstigere Produktionsergebnisse erzielt.
+4. **Actor und Critic trainieren:** `_learn_offline_updates("imagination", ...)`
+   ruft `policy.train_imagination(windows)` auf. Gespeicherte reale Verläufe
+   liefern die internen Startzustände. Danach sagt das Weltmodell Kandidaten,
+   Folgezustände und Belohnungen voraus; der Actor wählt vorgestellte Aktionen
+   und der Critic bewertet die vorgestellten Zustände. Die Weltmodellgewichte
+   bleiben fest. **Diese Lernphase startet keine neuen Salabim-Episoden.**
+5. **Speichern und in Salabim vergleichen:** Nach `learn()` speichert
+   `tools/dreamer_training.py` das Modell als `model.zip` und schreibt
+   `training_report.json`. Ein eigener Aufruf von `evaluate_rl_policy.py`
+   prüft die trainierte Steuerung auf getrennten Test-Seeds. Dieser Test
+   gehört nicht mehr zu `CandidateDreamer.learn()`. Erst diese Ergebnisse
+   zeigen, ob sie tatsächlich günstigere Produktionsergebnisse erzielt.
 
-```mermaid
-flowchart TD
-    S["Salabim: reale Episoden sammeln"]
-    P["Verläufe speichern und Worker beenden"]
-    W["Weltmodell auf der GPU trainieren"]
-    V["Vorhersagen an zurückgehaltener Episode prüfen"]
-    I["Weltmodell festhalten und Actor/Critic auf der GPU trainieren"]
-    T["Gelernte Steuerung wieder in Salabim testen"]
-    S --> P --> W --> V --> I --> T
-```
+![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](docs/diagrams/dreamer-training.svg)
+
+[Diagramm einzeln groß öffnen](docs/diagrams/dreamer-training.svg)
+
+**Lernfenster und Gewichtsupdates im Diagramm:** `batch_size` ist hier die
+Anzahl der Fenster pro Update. Der eigentliche Lernabschnitt jedes Fensters
+enthält höchstens `sequence_length` aufeinanderfolgende Übergänge derselben Episode.
+Ein zusätzlicher Vorlauf ab Episodenstart baut das Gedächtnis auf, ohne dort
+zu lernen. Ein gemeinsamer Adam-Optimierer verarbeitet die Lernbeiträge
+aller Fenster und führt **einen Schritt pro Fensterbatch** aus. Je nach
+Phase sind nur Weltmodell oder nur Actor und Critic für Änderungen
+freigegeben. Die gespeicherten Episoden bleiben für weitere Updates erhalten.
+
+Dreamer nutzt hier nicht Tianshous `OnPolicyTrainer`, `Collector` oder
+`Reinforce`-Klasse. Der TorchRL-Loss für den Actor verwendet aber ebenfalls
+einen REINFORCE-Schätzer, zusammen mit dem Critic und vorgestellten Verläufen.
 
 Die Prüfung misst sowohl einzelne nächste Zustände (`one_step_*`) als auch
 mehrere aufeinanderfolgende Vorhersagen ohne Korrektur durch echte

@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="2400" viewBox="0 0 1280 2400" role="img" aria-labelledby="title description">
+  <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
+  <desc id="description">CandidateDreamer.learn steuert nacheinander die reale Episodensammlung, das Lernen des Weltmodells, seine Prüfung und das Lernen von Actor und Critic im festen Weltmodell. In der Sammlung startet DreamerEpisodeRunner getrennte Worker-Prozesse. Jeder Worker besitzt eine eigene unveränderte CUDA-Kopie von Encoder, RSSM-Zustandsnetzen und Actor-Scorer sowie EpisodeSeedWrapper, SpineRLEnv und einen Salabim-Simulationsthread pro Episode auf der CPU. Die Worker wählen ihre Aktionen selbst und senden vollständige Episoden mit T Aktionen und T plus 1 Beobachtungen über eine Ergebnisqueue zurück. Das zentrale EpisodeDataset speichert die Lern-Episoden auf Festplatte; genau eine reservierte Episode bleibt für die Prüfung getrennt. Nach Ende aller Worker werden zusammenhängende Lernfenster mit einem Vorlauf zur Rekonstruktion des Gedächtnisses gezogen. Das Weltmodell lernt Encoder, Prior, Posterior, Decoder, Belohnung, Fortsetzung und Kandidatenmaske aus den realen Verläufen. Die Prüfung verwendet gespeicherte Aktionen und ändert keine Gewichte. Danach starten vorgestellte Verläufe aus rekonstruierten internen Zuständen. Der Actor bewertet vorhergesagte Kandidaten, die gewählten Kandidatenmerkmale treiben die gelernte Dynamik an, und der Critic schätzt den zukünftigen Ertrag. Das feste Weltmodell liefert Zustände, Belohnungen, Fortsetzungswahrscheinlichkeiten und weitere Kandidaten, ohne Salabim auszuführen. Ein gemeinsamer Adam-Optimierer verändert je nach Lernphase nur die freigegebenen Parameter; pro Batch von Lernfenstern erfolgt genau ein Adam-Schritt. Abschließend werden Modell und Bericht gespeichert; die echte Salabim-Auswertung ist ein eigener Aufruf.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
+    <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
+    <marker id="learn-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#9a3412"/></marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #172033; font-size: 18px; }
+      .title { font-size: 23px; font-weight: 700; }
+      .heading { font-size: 20px; font-weight: 700; }
+      .small { font-size: 16px; }
+      .mono { font-family: Consolas, 'Courier New', monospace; font-size: 16px; }
+      .center { text-anchor: middle; }
+      .frame { fill: #fff; stroke: #334155; stroke-width: 1.5; }
+      .library { fill: #eff6ff; stroke: #334155; stroke-width: 1.5; }
+      .own { fill: #fff; stroke: #334155; stroke-width: 1.5; }
+      .worker { fill: #fff; stroke: #15803d; stroke-width: 2; }
+      .worker-label { fill: #15803d; }
+      .wire { fill: none; stroke: #334155; stroke-width: 1.7; marker-end: url(#arrow); }
+      .collect { fill: none; stroke: #1d4ed8; stroke-width: 2; marker-end: url(#collect-arrow); }
+      .learn { fill: none; stroke: #9a3412; stroke-width: 2; stroke-dasharray: 7 4; marker-end: url(#learn-arrow); }
+      .collect-label { fill: #1d4ed8; }
+      .learn-label { fill: #9a3412; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="2400" fill="#fff"/>
+  <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
+  <text class="small" x="40" y="77">Eigene Trainingssteuerung mit TorchRL-Bausteinen; keine unveränderte offizielle DreamerV3-Implementierung.</text>
+  <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
+  <text class="mono" x="44" y="132">train_dreamer() → CandidateDreamer.learn() → Sammlung → Weltmodell → Prüfung → Actor/Critic</text>
+  <path class="wire" d="M640 154V180"/>
+
+  <!-- A phase frame denotes a time interval, not a process boundary. -->
+  <rect class="frame" x="20" y="180" width="1240" height="730" rx="14"/>
+  <text class="title" x="44" y="213">1 Reale Episoden sammeln · zentrale Steuerung und getrennte Worker-Prozesse</text>
+
+  <rect class="own" x="44" y="236" width="430" height="158" rx="8"/>
+  <text class="heading" x="64" y="264">Zentral: DreamerEpisodeRunner</text>
+  <text class="mono" x="64" y="292">start(...) / get_completed()</text>
+  <text class="small" x="64" y="318">Startet W Worker mit spawn.</text>
+  <text class="small" x="64" y="343">Gemeinsames Budget: N = total_episodes.</text>
+  <text class="small" x="64" y="369">Fester Netzstand einmal an alle Worker.</text>
+
+  <rect class="own" x="44" y="424" width="430" height="141" rx="8"/>
+  <text class="heading" x="64" y="452">Ergebnisqueue → get_completed()</text>
+  <text class="small" x="64" y="481">Eine Nachricht enthält eine ganze Episode.</text>
+  <text class="small" x="64" y="507">Ankunft nach Fertigstellung, nicht nach</text>
+  <text class="small" x="64" y="531">Worker-Reihenfolge; keine Schrittbarriere.</text>
+  <text class="small" x="64" y="553">_record_episode(...) ordnet den Verlauf zu.</text>
+  <path class="collect" d="M90 424V394"/>
+  <text class="small collect-label" x="108" y="415">liest</text>
+
+  <rect class="worker" x="514" y="236" width="722" height="329" rx="9"/>
+  <text class="heading worker-label" x="536" y="263">Worker 0 … W−1 · jeder in einem eigenen Prozess</text>
+  <rect class="library" x="536" y="279" width="678" height="118" rx="6"/>
+  <text class="heading" x="555" y="306">Eigene DreamerInferencePolicy auf CUDA</text>
+  <text class="small" x="555" y="332">Encoder + RSSM-Prior/Posterior + Actor-Scorer; kein Critic/Decoder.</text>
+  <text class="small" x="555" y="357">predict(Beobachtung, Gedächtnis) → Kandidatenindex + neues Gedächtnis</text>
+  <text class="small" x="555" y="383">Keine Gewichtsupdates; Gedächtnis startet pro Episode leer.</text>
+  <path class="collect" d="M474 333H536"/>
+
+  <rect class="own" x="536" y="438" width="678" height="109" rx="6"/>
+  <text class="heading" x="555" y="464">CPU: EpisodeSeedWrapper → SpineRLEnv</text>
+  <text class="small" x="555" y="490">reset() / step(index) / close(); Salabim in eigenem Episodenthread.</text>
+  <text class="small" x="555" y="515">Salabim ↔ SimulationBridge ↔ RLSimulationPolicy</text>
+  <text class="small" x="555" y="538">RLObservationEncoder: context, entities und candidates als Zahlen</text>
+  <path class="collect" d="M1108 397V438"/>
+  <text class="small collect-label" x="1120" y="422">Index</text>
+  <path class="collect" d="M640 438V397"/>
+  <text class="small collect-label" x="658" y="422">nächste Beobachtung für predict()</text>
+  <path class="collect" d="M514 512H474"/>
+
+  <rect class="own" x="44" y="620" width="740" height="115" rx="7"/>
+  <text class="heading" x="64" y="648">EpisodeDataset · Festplatte beim normalen Trainingsaufruf</text>
+  <text class="mono" x="64" y="676">world_model_data/episode_*.pkl</text>
+  <text class="small" x="64" y="703">T Aktionen, Rewards und Endflags; T+1 vollständige Beobachtungen.</text>
+  <text class="small" x="64" y="725">Diese Lern-Episoden bleiben für beide Offline-Lernphasen erhalten.</text>
+  <path class="collect" d="M244 565V620"/>
+  <text class="small collect-label" x="64" y="601">N−1 Lern-Episoden</text>
+
+  <rect class="own" x="814" y="620" width="422" height="115" rx="7"/>
+  <text class="heading" x="834" y="648">Prüfepisode · SequenceReplay</text>
+  <text class="small" x="834" y="677">Genau eine vorab reservierte Episode.</text>
+  <text class="small" x="834" y="703">Getrennt gehalten; nie zum Lernen.</text>
+  <text class="small" x="834" y="725">Später für Phase 3 verwendet.</text>
+  <path class="collect" d="M474 548H493V589H1025V620"/>
+  <text class="small collect-label" x="824" y="582">eine Prüfepisode</text>
+
+  <rect class="own" x="44" y="776" width="1192" height="104" rx="7"/>
+  <text class="heading" x="64" y="805">Lernfenster: sample_sequences(batch_size, sequence_length)</text>
+  <text class="small" x="64" y="831">Ein Batch enthält zusammenhängende Abschnitte, gegebenenfalls aus verschiedenen Episoden.</text>
+  <text class="small" x="64" y="854">Der Vorlauf ab Reset rekonstruiert das Gedächtnis; gelernt wird nur im jeweiligen Fenster.</text>
+  <text class="small" x="64" y="875">Sampling für die Lernphasen erst nach Ende der Sammlung und nach dem Schließen aller Sammel-Worker.</text>
+  <path class="wire" d="M414 735V776"/>
+  <text class="small" x="435" y="761">gespeicherte Abschnitte auswählen</text>
+  <text class="small" x="44" y="899">N = Episoden insgesamt; W = Worker-Anzahl. Schnellere Worker können mehr Episoden übernehmen.</text>
+  <path class="wire" d="M640 910V944"/>
+
+  <rect class="frame" x="20" y="944" width="1240" height="370" rx="14"/>
+  <text class="title" x="44" y="978">2 Weltmodell lernen · zentraler Trainingsprozess / CUDA</text>
+  <text class="mono" x="44" y="1007">_learn_offline_updates("world_model", ...) → policy.train_world_model(windows)</text>
+
+  <rect class="library" x="44" y="1032" width="250" height="106" rx="7"/>
+  <text class="heading center" x="169" y="1059">Gelernter MLP-Encoder</text>
+  <text class="small center" x="169" y="1084">Alle Zahlenfelder einschließlich</text>
+  <text class="small center" x="169" y="1107">Kandidaten und Masken</text>
+  <text class="small center" x="169" y="1128">→ Beobachtungseinbettung</text>
+  <rect class="library" x="334" y="1032" width="370" height="106" rx="7"/>
+  <text class="heading center" x="519" y="1059">RSSM · Prior + Posterior</text>
+  <text class="small center" x="519" y="1084">Vorheriger Zustand + Aktionsmerkmale</text>
+  <text class="small center" x="519" y="1107">+ echte nächste Beobachtung</text>
+  <text class="small center" x="519" y="1128">→ interner state und belief</text>
+  <rect class="library" x="744" y="1032" width="492" height="106" rx="7"/>
+  <text class="heading center" x="990" y="1059">Vorhersageköpfe des Weltmodells</text>
+  <text class="small center" x="990" y="1084">Decoder: Beobachtung einschließlich Kandidaten</text>
+  <text class="small center" x="990" y="1107">reward_head · continue_head · mask_head</text>
+  <text class="small center" x="990" y="1128">Belohnung · Fortsetzung · Kandidatenmaske</text>
+  <path class="wire" d="M294 1087H334"/>
+  <path class="wire" d="M704 1087H744"/>
+
+  <rect class="library" x="44" y="1170" width="855" height="85" rx="7"/>
+  <text class="heading" x="64" y="1198">DreamerV3ModelLoss + eigener Maskenfehler</text>
+  <text class="small" x="64" y="1225">Rekonstruktion + KL-Abgleich + Belohnung + Fortsetzung + Maske</text>
+  <text class="small" x="64" y="1247">Vergleich mit den echten gespeicherten Beobachtungen und Ergebnissen.</text>
+  <rect class="own" x="934" y="1170" width="302" height="85" rx="7"/>
+  <text class="heading center" x="1085" y="1198">Nur Weltmodell trainierbar</text>
+  <text class="small center" x="1085" y="1225">Gemeinsamer Adam</text>
+  <text class="small center" x="1085" y="1247">Update-Ablauf siehe unten</text>
+  <path class="wire" d="M990 1138V1152H470V1170"/>
+  <path class="learn" d="M899 1213H934"/>
+  <text class="small" x="44" y="1284">Wiederholt für world_model_updates Updates. Actor und Critic bleiben unverändert; keine neuen Salabim-Läufe.</text>
+  <path class="wire" d="M640 1314V1340"/>
+
+  <rect class="frame" x="20" y="1340" width="1240" height="148" rx="14"/>
+  <text class="title" x="44" y="1374">3 Weltmodell prüfen · _validate_world_model(...)</text>
+  <rect class="own" x="44" y="1395" width="350" height="68" rx="7"/>
+  <text class="heading center" x="219" y="1422">Zurückgehaltene Prüfepisode</text>
+  <text class="small center" x="219" y="1447">Verwendet gespeicherte echte Aktionen</text>
+  <rect class="own" x="434" y="1395" width="802" height="68" rx="7"/>
+  <text class="heading" x="454" y="1422">one_step_* und open_loop_*: Vorhersagefehler messen</text>
+  <text class="small" x="454" y="1447">Keine Gewichtsänderungen und keine automatische Freigabegrenze für Phase 4.</text>
+  <path class="wire" d="M394 1429H434"/>
+  <path class="wire" d="M640 1488V1514"/>
+
+  <rect class="frame" x="20" y="1514" width="1240" height="605" rx="14"/>
+  <text class="title" x="44" y="1549">4 Actor und Critic in vorgestellten Verläufen trainieren · zentral / CUDA</text>
+  <text class="mono" x="44" y="1577">_learn_offline_updates("imagination", ...) → policy.train_imagination(windows)</text>
+  <rect class="own" x="44" y="1598" width="1192" height="70" rx="7"/>
+  <text class="heading" x="64" y="1626">Startzustände aus echten Lernfenstern rekonstruieren</text>
+  <text class="small" x="64" y="1652">Das feste Weltmodell verarbeitet gespeicherte Beobachtungen ohne Gradienten → interner state und belief.</text>
+
+  <rect class="library" x="44" y="1706" width="350" height="170" rx="7"/>
+  <text class="heading center" x="219" y="1735">Actor · Kandidaten-Scorer</text>
+  <text class="small center" x="219" y="1764">Interner Zustand + vorhergesagte</text>
+  <text class="small center" x="219" y="1787">Kandidaten und Kandidatenmaske</text>
+  <text class="mono center" x="219" y="1816">MaskedOneHotCategorical</text>
+  <text class="small center" x="219" y="1844">→ One-Hot-Auswahl eines Kandidaten</text>
+  <text class="small center" x="219" y="1866">Maske stammt aus dem Weltmodell</text>
+  <rect class="library" x="454" y="1706" width="352" height="170" rx="7"/>
+  <text class="heading center" x="630" y="1735">Gelernte Dynamik · RSSM-Prior</text>
+  <text class="small center" x="630" y="1764">Auswahl → gewählte Aktionsmerkmale</text>
+  <text class="small center" x="630" y="1793">Prior(state, belief, Aktionsmerkmale)</text>
+  <text class="small center" x="630" y="1822">→ nächster state und belief</text>
+  <text class="small center" x="630" y="1851">Keine echte Folgebeobachtung.</text>
+  <rect class="library" x="866" y="1706" width="370" height="170" rx="7"/>
+  <text class="heading center" x="1051" y="1735">Feste Vorhersageköpfe</text>
+  <text class="small center" x="1051" y="1764">Belohnung + Fortsetzung</text>
+  <text class="small center" x="1051" y="1793">Decoder + mask_head liefern</text>
+  <text class="small center" x="1051" y="1822">Kandidaten und Maske für</text>
+  <text class="small center" x="1051" y="1851">den nächsten vorgestellten Zustand.</text>
+  <path class="wire" d="M180 1668V1706"/>
+  <path class="wire" d="M394 1792H454"/>
+  <path class="wire" d="M806 1792H866"/>
+  <path class="wire" d="M1051 1706V1688H219V1706"/>
+  <path class="wire" d="M630 1876V1894H219V1960"/>
+  <text class="small" x="240" y="1919">state + belief</text>
+  <text class="small center" x="760" y="1935">Schleife: H = imagination_horizon; keine Salabim-Schritte.</text>
+
+  <rect class="library" x="44" y="1960" width="350" height="68" rx="7"/>
+  <text class="heading center" x="219" y="1987">Critic · value_head</text>
+  <text class="small center" x="219" y="2013">Schätzt zukünftigen Ertrag V(state, belief)</text>
+  <rect class="library" x="454" y="1960" width="782" height="68" rx="7"/>
+  <text class="heading" x="474" y="1987">TorchRL: DreamerV3ActorLoss + DreamerV3ValueLoss</text>
+  <text class="small" x="474" y="2013">Actor: REINFORCE mit Critic-Baseline; Ziele mit TD-λ (λ=0.95, γ=1).</text>
+  <path class="wire" d="M394 1994H454"/>
+  <path class="wire" d="M1236 1822H1247V1994H1236"/>
+  <text class="small" x="44" y="2063">Nur Actor-Scorer und Critic trainierbar. Encoder, Dynamik, Decoder und Vorhersageköpfe bleiben fest.</text>
+  <text class="small" x="44" y="2088">Fortsetzungswahrscheinlichkeiten gewichten den Ertrag; sie beenden die H-Schritt-Kette nicht vorzeitig.</text>
+
+  <rect class="own" x="20" y="2145" width="1240" height="122" rx="10"/>
+  <text class="heading" x="44" y="2176">Ein gemeinsamer Adam für Phase 2 und 4 · _train_sequences(windows, phase)</text>
+  <text class="small" x="44" y="2201">Quellen: Phase 2 → Weltmodell-Loss; Phase 4 → Actor-Loss + Critic-Loss.</text>
+  <text class="mono" x="44" y="2227">zero_grad → je Fenster (Loss / Batchgröße).backward() → clip_grad_norm_(100) → Adam.step()</text>
+  <text class="small" x="44" y="2253">Genau ein Adam-Schritt pro Batch von Lernfenstern, nicht pro Fenster. Die Phase bestimmt die trainierbaren Parameter.</text>
+
+  <rect class="frame" x="20" y="2283" width="1240" height="97" rx="10"/>
+  <text class="heading" x="44" y="2313">5 Speichern und getrennt in Salabim testen</text>
+  <text class="small" x="44" y="2341">train_dreamer(): model.save("model.zip") + training_report.json; manifest.json wurde vor dem Lernen geschrieben.</text>
+  <text class="small" x="44" y="2367">Eigener Aufruf: evaluate_rl_policy.py → trainierte Steuerung auf getrennten Test-Seeds in der echten Simulation prüfen.</text>
+</svg>

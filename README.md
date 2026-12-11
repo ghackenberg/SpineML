@@ -4189,9 +4189,17 @@ Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/ea7a6db72783f46aab45ed1bd7b537b68c5dfad6/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/ea7a6db72783f46aab45ed1bd7b537b68c5dfad6/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/ea7a6db72783f46aab45ed1bd7b537b68c5dfad6/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)
+
+**Vor dem Workerstart:** `_collect_episodes()` legt zentral zwei zunächst
+leere Speicher an: `validation_replay` für eine Prüfepisode und
+`self.replay_buffer` für die Lern-Episoden. Der Lernspeicher ist entweder
+ein `EpisodeReplayBuffer` im RAM (`data_directory is None`) oder ein
+`EpisodeFileDataset` auf Festplatte — nicht beides gleichzeitig.
+`sys.maxsize` ist eine sehr große Obergrenze für gespeicherte Übergänge,
+keine vorab reservierte RAM-Menge.
 
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das

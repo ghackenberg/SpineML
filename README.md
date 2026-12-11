@@ -4291,3 +4291,31 @@ Diese Datei organisiert den Trainingsablauf. Die Netze und ihre
 Lernberechnungen in `DreamerNetworks.py` betrachten wir danach.
 Der äußere Aufrufer ist `train_dreamer()` in
 [`tools/dreamer_training.py`](sources/tools/dreamer_training.py).
+
+### Warum erbt CandidateDreamer von BaseAlgorithm, MonteCarloModel aber nicht?
+
+Das ist eine **Architekturentscheidung**, keine mathematische Vorgabe der
+beiden RL-Verfahren.
+
+- **`MonteCarloModel`** hat keine ausdrücklich angegebene Basisklasse. Es
+  implementiert `predict()`, `save()` und `load()` selbst und verbindet die
+  Tianshou-Bausteine `Reinforce`, Collector und Trainer als enthaltene Objekte.
+- **`CandidateDreamer`** erbt `BaseAlgorithm` aus **Stable-Baselines3** und
+  verwendet dessen Verwaltungsfunktionen: Speichern/Laden, Seeds,
+  Lernratenverwaltung, Callbacks und Protokollierung. Beispielsweise stammt
+  `predict()` aus der Elternklasse und leitet an `self.policy.predict()`
+  weiter; `load()` ruft `super().load(...)` auf. Siehe die
+  [BaseAlgorithm-Dokumentation](https://stable-baselines3.readthedocs.io/en/master/modules/base.html).
+
+**Die Elternklasse liefert keinen fertigen Dreamer-Lernalgorithmus.**
+`CandidateDreamer.learn()` steuert unsere eigenen Trainingsphasen;
+`_setup_model()` baut die Dreamer-Policy auf. Ihre Netz- und Lernbausteine
+kommen aus TorchRL. Die Vererbung spart hier Verwaltungs-Code, nicht die
+Implementierung des Weltmodells oder der Dreamer-Phasen.
+
+Das eigentliche Monte-Carlo-Netz erbt ebenfalls von einer Basisklasse:
+`MonteCarloPolicy(nn.Module)`. Die Frage oben betrifft also die
+Modellverwaltung, nicht die Vererbung der neuronalen Netze.
+Beide Verwaltungsarten wären grundsätzlich auch für das jeweils andere
+Verfahren möglich. Die Dreamer-Vererbung einfach zu löschen wäre aber
+keine Bereinigung: Die verwendeten Elternmethoden müssten dann ersetzt werden.

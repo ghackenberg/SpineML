@@ -4319,3 +4319,24 @@ Modellverwaltung, nicht die Vererbung der neuronalen Netze.
 Beide Verwaltungsarten wären grundsätzlich auch für das jeweils andere
 Verfahren möglich. Die Dreamer-Vererbung einfach zu löschen wäre aber
 keine Bereinigung: Die verwendeten Elternmethoden müssten dann ersetzt werden.
+
+### Wie aussagekräftig sind die Dreamer-Dateinamen?
+
+`CandidateDreamer` bezeichnet bei uns die **gesamte Modell- und
+Trainingsverwaltung**, nicht nur den Actor und auch nicht nur das Weltmodell.
+Der Name **`DreamerModel` wäre dafür klarer**, analog zu `MonteCarloModel`.
+Das ist eine Namensempfehlung; diese Umbenennung ist noch nicht umgesetzt.
+
+| Aktuelle Datei | Aufgabe | Namensbewertung |
+|---|---|---|
+| `CandidateDreamer.py` | Verwaltet das Gesamtmodell und koordiniert Sammlung, Lernen und Prüfung. | `DreamerModel.py` und `class DreamerModel` wären klarer. |
+| `DreamerEpisodeRunner.py` | Startet Worker, sammelt vollständige reale Episoden und beendet die Worker. | Passend. |
+| `DreamerInference.py` | Verarbeitet Beobachtungen und Gedächtnis für die reale Aktionsvorhersage. | Passend; „Inference“ bedeutet hier Vorhersage/Aktionsauswahl. |
+| `DreamerNetworks.py` | Enthält Weltmodell, Actor, Critic und ihre Lernberechnungen. | Verständlicher Sammelname. |
+| `EpisodeDataset.py` | Speichert ganze Episoden als Dateien und lädt Lernfenster daraus. | Brauchbar; wichtig ist die Speicherung auf Festplatte. |
+| `SequenceReplay.py` | Speichert ganze Episoden im RAM und liefert zusammenhängende Lernfenster. | Brauchbar; `EpisodeReplayBuffer.py` wäre noch genauer. |
+| `SequenceSampling.py` | Prüft Episoden und wählt Lernfenster samt Vorlauf aus. | Brauchbar. |
+
+Die minimale Empfehlung ist daher zunächst nur **`CandidateDreamer` →
+`DreamerModel`**, jeweils für Klasse und Datei. Die Netzbestandteile bleiben
+in `DreamerNetworks.py`; dafür sind keine neuen Klassen oder Dateien nötig.

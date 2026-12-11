@@ -79,13 +79,14 @@ sources/
         │   └── WeightOptimization/LocalHeuristicWeightOptimizer.py
         └── RLPolicy/
             ├── Dreamer/
-            │   ├── CandidateDreamer.py
+            │   ├── DreamerModel.py
             │   ├── DreamerEpisodeRunner.py
             │   ├── DreamerInference.py
             │   ├── DreamerNetworks.py
-            │   ├── EpisodeDataset.py
-            │   ├── SequenceSampling.py
-            │   └── SequenceReplay.py
+            │   ├── EpisodeFileDataset.py
+            │   ├── EpisodeWindowSampling.py
+            │   ├── EpisodeReplayBuffer.py
+            │   └── SequenceReplay.py  # Lade-Kompatibilität für alte Episodenpuffer
             ├── MonteCarlo/
             │   ├── GrowingReplayBuffer.py
             │   ├── MonteCarloModel.py
@@ -2925,12 +2926,12 @@ Schema-6-Kodierung müssen neu trainiert werden.
 | [MonteCarloPolicy.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Actor für die Dict-Beobachtung, Kandidaten und Aktionsmaske. |
 | [MonteCarloModel.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py) | Enthält den Ablauf in `learn(total_episodes)`: Training vorbereiten, Episoden sammeln und lernen lassen, Abschlusskennzahlen zählen, Prozesse schließen. Lädt und speichert außerdem die Netzgewichte. |
 | [MonteCarloTraining.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erstellt Lernalgorithmus, Simulationsprozesse, Episodensammler und Tianshou-Trainer. Prüft, dass nur vollständige Episoden zum Lernen verwendet werden. |
-| [CandidateDreamer.py](sources/SpineML/Control/RLPolicy/Dreamer/CandidateDreamer.py) | Steuert die Sammlung echter Episoden, das Lernen und Prüfen des Weltmodells und das anschließende Lernen im Ersatzmodell. |
+| [DreamerModel.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerModel.py) | Steuert die Sammlung echter Episoden, das Lernen und Prüfen des Weltmodells und das anschließende Lernen im Ersatzmodell. |
 | [DreamerNetworks.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerNetworks.py) | Enthält Weltmodell, Actor und Critic für Dreamer. |
 | [DreamerInference.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerInference.py) | Enthält die gemeinsame Vorhersage und das schlanke Worker-Netz zur Aktionsauswahl, ohne Critic, Decoder und Optimierer. |
 | [DreamerEpisodeRunner.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerEpisodeRunner.py) | Sammelt echte Episoden in getrennten Simulationsprozessen. Die Worker wählen Aktionen mit dem schlanken Vorhersagenetz auf CUDA. |
-| [EpisodeDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeDataset.py) und [SequenceReplay.py](sources/SpineML/Control/RLPolicy/Dreamer/SequenceReplay.py) | Speichern reale Episoden und liefern zusammenhängende Erfahrungsfolgen zum Lernen. |
-| [SequenceSampling.py](sources/SpineML/Control/RLPolicy/Dreamer/SequenceSampling.py) | Gemeinsame Auswahl der Lernfenster für beide Speicherarten. Der Episodenanfang bleibt zur Rekonstruktion des Gedächtnisses erhalten. |
+| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Speichern reale Episoden und liefern zusammenhängende Erfahrungsfolgen zum Lernen. |
+| [EpisodeWindowSampling.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeWindowSampling.py) | Gemeinsame Auswahl der Lernfenster für beide Speicherarten. Der Episodenanfang bleibt zur Rekonstruktion des Gedächtnisses erhalten. |
 | [train_rl_policy.py](sources/tools/train_rl_policy.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
 | [monte_carlo_training.py](sources/tools/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
 | [monte_carlo_reports.py](sources/tools/monte_carlo_reports.py) | Schreibt das zum Laden benötigte Manifest und den Abschlussbericht. |
@@ -3337,7 +3338,7 @@ Die Auswertung eines gespeicherten Netzes verändert seine Gewichte nicht.
 
 ### Dreamer: mit einem gelernten Weltmodell lernen
 
-[`CandidateDreamer`](sources/SpineML/Control/RLPolicy/Dreamer/CandidateDreamer.py)
+[`DreamerModel`](sources/SpineML/Control/RLPolicy/Dreamer/DreamerModel.py)
 ist die projektbezogene Dreamer-Implementierung. Sie verwendet
 TorchRL-Bausteine, ist aber **keine unveränderte offizielle
 DreamerV3-Implementierung**. Monte Carlo mit Tianshou bleibt davon unabhängig.
@@ -4188,9 +4189,9 @@ Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/966097bf238e12ca5f487f2479f5cc41c42563eb/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/966097bf238e12ca5f487f2479f5cc41c42563eb/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/966097bf238e12ca5f487f2479f5cc41c42563eb/docs/diagrams/dreamer-training.svg)
 
 ### Begriffe: Rollout und Trajektorie
 
@@ -4218,7 +4219,7 @@ müssen kein natürliches Episodenende erreichen.
 
 ### Die Phasen im Dreamer-Diagramm
 
-1. **Reale Episoden sammeln:** `CandidateDreamer.learn()` ruft
+1. **Reale Episoden sammeln:** `DreamerModel.learn()` ruft
    `_collect_episodes()` auf. Deren `DreamerEpisodeRunner` startet getrennte
    Worker-Prozesse. Jeder enthält einen `EpisodeSeedWrapper` um seine
    `SpineRLEnv`; Salabim läuft darin auf der CPU in einem Simulationsthread.
@@ -4229,7 +4230,7 @@ müssen kein natürliches Episodenende erreichen.
    Episode, solange das Budget reicht. Ganze fertige Episoden gehen über eine
    Warteschlange zum zentralen Runner zurück, nicht einzelne Schritte zu einem
    zentralen Actor. Der normale Trainingsaufruf speichert die Lern-Episoden mit
-   `EpisodeDataset` unter `world_model_data/`; eine Episode bleibt getrennt
+   `EpisodeFileDataset` unter `world_model_data/`; eine Episode bleibt getrennt
    zur Prüfung zurück. Anschließend werden die Simulationsprozesse beendet.
 2. **Weltmodell lernen:** `_learn_offline_updates("world_model", ...)` ruft
    `policy.train_world_model(windows)` auf. Das Weltmodell lernt aus Fenstern
@@ -4251,7 +4252,7 @@ müssen kein natürliches Episodenende erreichen.
    `tools/dreamer_training.py` das Modell als `model.zip` und schreibt
    `training_report.json`. Ein eigener Aufruf von `evaluate_rl_policy.py`
    prüft die trainierte Steuerung auf getrennten Test-Seeds. Dieser Test
-   gehört nicht mehr zu `CandidateDreamer.learn()`. Erst diese Ergebnisse
+   gehört nicht mehr zu `DreamerModel.learn()`. Erst diese Ergebnisse
    zeigen, ob sie tatsächlich günstigere Produktionsergebnisse erzielt.
 
 **Lernfenster und Gewichtsupdates im Diagramm:** `batch_size` ist hier die
@@ -4285,14 +4286,14 @@ Test-Seeds in der echten Simulation verglichen werden.
 ### Zugehörige Code-Dateien und Einstieg
 
 **Einstieg zum gemeinsamen Lesen des Codes:** Wir beginnen in
-`CandidateDreamer.py`: zuerst `learn()` als Überblick, danach `__init__()`
+`DreamerModel.py`: zuerst `learn()` als Überblick, danach `__init__()`
 und `_setup_model()` und anschließend die jeweils aufgerufenen Hilfsmethoden.
 Diese Datei organisiert den Trainingsablauf. Die Netze und ihre
 Lernberechnungen in `DreamerNetworks.py` betrachten wir danach.
 Der äußere Aufrufer ist `train_dreamer()` in
 [`tools/dreamer_training.py`](sources/tools/dreamer_training.py).
 
-### Warum erbt CandidateDreamer von BaseAlgorithm, MonteCarloModel aber nicht?
+### Warum erbt DreamerModel von BaseAlgorithm, MonteCarloModel aber nicht?
 
 Das ist eine **Architekturentscheidung**, keine mathematische Vorgabe der
 beiden RL-Verfahren.
@@ -4300,7 +4301,7 @@ beiden RL-Verfahren.
 - **`MonteCarloModel`** hat keine ausdrücklich angegebene Basisklasse. Es
   implementiert `predict()`, `save()` und `load()` selbst und verbindet die
   Tianshou-Bausteine `Reinforce`, Collector und Trainer als enthaltene Objekte.
-- **`CandidateDreamer`** erbt `BaseAlgorithm` aus **Stable-Baselines3** und
+- **`DreamerModel`** erbt `BaseAlgorithm` aus **Stable-Baselines3** und
   verwendet dessen Verwaltungsfunktionen: Speichern/Laden, Seeds,
   Lernratenverwaltung, Callbacks und Protokollierung. Beispielsweise stammt
   `predict()` aus der Elternklasse und leitet an `self.policy.predict()`
@@ -4308,7 +4309,7 @@ beiden RL-Verfahren.
   [BaseAlgorithm-Dokumentation](https://stable-baselines3.readthedocs.io/en/master/modules/base.html).
 
 **Die Elternklasse liefert keinen fertigen Dreamer-Lernalgorithmus.**
-`CandidateDreamer.learn()` steuert unsere eigenen Trainingsphasen;
+`DreamerModel.learn()` steuert unsere eigenen Trainingsphasen;
 `_setup_model()` baut die Dreamer-Policy auf. Ihre Netz- und Lernbausteine
 kommen aus TorchRL. Die Vererbung spart hier Verwaltungs-Code, nicht die
 Implementierung des Weltmodells oder der Dreamer-Phasen.
@@ -4320,23 +4321,27 @@ Beide Verwaltungsarten wären grundsätzlich auch für das jeweils andere
 Verfahren möglich. Die Dreamer-Vererbung einfach zu löschen wäre aber
 keine Bereinigung: Die verwendeten Elternmethoden müssten dann ersetzt werden.
 
-### Wie aussagekräftig sind die Dreamer-Dateinamen?
+### Dreamer-Dateien und Zuständigkeiten
 
-`CandidateDreamer` bezeichnet bei uns die **gesamte Modell- und
-Trainingsverwaltung**, nicht nur den Actor und auch nicht nur das Weltmodell.
-Der Name **`DreamerModel` wäre dafür klarer**, analog zu `MonteCarloModel`.
-Das ist eine Namensempfehlung; diese Umbenennung ist noch nicht umgesetzt.
+**`DreamerModel` verwaltet das gesamte Dreamer-Modell und den Trainingsablauf**,
+analog zu `MonteCarloModel`. Es bezeichnet nicht nur das Weltmodell oder den
+Actor. Die Netzbestandteile liegen in `DreamerNetworks.py` und werden dort
+von `DreamerPolicy` zusammengefasst.
 
-| Aktuelle Datei | Aufgabe | Namensbewertung |
-|---|---|---|
-| `CandidateDreamer.py` | Verwaltet das Gesamtmodell und koordiniert Sammlung, Lernen und Prüfung. | `DreamerModel.py` und `class DreamerModel` wären klarer. |
-| `DreamerEpisodeRunner.py` | Startet Worker, sammelt vollständige reale Episoden und beendet die Worker. | Passend. |
-| `DreamerInference.py` | Verarbeitet Beobachtungen und Gedächtnis für die reale Aktionsvorhersage. | Passend; „Inference“ bedeutet hier Vorhersage/Aktionsauswahl. |
-| `DreamerNetworks.py` | Enthält Weltmodell, Actor, Critic und ihre Lernberechnungen. | Verständlicher Sammelname. |
-| `EpisodeDataset.py` | Speichert ganze Episoden als Dateien und lädt Lernfenster daraus. | Brauchbar; wichtig ist die Speicherung auf Festplatte. |
-| `SequenceReplay.py` | Speichert ganze Episoden im RAM und liefert zusammenhängende Lernfenster. | Brauchbar; `EpisodeReplayBuffer.py` wäre noch genauer. |
-| `SequenceSampling.py` | Prüft Episoden und wählt Lernfenster samt Vorlauf aus. | Brauchbar. |
+| Datei | Zuständigkeit |
+|---|---|
+| `DreamerModel.py` | Gesamtmodell verwalten; reale Episodensammlung, Weltmodell-Lernen, Prüfung und Actor-/Critic-Lernen koordinieren. |
+| `DreamerEpisodeRunner.py` | Worker starten, vollständige reale Episoden einsammeln und die Worker schließen. |
+| `DreamerInference.py` | Beobachtungen und rekurrentes Gedächtnis verarbeiten; reale Aktionen vorhersagen. |
+| `DreamerNetworks.py` | `DreamerPolicy` mit Weltmodell, Actor, Critic und deren Lernberechnungen bereitstellen. |
+| `EpisodeFileDataset.py` | Ganze Episoden auf der **Festplatte** speichern und Lernfenster daraus laden. |
+| `EpisodeReplayBuffer.py` | Ganze Episoden im **RAM** speichern und zusammenhängende Lernfenster daraus liefern. |
+| `EpisodeWindowSampling.py` | Episoden prüfen und Lernfenster einschließlich des benötigten Vorlaufs auswählen. |
 
-Die minimale Empfehlung ist daher zunächst nur **`CandidateDreamer` →
-`DreamerModel`**, jeweils für Klasse und Datei. Die Netzbestandteile bleiben
-in `DreamerNetworks.py`; dafür sind keine neuen Klassen oder Dateien nötig.
+`SequenceReplay.py` bleibt ausschließlich als kleiner Verweis auf
+`EpisodeReplayBuffer` erhalten, damit bereits gespeicherte Puffer mit dem
+alten Python-Klassennamen geladen werden können. Ebenso bleibt
+`CandidateDreamerPolicy` nur als Alias für `DreamerPolicy` bestehen;
+der Modell-Lader akzeptiert alte und neue Policy-Namen. Neue Trainingsläufe
+verwenden die präziseren Namen. Diese Verweise enthalten keine doppelte
+Netz- oder Pufferimplementierung.

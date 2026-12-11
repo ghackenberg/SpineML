@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="2400" viewBox="0 0 1280 2400" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="2940" viewBox="0 0 1280 2940" role="img" aria-labelledby="title description">
   <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
-  <desc id="description">DreamerModel.learn steuert nacheinander die reale Episodensammlung, das Lernen des Weltmodells, seine Prüfung und das Lernen von Actor und Critic im festen Weltmodell. In der Sammlung startet DreamerEpisodeRunner getrennte Worker-Prozesse. Jeder Worker besitzt eine eigene unveränderte CUDA-Kopie von Encoder, RSSM-Zustandsnetzen und Actor-Scorer sowie EpisodeSeedWrapper, SpineRLEnv und einen Salabim-Simulationsthread pro Episode auf der CPU. Die Worker wählen ihre Aktionen selbst und senden vollständige Episoden mit T Aktionen und T plus 1 Beobachtungen über eine Ergebnisqueue zurück. Das zentrale EpisodeFileDataset speichert die Lern-Episoden auf Festplatte; genau eine reservierte Episode bleibt für die Prüfung getrennt. Nach Ende aller Worker werden zusammenhängende Lernfenster mit einem Vorlauf zur Rekonstruktion des Gedächtnisses gezogen. Das Weltmodell lernt Encoder, Prior, Posterior, Decoder, Belohnung, Fortsetzung und Kandidatenmaske aus den realen Verläufen. Die Prüfung verwendet gespeicherte Aktionen und ändert keine Gewichte. Danach starten vorgestellte Verläufe aus rekonstruierten internen Zuständen. Der Actor bewertet vorhergesagte Kandidaten, die gewählten Kandidatenmerkmale treiben die gelernte Dynamik an, und der Critic schätzt den zukünftigen Ertrag. Das feste Weltmodell liefert Zustände, Belohnungen, Fortsetzungswahrscheinlichkeiten und weitere Kandidaten, ohne Salabim auszuführen. Ein gemeinsamer Adam-Optimierer verändert je nach Lernphase nur die freigegebenen Parameter; pro Batch von Lernfenstern erfolgt genau ein Adam-Schritt. Abschließend werden Modell und Bericht gespeichert; die echte Salabim-Auswertung ist ein eigener Aufruf.</desc>
+  <desc id="description">DreamerModel.learn steuert nacheinander die reale Episodensammlung, das Lernen des Weltmodells, seine Prüfung und das Lernen von Actor und Critic im festen Weltmodell. In der Sammlung startet DreamerEpisodeRunner getrennte, parallel laufende Worker-Prozesse. Vier getrennte Prozessrahmen zeigen beispielhaft Worker 0 bis 3. Die Aufrufnummern 1 bis 6 beschreiben den Ablauf pro Worker beziehungsweise Episode, nicht eine globale Reihenfolge zwischen den Workern. Die Entscheidungsschritte 3 und 4 wiederholen sich bis zum Episodenende. Eigene CUDA-Netzkopien bedeuten nicht vier physisch getrennte GPUs; die Prozesse können dieselbe GPU nutzen. Jeder Worker besitzt eine eigene unveränderte CUDA-Kopie von Encoder, RSSM-Zustandsnetzen und Actor-Scorer sowie EpisodeSeedWrapper, SpineRLEnv und einen Salabim-Simulationsthread pro Episode auf der CPU. Die Worker wählen ihre Aktionen selbst und senden vollständige Episoden mit T Aktionen und T plus 1 Beobachtungen über eine Ergebnisqueue zurück. Das zentrale EpisodeFileDataset speichert die Lern-Episoden auf Festplatte; genau eine reservierte Episode bleibt für die Prüfung getrennt. Nach Ende aller Worker werden zusammenhängende Lernfenster mit einem Vorlauf zur Rekonstruktion des Gedächtnisses gezogen. Das Weltmodell lernt Encoder, Prior, Posterior, Decoder, Belohnung, Fortsetzung und Kandidatenmaske aus den realen Verläufen. Die Prüfung verwendet gespeicherte Aktionen und ändert keine Gewichte. Danach starten vorgestellte Verläufe aus rekonstruierten internen Zuständen. Der Actor bewertet vorhergesagte Kandidaten, die gewählten Kandidatenmerkmale treiben die gelernte Dynamik an, und der Critic schätzt den zukünftigen Ertrag. Das feste Weltmodell liefert Zustände, Belohnungen, Fortsetzungswahrscheinlichkeiten und weitere Kandidaten, ohne Salabim auszuführen. Ein gemeinsamer Adam-Optimierer verändert je nach Lernphase nur die freigegebenen Parameter; pro Batch von Lernfenstern erfolgt genau ein Adam-Schritt. Abschließend werden Modell und Bericht gespeichert; die echte Salabim-Auswertung ist ein eigener Aufruf.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
@@ -19,87 +19,165 @@
       .worker-label { fill: #15803d; }
       .wire { fill: none; stroke: #334155; stroke-width: 1.7; marker-end: url(#arrow); }
       .collect { fill: none; stroke: #1d4ed8; stroke-width: 2; marker-end: url(#collect-arrow); }
+      .collection-bus { fill: none; stroke: #1d4ed8; stroke-width: 2; }
       .learn { fill: none; stroke: #9a3412; stroke-width: 2; stroke-dasharray: 7 4; marker-end: url(#learn-arrow); }
       .collect-label { fill: #1d4ed8; }
       .learn-label { fill: #9a3412; }
     </style>
   </defs>
 
-  <rect width="1280" height="2400" fill="#fff"/>
+  <rect width="1280" height="2940" fill="#fff"/>
   <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
   <text class="small" x="40" y="77">DreamerModel.learn() steuert den Ablauf; TorchRL liefert fertige Netz- und Lernbausteine.</text>
   <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
   <text class="mono" x="44" y="132">train_dreamer() → DreamerModel.learn() → Sammlung → Weltmodell → Prüfung → Actor/Critic</text>
   <path class="wire" d="M640 154V180"/>
 
-  <!-- A phase frame denotes a time interval, not a process boundary. -->
-  <rect class="frame" x="20" y="180" width="1240" height="730" rx="14"/>
-  <text class="title" x="44" y="213">1 Reale Episoden sammeln · zentrale Steuerung und getrennte Worker-Prozesse</text>
+  <!-- Phase frames denote time intervals. Separate green frames denote parallel worker processes. -->
+  <rect class="frame" x="20" y="180" width="1240" height="1270" rx="14"/>
+  <text class="title" x="44" y="213">Phase 1 · Reale Episoden sammeln: parallele Worker-Prozesse</text>
 
-  <rect class="own" x="44" y="236" width="430" height="158" rx="8"/>
-  <text class="heading" x="64" y="264">Zentral: DreamerEpisodeRunner</text>
-  <text class="mono" x="64" y="292">start(...) / get_completed()</text>
-  <text class="small" x="64" y="318">Startet W Worker mit spawn.</text>
-  <text class="small" x="64" y="343">Gemeinsames Budget: N = total_episodes.</text>
-  <text class="small" x="64" y="369">Fester Netzstand einmal an alle Worker.</text>
+  <rect class="own" x="44" y="236" width="1192" height="122" rx="8"/>
+  <text class="heading" x="64" y="264">1 Start · zentraler DreamerEpisodeRunner.start(...)</text>
+  <text class="small" x="64" y="291">N = total_episodes insgesamt; ein gemeinsames Budget. W = Worker-Anzahl; unten ein Beispiel mit W=4.</text>
+  <text class="small" x="64" y="316">Jeder Prozess hat eine eigene CUDA-Netzkopie desselben festen Netzstands; alle können dieselbe GPU nutzen.</text>
+  <text class="small" x="64" y="341">Jede Netzkopie enthält Encoder, RSSM-Prior/Posterior und Actor-Scorer, aber keinen Decoder, Critic oder Optimierer.</text>
+  <path class="collection-bus" d="M640 358V370M184 370H1096"/>
+  <path class="collect" d="M184 370V400"/>
+  <text class="small collect-label" x="196" y="391">1 Start</text>
+  <path class="collect" d="M488 370V400"/>
+  <text class="small collect-label" x="500" y="391">1 Start</text>
+  <path class="collect" d="M792 370V400"/>
+  <text class="small collect-label" x="804" y="391">1 Start</text>
+  <path class="collect" d="M1096 370V400"/>
+  <text class="small collect-label" x="1108" y="391">1 Start</text>
 
-  <rect class="own" x="44" y="424" width="430" height="141" rx="8"/>
-  <text class="heading" x="64" y="452">Ergebnisqueue → get_completed()</text>
-  <text class="small" x="64" y="481">Eine Nachricht enthält eine ganze Episode.</text>
-  <text class="small" x="64" y="507">Ankunft nach Fertigstellung, nicht nach</text>
-  <text class="small" x="64" y="531">Worker-Reihenfolge; keine Schrittbarriere.</text>
-  <text class="small" x="64" y="553">_record_episode(...) ordnet den Verlauf zu.</text>
-  <path class="collect" d="M90 424V394"/>
-  <text class="small collect-label" x="108" y="415">liest</text>
+  <rect class="worker" x="44" y="400" width="280" height="440" rx="9"/>
+  <text class="heading center worker-label" x="184" y="429">Worker 0 · eigener Prozess</text>
+  <rect class="library" x="56" y="451" width="256" height="108" rx="6"/>
+  <text class="center" x="184" y="478">CUDA: Vorhersagenetz</text>
+  <text class="mono center" x="184" y="502">DreamerInferencePolicy</text>
+  <text class="mono center" x="184" y="528">3 predict(...)</text>
+  <text class="small center" x="184" y="550">Index + neues Gedächtnis</text>
+  <rect class="own" x="56" y="630" width="256" height="166" rx="6"/>
+  <text class="center" x="184" y="656">CPU: RL-Umgebung</text>
+  <text class="small center" x="184" y="680">EpisodeSeedWrapper</text>
+  <text class="small center" x="184" y="704">↓ SpineRLEnv</text>
+  <text class="small center" x="184" y="728">2 reset(): erste Beobachtung</text>
+  <text class="mono center" x="184" y="752">4 step(index)</text>
+  <text class="small center" x="184" y="776">Salabim im Episodenthread</text>
+  <path class="collect" d="M292 559V630"/>
+  <text class="small collect-label" x="221" y="590">4 Index</text>
+  <path class="collect" d="M84 630V559"/>
+  <text class="small collect-label" x="101" y="608">3 Beobachtung</text>
+  <text class="small center" x="184" y="823">↺ 3–4 bis Episodenende</text>
+  <path class="collect" d="M184 840V914"/>
+  <text class="small collect-label" x="196" y="879">5 Episode</text>
 
-  <rect class="worker" x="514" y="236" width="722" height="329" rx="9"/>
-  <text class="heading worker-label" x="536" y="263">Worker 0 … W−1 · jeder in einem eigenen Prozess</text>
-  <rect class="library" x="536" y="279" width="678" height="118" rx="6"/>
-  <text class="heading" x="555" y="306">Eigene DreamerInferencePolicy auf CUDA</text>
-  <text class="small" x="555" y="332">Encoder + RSSM-Prior/Posterior + Actor-Scorer; kein Critic/Decoder.</text>
-  <text class="small" x="555" y="357">predict(Beobachtung, Gedächtnis) → Kandidatenindex + neues Gedächtnis</text>
-  <text class="small" x="555" y="383">Keine Gewichtsupdates; Gedächtnis startet pro Episode leer.</text>
-  <path class="collect" d="M474 333H536"/>
+  <rect class="worker" x="348" y="400" width="280" height="440" rx="9"/>
+  <text class="heading center worker-label" x="488" y="429">Worker 1 · eigener Prozess</text>
+  <rect class="library" x="360" y="451" width="256" height="108" rx="6"/>
+  <text class="center" x="488" y="478">CUDA: Vorhersagenetz</text>
+  <text class="mono center" x="488" y="502">DreamerInferencePolicy</text>
+  <text class="mono center" x="488" y="528">3 predict(...)</text>
+  <text class="small center" x="488" y="550">Index + neues Gedächtnis</text>
+  <rect class="own" x="360" y="630" width="256" height="166" rx="6"/>
+  <text class="center" x="488" y="656">CPU: RL-Umgebung</text>
+  <text class="small center" x="488" y="680">EpisodeSeedWrapper</text>
+  <text class="small center" x="488" y="704">↓ SpineRLEnv</text>
+  <text class="small center" x="488" y="728">2 reset(): erste Beobachtung</text>
+  <text class="mono center" x="488" y="752">4 step(index)</text>
+  <text class="small center" x="488" y="776">Salabim im Episodenthread</text>
+  <path class="collect" d="M596 559V630"/>
+  <text class="small collect-label" x="525" y="590">4 Index</text>
+  <path class="collect" d="M388 630V559"/>
+  <text class="small collect-label" x="405" y="608">3 Beobachtung</text>
+  <text class="small center" x="488" y="823">↺ 3–4 bis Episodenende</text>
+  <path class="collect" d="M488 840V914"/>
+  <text class="small collect-label" x="500" y="879">5 Episode</text>
 
-  <rect class="own" x="536" y="438" width="678" height="109" rx="6"/>
-  <text class="heading" x="555" y="464">CPU: EpisodeSeedWrapper → SpineRLEnv</text>
-  <text class="small" x="555" y="490">reset() / step(index) / close(); Salabim in eigenem Episodenthread.</text>
-  <text class="small" x="555" y="515">Salabim ↔ SimulationBridge ↔ RLSimulationPolicy</text>
-  <text class="small" x="555" y="538">RLObservationEncoder: context, entities und candidates als Zahlen</text>
-  <path class="collect" d="M1108 397V438"/>
-  <text class="small collect-label" x="1120" y="422">Index</text>
-  <path class="collect" d="M640 438V397"/>
-  <text class="small collect-label" x="658" y="422">nächste Beobachtung für predict()</text>
-  <path class="collect" d="M514 512H474"/>
+  <rect class="worker" x="652" y="400" width="280" height="440" rx="9"/>
+  <text class="heading center worker-label" x="792" y="429">Worker 2 · eigener Prozess</text>
+  <rect class="library" x="664" y="451" width="256" height="108" rx="6"/>
+  <text class="center" x="792" y="478">CUDA: Vorhersagenetz</text>
+  <text class="mono center" x="792" y="502">DreamerInferencePolicy</text>
+  <text class="mono center" x="792" y="528">3 predict(...)</text>
+  <text class="small center" x="792" y="550">Index + neues Gedächtnis</text>
+  <rect class="own" x="664" y="630" width="256" height="166" rx="6"/>
+  <text class="center" x="792" y="656">CPU: RL-Umgebung</text>
+  <text class="small center" x="792" y="680">EpisodeSeedWrapper</text>
+  <text class="small center" x="792" y="704">↓ SpineRLEnv</text>
+  <text class="small center" x="792" y="728">2 reset(): erste Beobachtung</text>
+  <text class="mono center" x="792" y="752">4 step(index)</text>
+  <text class="small center" x="792" y="776">Salabim im Episodenthread</text>
+  <path class="collect" d="M900 559V630"/>
+  <text class="small collect-label" x="829" y="590">4 Index</text>
+  <path class="collect" d="M692 630V559"/>
+  <text class="small collect-label" x="709" y="608">3 Beobachtung</text>
+  <text class="small center" x="792" y="823">↺ 3–4 bis Episodenende</text>
+  <path class="collect" d="M792 840V914"/>
+  <text class="small collect-label" x="804" y="879">5 Episode</text>
 
-  <rect class="own" x="44" y="620" width="740" height="115" rx="7"/>
-  <text class="heading" x="64" y="648">EpisodeFileDataset · Festplatte beim normalen Trainingsaufruf</text>
-  <text class="mono" x="64" y="676">world_model_data/episode_*.pkl</text>
-  <text class="small" x="64" y="703">T Aktionen, Rewards und Endflags; T+1 vollständige Beobachtungen.</text>
-  <text class="small" x="64" y="725">Diese Lern-Episoden bleiben für beide Offline-Lernphasen erhalten.</text>
-  <path class="collect" d="M244 565V620"/>
-  <text class="small collect-label" x="64" y="601">N−1 Lern-Episoden</text>
+  <rect class="worker" x="956" y="400" width="280" height="440" rx="9"/>
+  <text class="heading center worker-label" x="1096" y="429">Worker 3 · eigener Prozess</text>
+  <rect class="library" x="968" y="451" width="256" height="108" rx="6"/>
+  <text class="center" x="1096" y="478">CUDA: Vorhersagenetz</text>
+  <text class="mono center" x="1096" y="502">DreamerInferencePolicy</text>
+  <text class="mono center" x="1096" y="528">3 predict(...)</text>
+  <text class="small center" x="1096" y="550">Index + neues Gedächtnis</text>
+  <rect class="own" x="968" y="630" width="256" height="166" rx="6"/>
+  <text class="center" x="1096" y="656">CPU: RL-Umgebung</text>
+  <text class="small center" x="1096" y="680">EpisodeSeedWrapper</text>
+  <text class="small center" x="1096" y="704">↓ SpineRLEnv</text>
+  <text class="small center" x="1096" y="728">2 reset(): erste Beobachtung</text>
+  <text class="mono center" x="1096" y="752">4 step(index)</text>
+  <text class="small center" x="1096" y="776">Salabim im Episodenthread</text>
+  <path class="collect" d="M1204 559V630"/>
+  <text class="small collect-label" x="1133" y="590">4 Index</text>
+  <path class="collect" d="M996 630V559"/>
+  <text class="small collect-label" x="1013" y="608">3 Beobachtung</text>
+  <text class="small center" x="1096" y="823">↺ 3–4 bis Episodenende</text>
+  <path class="collect" d="M1096 840V914"/>
+  <text class="small collect-label" x="1108" y="879">5 Episode</text>
 
-  <rect class="own" x="814" y="620" width="422" height="115" rx="7"/>
-  <text class="heading" x="834" y="648">Prüfepisode · EpisodeReplayBuffer</text>
-  <text class="small" x="834" y="677">Genau eine vorab reservierte Episode.</text>
-  <text class="small" x="834" y="703">Getrennt gehalten; nie zum Lernen.</text>
-  <text class="small" x="834" y="725">Später für Phase 3 verwendet.</text>
-  <path class="collect" d="M474 548H493V589H1025V620"/>
-  <text class="small collect-label" x="824" y="582">eine Prüfepisode</text>
+  <rect class="own" x="44" y="914" width="1192" height="116" rx="8"/>
+  <text class="heading" x="64" y="944">5 Fertige Episoden → Ergebnisqueue → DreamerEpisodeRunner.get_completed()</text>
+  <text class="small" x="64" y="971">Jeder Worker sendet unabhängig. Die Zentrale erhält die nächste fertige Episode nach Ankunft, ohne Schrittbarriere.</text>
+  <text class="small" x="64" y="997">Es wird nicht gewartet, bis alle vier Worker eine Episode beendet haben; schnellere Worker dürfen früher weitermachen.</text>
+  <text class="small" x="64" y="1019">Eine Nachricht enthält T Aktionen, Rewards und Endflags sowie T+1 vollständige Beobachtungen.</text>
 
-  <rect class="own" x="44" y="776" width="1192" height="104" rx="7"/>
-  <text class="heading" x="64" y="805">Lernfenster: sample_sequences(batch_size, sequence_length)</text>
-  <text class="small" x="64" y="831">Ein Batch enthält zusammenhängende Abschnitte, gegebenenfalls aus verschiedenen Episoden.</text>
-  <text class="small" x="64" y="854">Der Vorlauf ab Reset rekonstruiert das Gedächtnis; gelernt wird nur im jeweiligen Fenster.</text>
-  <text class="small" x="64" y="875">Sampling für die Lernphasen erst nach Ende der Sammlung und nach dem Schließen aller Sammel-Worker.</text>
-  <path class="wire" d="M414 735V776"/>
-  <text class="small" x="435" y="761">gespeicherte Abschnitte auswählen</text>
-  <text class="small" x="44" y="899">N = Episoden insgesamt; W = Worker-Anzahl. Schnellere Worker können mehr Episoden übernehmen.</text>
-  <path class="wire" d="M640 910V944"/>
+  <rect class="own" x="44" y="1092" width="740" height="115" rx="7"/>
+  <text class="heading" x="64" y="1120">6 Lernspeicher: EpisodeFileDataset</text>
+  <text class="mono" x="64" y="1147">world_model_data/episode_*.pkl</text>
+  <text class="small" x="64" y="1174">N−1 Lern-Episoden auf Festplatte beim normalen Trainingsaufruf.</text>
+  <text class="small" x="64" y="1196">Diese Episoden bleiben für beide Offline-Lernphasen erhalten.</text>
+  <path class="collect" d="M244 1030V1092"/>
+  <text class="small collect-label" x="64" y="1067">6 zuordnen und speichern</text>
+
+  <rect class="own" x="814" y="1092" width="422" height="115" rx="7"/>
+  <text class="heading" x="834" y="1120">6 Prüfspeicher: EpisodeReplayBuffer</text>
+  <text class="small" x="834" y="1148">Genau eine vorab reservierte Episode.</text>
+  <text class="small" x="834" y="1174">Getrennt gehalten; nie zum Lernen.</text>
+  <text class="small" x="834" y="1196">Später für Phase 3 verwendet.</text>
+  <path class="collect" d="M1025 1030V1092"/>
+  <text class="small collect-label" x="834" y="1067">6 Prüfepisode zurückhalten</text>
+
+  <rect class="own" x="44" y="1250" width="1192" height="104" rx="7"/>
+  <text class="heading" x="64" y="1279">Lernfenster: sample_sequences(batch_size, sequence_length)</text>
+  <text class="small" x="64" y="1305">Ein Batch enthält zusammenhängende Abschnitte, gegebenenfalls aus verschiedenen Episoden.</text>
+  <text class="small" x="64" y="1328">Der Vorlauf ab Reset rekonstruiert das Gedächtnis; gelernt wird nur im jeweiligen Fenster.</text>
+  <text class="small" x="64" y="1349">Sampling erst nach Ende der Sammlung und nach dem Schließen aller Sammel-Worker.</text>
+  <path class="wire" d="M414 1207V1250"/>
+  <text class="small" x="435" y="1235">gespeicherte Abschnitte auswählen</text>
+  <text class="small" x="44" y="1382">Aufrufnummern: 1 beim Workerstart; 2–5 je Episode; 3–4 wiederholen sich bis zum Episodenende.</text>
+  <text class="small" x="44" y="1406">Jede Episode startet mit leerem Gedächtnis. In der Sammlung werden keine Netzgewichte verändert.</text>
+  <text class="small" x="44" y="1430">Je Worker: Salabim ↔ Bridge/RLSimulationPolicy; RLObservationEncoder kodiert context, entities und candidates.</text>
+  <path class="wire" d="M640 1450V1484"/>
+
+  <g transform="translate(0,540)">
 
   <rect class="frame" x="20" y="944" width="1240" height="370" rx="14"/>
-  <text class="title" x="44" y="978">2 Weltmodell lernen · zentraler Trainingsprozess / CUDA</text>
+  <text class="title" x="44" y="978">Phase 2 · Weltmodell lernen: zentraler Trainingsprozess / CUDA</text>
   <text class="mono" x="44" y="1007">_learn_offline_updates("world_model", ...) → policy.train_world_model(windows)</text>
 
   <rect class="library" x="44" y="1032" width="250" height="106" rx="7"/>
@@ -134,7 +212,7 @@
   <path class="wire" d="M640 1314V1340"/>
 
   <rect class="frame" x="20" y="1340" width="1240" height="148" rx="14"/>
-  <text class="title" x="44" y="1374">3 Weltmodell prüfen · _validate_world_model(...)</text>
+  <text class="title" x="44" y="1374">Phase 3 · Weltmodell prüfen: _validate_world_model(...)</text>
   <rect class="own" x="44" y="1395" width="350" height="68" rx="7"/>
   <text class="heading center" x="219" y="1422">Zurückgehaltene Prüfepisode</text>
   <text class="small center" x="219" y="1447">Verwendet gespeicherte echte Aktionen</text>
@@ -145,7 +223,7 @@
   <path class="wire" d="M640 1488V1514"/>
 
   <rect class="frame" x="20" y="1514" width="1240" height="605" rx="14"/>
-  <text class="title" x="44" y="1549">4 Actor und Critic in vorgestellten Verläufen trainieren · zentral / CUDA</text>
+  <text class="title" x="44" y="1549">Phase 4 · Actor und Critic in vorgestellten Verläufen trainieren: zentral / CUDA</text>
   <text class="mono" x="44" y="1577">_learn_offline_updates("imagination", ...) → policy.train_imagination(windows)</text>
   <rect class="own" x="44" y="1598" width="1192" height="70" rx="7"/>
   <text class="heading" x="64" y="1626">Startzustände aus echten Lernfenstern rekonstruieren</text>
@@ -196,7 +274,8 @@
   <text class="small" x="44" y="2253">Genau ein Adam-Schritt pro Batch von Lernfenstern, nicht pro Fenster. Die Phase bestimmt die trainierbaren Parameter.</text>
 
   <rect class="frame" x="20" y="2283" width="1240" height="97" rx="10"/>
-  <text class="heading" x="44" y="2313">5 Speichern und getrennt in Salabim testen</text>
+  <text class="heading" x="44" y="2313">Phase 5 · Speichern und getrennt in Salabim testen</text>
   <text class="small" x="44" y="2341">train_dreamer(): model.save("model.zip") + training_report.json; manifest.json wurde vor dem Lernen geschrieben.</text>
   <text class="small" x="44" y="2367">Eigener Aufruf: evaluate_rl_policy.py → trainierte Steuerung auf getrennten Test-Seeds in der echten Simulation prüfen.</text>
+  </g>
 </svg>

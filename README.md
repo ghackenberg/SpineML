@@ -4184,8 +4184,8 @@ Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
 
 ## Dreamer: Trainingsablauf mit Weltmodell, Actor und Critic
 
-Dieses Diagramm ergänzt den vorherigen Monte-Carlo-Ablauf um unseren
-separaten Dreamer-Trainingspfad mit Weltmodell, Actor und Critic.
+Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
+mit Weltmodell, Actor und Critic.
 
 [![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](docs/diagrams/dreamer-training.svg)](docs/diagrams/dreamer-training.svg)
 

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="2940" viewBox="0 0 1280 2940" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="3260" viewBox="0 0 1280 3260" role="img" aria-labelledby="title description">
   <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
   <desc id="description">DreamerModel.learn steuert nacheinander die reale Episodensammlung, das Lernen des Weltmodells, seine Prüfung und das Lernen von Actor und Critic im festen Weltmodell. In der Sammlung startet DreamerEpisodeRunner getrennte, parallel laufende Worker-Prozesse. Vier getrennte Prozessrahmen zeigen beispielhaft Worker 0 bis 3. Die Aufrufnummern 1 bis 6 beschreiben den Ablauf pro Worker beziehungsweise Episode, nicht eine globale Reihenfolge zwischen den Workern. Die Entscheidungsschritte 3 und 4 wiederholen sich bis zum Episodenende. Eigene CUDA-Netzkopien bedeuten nicht vier physisch getrennte GPUs; die Prozesse können dieselbe GPU nutzen. Jeder Worker besitzt eine eigene unveränderte CUDA-Kopie von Encoder, RSSM-Zustandsnetzen und Actor-Scorer sowie EpisodeSeedWrapper, SpineRLEnv und einen Salabim-Simulationsthread pro Episode auf der CPU. Die Worker wählen ihre Aktionen selbst und senden vollständige Episoden mit T Aktionen und T plus 1 Beobachtungen über eine Ergebnisqueue zurück. Das zentrale EpisodeFileDataset speichert die Lern-Episoden auf Festplatte; genau eine reservierte Episode bleibt für die Prüfung getrennt. Nach Ende aller Worker werden zusammenhängende Lernfenster mit einem Vorlauf zur Rekonstruktion des Gedächtnisses gezogen. Das Weltmodell lernt Encoder, Prior, Posterior, Decoder, Belohnung, Fortsetzung und Kandidatenmaske aus den realen Verläufen. Die Prüfung verwendet gespeicherte Aktionen und ändert keine Gewichte. Danach starten vorgestellte Verläufe aus rekonstruierten internen Zuständen. Der Actor bewertet vorhergesagte Kandidaten, die gewählten Kandidatenmerkmale treiben die gelernte Dynamik an, und der Critic schätzt den zukünftigen Ertrag. Das feste Weltmodell liefert Zustände, Belohnungen, Fortsetzungswahrscheinlichkeiten und weitere Kandidaten, ohne Salabim auszuführen. Ein gemeinsamer Adam-Optimierer verändert je nach Lernphase nur die freigegebenen Parameter; pro Batch von Lernfenstern erfolgt genau ein Adam-Schritt. Abschließend werden Modell und Bericht gespeichert; die echte Salabim-Auswertung ist ein eigener Aufruf.</desc>
   <defs>
@@ -26,7 +26,7 @@
     </style>
   </defs>
 
-  <rect width="1280" height="2940" fill="#fff"/>
+  <rect width="1280" height="3260" fill="#fff"/>
   <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
   <text class="small" x="40" y="77">DreamerModel.learn() steuert den Ablauf; TorchRL liefert fertige Netz- und Lernbausteine.</text>
   <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
@@ -34,9 +34,28 @@
   <path class="wire" d="M640 154V180"/>
 
   <!-- Phase frames denote time intervals. Separate green frames denote parallel worker processes. -->
-  <rect class="frame" x="20" y="180" width="1240" height="1270" rx="14"/>
+  <rect class="frame" x="20" y="180" width="1240" height="1590" rx="14"/>
   <text class="title" x="44" y="213">Phase 1 · Reale Episoden sammeln: parallele Worker-Prozesse</text>
 
+  <rect class="own" x="44" y="236" width="1192" height="282" rx="8"/>
+  <text class="heading" x="64" y="264">Vorbereitung · Speicher zentral in DreamerModel._collect_episodes(...) anlegen</text>
+  <rect class="own" x="60" y="282" width="402" height="176" rx="6"/>
+  <text class="heading" x="76" y="309">Immer: Prüfspeicher im RAM</text>
+  <text class="mono" x="76" y="338">validation_replay =</text>
+  <text class="mono" x="76" y="362">EpisodeReplayBuffer(1, sys.maxsize)</text>
+  <text class="small" x="76" y="390">Für genau eine vollständige Prüfepisode.</text>
+  <text class="small" x="76" y="414">Nicht für die Gewichtsupdates.</text>
+  <rect class="own" x="482" y="282" width="738" height="176" rx="6"/>
+  <text class="heading" x="500" y="309">Lernspeicher self.replay_buffer: genau eine Alternative</text>
+  <text class="mono" x="500" y="338">if data_directory is None:</text>
+  <text class="mono" x="518" y="362">EpisodeReplayBuffer(total_episodes, sys.maxsize)</text>
+  <text class="mono" x="500" y="390">else: EpisodeFileDataset(data_directory)</text>
+  <text class="small" x="500" y="414">Ohne Ordner: RAM. Mit Ordner: Dateien (normaler Trainingsaufruf).</text>
+  <text class="small" x="64" y="490">Beide Speicher sind zunächst leer; sys.maxsize begrenzt Übergänge, reserviert aber keinen RAM.</text>
+  <path class="wire" d="M640 518V556"/>
+  <text class="small" x="660" y="543">danach Worker starten</text>
+
+  <g transform="translate(0,320)">
   <rect class="own" x="44" y="236" width="1192" height="122" rx="8"/>
   <text class="heading" x="64" y="264">1 Start · zentraler DreamerEpisodeRunner.start(...)</text>
   <text class="small" x="64" y="291">N = total_episodes insgesamt; ein gemeinsames Budget. W = Worker-Anzahl; unten ein Beispiel mit W=4.</text>
@@ -147,16 +166,16 @@
   <text class="small" x="64" y="1019">Eine Nachricht enthält T Aktionen, Rewards und Endflags sowie T+1 vollständige Beobachtungen.</text>
 
   <rect class="own" x="44" y="1092" width="740" height="115" rx="7"/>
-  <text class="heading" x="64" y="1120">6 Lernspeicher: EpisodeFileDataset</text>
-  <text class="mono" x="64" y="1147">world_model_data/episode_*.pkl</text>
-  <text class="small" x="64" y="1174">N−1 Lern-Episoden auf Festplatte beim normalen Trainingsaufruf.</text>
-  <text class="small" x="64" y="1196">Diese Episoden bleiben für beide Offline-Lernphasen erhalten.</text>
+  <text class="heading" x="64" y="1120">6 Lern-Episoden → self.replay_buffer</text>
+  <text class="small" x="64" y="1147">RAM: EpisodeReplayBuffer oder Festplatte: EpisodeFileDataset.</text>
+  <text class="small" x="64" y="1174">N−1 Lern-Episoden; Dateien: world_model_data/episode_*.pkl.</text>
+  <text class="small" x="64" y="1196">Beide Offline-Lernphasen nutzen diese gespeicherten Episoden.</text>
   <path class="collect" d="M244 1030V1092"/>
   <text class="small collect-label" x="64" y="1067">6 zuordnen und speichern</text>
 
   <rect class="own" x="814" y="1092" width="422" height="115" rx="7"/>
-  <text class="heading" x="834" y="1120">6 Prüfspeicher: EpisodeReplayBuffer</text>
-  <text class="small" x="834" y="1148">Genau eine vorab reservierte Episode.</text>
+  <text class="heading" x="834" y="1120">6 Prüfepisode → validation_replay</text>
+  <text class="small" x="834" y="1148">EpisodeReplayBuffer: eine Episode im RAM.</text>
   <text class="small" x="834" y="1174">Getrennt gehalten; nie zum Lernen.</text>
   <text class="small" x="834" y="1196">Später für Phase 3 verwendet.</text>
   <path class="collect" d="M1025 1030V1092"/>
@@ -173,8 +192,9 @@
   <text class="small" x="44" y="1406">Jede Episode startet mit leerem Gedächtnis. In der Sammlung werden keine Netzgewichte verändert.</text>
   <text class="small" x="44" y="1430">Je Worker: Salabim ↔ Bridge/RLSimulationPolicy; RLObservationEncoder kodiert context, entities und candidates.</text>
   <path class="wire" d="M640 1450V1484"/>
+  </g>
 
-  <g transform="translate(0,540)">
+  <g transform="translate(0,860)">
 
   <rect class="frame" x="20" y="944" width="1240" height="370" rx="14"/>
   <text class="title" x="44" y="978">Phase 2 · Weltmodell lernen: zentraler Trainingsprozess / CUDA</text>

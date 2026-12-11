@@ -3,10 +3,10 @@
 from pathlib import Path
 import pickle
 
-from .SequenceSampling import episode_window, sample_window_positions, validate_episode
+from .EpisodeWindowSampling import episode_window, sample_window_positions, validate_episode
 
 
-class EpisodeDataset:
+class EpisodeFileDataset:
     def __init__(self, directory):
         self.directory = Path(directory).resolve()
         self.directory.mkdir(parents=True, exist_ok=True)

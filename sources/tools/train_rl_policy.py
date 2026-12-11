@@ -221,7 +221,7 @@ def main() -> None:
         
         
         else:
-            from SpineML.Control.RLPolicy.Dreamer.CandidateDreamer import CandidateDreamer
+            from SpineML.Control.RLPolicy.Dreamer.DreamerModel import DreamerModel
             from tools.dreamer_training import train_dreamer as train
             trainer_name = "Dreamer: Weltmodell und darauf trainierter Actor/Critic"
         

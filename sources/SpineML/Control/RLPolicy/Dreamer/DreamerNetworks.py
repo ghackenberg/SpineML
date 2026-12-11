@@ -23,7 +23,7 @@ from torchrl.modules import (
 from torchrl.objectives import DreamerV3ActorLoss, DreamerV3ModelLoss, DreamerV3ValueLoss
 from torchrl.objectives.utils import ValueEstimators
 from .DreamerInference import DreamerPolicyBase, score_candidates
-from .SequenceReplay import positive_integer
+from .EpisodeReplayBuffer import positive_integer
 
 
 def _features(state, belief):
@@ -103,7 +103,7 @@ class _Continuation(nn.Module):
         return self.head(state, belief).sigmoid()
 
 
-class CandidateDreamerPolicy(DreamerPolicyBase):
+class DreamerPolicy(DreamerPolicyBase):
     """TorchRL-RSSM, Weltmodell, maskierter Actor und Critic in einem speicherbaren Modell."""
 
     def __init__(
@@ -470,4 +470,8 @@ class CandidateDreamerPolicy(DreamerPolicyBase):
             network_schema=deepcopy(self.network_schema),
         )
         return data
+
+
+# Alte SB3-Checkpoints verweisen beim Laden noch auf diesen Klassennamen.
+CandidateDreamerPolicy = DreamerPolicy
 

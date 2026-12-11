@@ -10,7 +10,7 @@ from tools.monte_carlo_reports import write_json
 
 def train_dreamer(args, context: dict, baseline_report: dict, started_at: float) -> None:
     import torch
-    from SpineML.Control.RLPolicy.Dreamer.CandidateDreamer import CandidateDreamer
+    from SpineML.Control.RLPolicy.Dreamer.DreamerModel import DreamerModel
     from SpineML.Control.RLPolicy.Shared.TrainingSetup import EnvironmentCreator
 
     active_workers = min(args.workers, args.episodes)
@@ -22,7 +22,7 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
         ))
     environment = environment_creators[0]()
     try:
-        model = CandidateDreamer(
+        model = DreamerModel(
             observation_space=environment.observation_space,
             action_space=environment.action_space,
             network_schema=environment.unwrapped.encoder.network_schema,
@@ -49,7 +49,7 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
     }
     manifest = {
         "algorithm": "Dreamer",
-        "policy_class": "CandidateDreamerPolicy",
+        "policy_class": "DreamerPolicy",
         "checkpoint_file": "model.zip",
         "artifact_context": context,
         "baseline": baseline_report,

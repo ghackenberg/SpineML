@@ -1,4 +1,4 @@
-"""Prüft vollständige Episoden und wählt ihre Lernfenster aus."""
+"""Prüft Episoden und wählt zusammenhängende Lernfenster samt Vorlauf aus."""
 
 import math
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="2400" viewBox="0 0 1280 2400" role="img" aria-labelledby="title description">
   <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
-  <desc id="description">CandidateDreamer.learn steuert nacheinander die reale Episodensammlung, das Lernen des Weltmodells, seine Prüfung und das Lernen von Actor und Critic im festen Weltmodell. In der Sammlung startet DreamerEpisodeRunner getrennte Worker-Prozesse. Jeder Worker besitzt eine eigene unveränderte CUDA-Kopie von Encoder, RSSM-Zustandsnetzen und Actor-Scorer sowie EpisodeSeedWrapper, SpineRLEnv und einen Salabim-Simulationsthread pro Episode auf der CPU. Die Worker wählen ihre Aktionen selbst und senden vollständige Episoden mit T Aktionen und T plus 1 Beobachtungen über eine Ergebnisqueue zurück. Das zentrale EpisodeDataset speichert die Lern-Episoden auf Festplatte; genau eine reservierte Episode bleibt für die Prüfung getrennt. Nach Ende aller Worker werden zusammenhängende Lernfenster mit einem Vorlauf zur Rekonstruktion des Gedächtnisses gezogen. Das Weltmodell lernt Encoder, Prior, Posterior, Decoder, Belohnung, Fortsetzung und Kandidatenmaske aus den realen Verläufen. Die Prüfung verwendet gespeicherte Aktionen und ändert keine Gewichte. Danach starten vorgestellte Verläufe aus rekonstruierten internen Zuständen. Der Actor bewertet vorhergesagte Kandidaten, die gewählten Kandidatenmerkmale treiben die gelernte Dynamik an, und der Critic schätzt den zukünftigen Ertrag. Das feste Weltmodell liefert Zustände, Belohnungen, Fortsetzungswahrscheinlichkeiten und weitere Kandidaten, ohne Salabim auszuführen. Ein gemeinsamer Adam-Optimierer verändert je nach Lernphase nur die freigegebenen Parameter; pro Batch von Lernfenstern erfolgt genau ein Adam-Schritt. Abschließend werden Modell und Bericht gespeichert; die echte Salabim-Auswertung ist ein eigener Aufruf.</desc>
+  <desc id="description">DreamerModel.learn steuert nacheinander die reale Episodensammlung, das Lernen des Weltmodells, seine Prüfung und das Lernen von Actor und Critic im festen Weltmodell. In der Sammlung startet DreamerEpisodeRunner getrennte Worker-Prozesse. Jeder Worker besitzt eine eigene unveränderte CUDA-Kopie von Encoder, RSSM-Zustandsnetzen und Actor-Scorer sowie EpisodeSeedWrapper, SpineRLEnv und einen Salabim-Simulationsthread pro Episode auf der CPU. Die Worker wählen ihre Aktionen selbst und senden vollständige Episoden mit T Aktionen und T plus 1 Beobachtungen über eine Ergebnisqueue zurück. Das zentrale EpisodeFileDataset speichert die Lern-Episoden auf Festplatte; genau eine reservierte Episode bleibt für die Prüfung getrennt. Nach Ende aller Worker werden zusammenhängende Lernfenster mit einem Vorlauf zur Rekonstruktion des Gedächtnisses gezogen. Das Weltmodell lernt Encoder, Prior, Posterior, Decoder, Belohnung, Fortsetzung und Kandidatenmaske aus den realen Verläufen. Die Prüfung verwendet gespeicherte Aktionen und ändert keine Gewichte. Danach starten vorgestellte Verläufe aus rekonstruierten internen Zuständen. Der Actor bewertet vorhergesagte Kandidaten, die gewählten Kandidatenmerkmale treiben die gelernte Dynamik an, und der Critic schätzt den zukünftigen Ertrag. Das feste Weltmodell liefert Zustände, Belohnungen, Fortsetzungswahrscheinlichkeiten und weitere Kandidaten, ohne Salabim auszuführen. Ein gemeinsamer Adam-Optimierer verändert je nach Lernphase nur die freigegebenen Parameter; pro Batch von Lernfenstern erfolgt genau ein Adam-Schritt. Abschließend werden Modell und Bericht gespeichert; die echte Salabim-Auswertung ist ein eigener Aufruf.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
@@ -27,9 +27,9 @@
 
   <rect width="1280" height="2400" fill="#fff"/>
   <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
-  <text class="small" x="40" y="77">CandidateDreamer.learn() steuert den Ablauf; TorchRL liefert fertige Netz- und Lernbausteine.</text>
+  <text class="small" x="40" y="77">DreamerModel.learn() steuert den Ablauf; TorchRL liefert fertige Netz- und Lernbausteine.</text>
   <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
-  <text class="mono" x="44" y="132">train_dreamer() → CandidateDreamer.learn() → Sammlung → Weltmodell → Prüfung → Actor/Critic</text>
+  <text class="mono" x="44" y="132">train_dreamer() → DreamerModel.learn() → Sammlung → Weltmodell → Prüfung → Actor/Critic</text>
   <path class="wire" d="M640 154V180"/>
 
   <!-- A phase frame denotes a time interval, not a process boundary. -->
@@ -73,7 +73,7 @@
   <path class="collect" d="M514 512H474"/>
 
   <rect class="own" x="44" y="620" width="740" height="115" rx="7"/>
-  <text class="heading" x="64" y="648">EpisodeDataset · Festplatte beim normalen Trainingsaufruf</text>
+  <text class="heading" x="64" y="648">EpisodeFileDataset · Festplatte beim normalen Trainingsaufruf</text>
   <text class="mono" x="64" y="676">world_model_data/episode_*.pkl</text>
   <text class="small" x="64" y="703">T Aktionen, Rewards und Endflags; T+1 vollständige Beobachtungen.</text>
   <text class="small" x="64" y="725">Diese Lern-Episoden bleiben für beide Offline-Lernphasen erhalten.</text>
@@ -81,7 +81,7 @@
   <text class="small collect-label" x="64" y="601">N−1 Lern-Episoden</text>
 
   <rect class="own" x="814" y="620" width="422" height="115" rx="7"/>
-  <text class="heading" x="834" y="648">Prüfepisode · SequenceReplay</text>
+  <text class="heading" x="834" y="648">Prüfepisode · EpisodeReplayBuffer</text>
   <text class="small" x="834" y="677">Genau eine vorab reservierte Episode.</text>
   <text class="small" x="834" y="703">Getrennt gehalten; nie zum Lernen.</text>
   <text class="small" x="834" y="725">Später für Phase 3 verwendet.</text>

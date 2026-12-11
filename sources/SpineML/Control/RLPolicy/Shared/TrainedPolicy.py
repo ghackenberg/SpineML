@@ -41,11 +41,11 @@ def training_algorithm_classes(manifest: Mapping):
         return MonteCarloModel, MonteCarloPolicy
     
     
-    if algorithm == "Dreamer" and policy_class == "CandidateDreamerPolicy":
-        from ..Dreamer.CandidateDreamer import CandidateDreamer
-        from ..Dreamer.DreamerNetworks import CandidateDreamerPolicy
+    if algorithm == "Dreamer" and policy_class in ("DreamerPolicy", "CandidateDreamerPolicy"):
+        from ..Dreamer.DreamerModel import DreamerModel
+        from ..Dreamer.DreamerNetworks import DreamerPolicy
 
-        return CandidateDreamer, CandidateDreamerPolicy
+        return DreamerModel, DreamerPolicy
     raise ValueError("Unterstützt werden Tianshou REINFORCE und Dreamer. Ältere Q-Netze müssen neu trainiert werden.")
 
 

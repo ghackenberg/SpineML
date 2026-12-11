@@ -1,4 +1,4 @@
-"""Trainiert Weltmodell und Steuerung in getrennten Phasen."""
+"""Verwaltet das Dreamer-Gesamtmodell und steuert seine getrennten Trainingsphasen."""
 
 from __future__ import annotations
 
@@ -15,21 +15,21 @@ from gymnasium import spaces
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.utils import configure_logger
 
-from .SequenceReplay import positive_integer
+from .EpisodeReplayBuffer import positive_integer
 from .DreamerEpisodeRunner import DreamerEpisodeRunner
-from .DreamerNetworks import CandidateDreamerPolicy
-from .EpisodeDataset import EpisodeDataset
-from .SequenceReplay import SequenceReplay
+from .DreamerNetworks import DreamerPolicy
+from .EpisodeFileDataset import EpisodeFileDataset
+from .EpisodeReplayBuffer import EpisodeReplayBuffer
 
 
-class CandidateDreamer(BaseAlgorithm):
+class DreamerModel(BaseAlgorithm):
     """Das Weltmodell lernt reale Verläufe; Actor und Critic lernen in seiner Vorstellung."""
 
-    policy_aliases = {"CandidateDreamerPolicy": CandidateDreamerPolicy}
+    policy_aliases = {"DreamerPolicy": DreamerPolicy, "CandidateDreamerPolicy": DreamerPolicy}
 
     def __init__(
         self,
-        policy=CandidateDreamerPolicy,
+        policy=DreamerPolicy,
         env=None,
         learning_rate=0.0003,
         batch_size=8,
@@ -104,8 +104,8 @@ class CandidateDreamer(BaseAlgorithm):
             raise ValueError("Dreamer benötigt Schema 6 mit Restanzahlen ausschließlich je Route. Ältere Netzstände bitte neu trainieren.")
         if self.network_schema is None:
             raise ValueError("Dreamer benötigt das aktuelle Beobachtungsschema. Alte Netzstände bitte neu trainieren.")
-        if not issubclass(self.policy_class, CandidateDreamerPolicy):
-            raise ValueError("CandidateDreamer benötigt CandidateDreamerPolicy.")
+        if not issubclass(self.policy_class, DreamerPolicy):
+            raise ValueError("DreamerModel benötigt DreamerPolicy.")
         self._setup_lr_schedule()
         self.set_random_seed(self.seed)
         self.policy = self.policy_class(
@@ -154,7 +154,7 @@ class CandidateDreamer(BaseAlgorithm):
         self.ep_info_buffer = deque(maxlen=self._stats_window_size)
         self.ep_success_buffer = deque(maxlen=self._stats_window_size)
         if not self._custom_logger:
-            self._logger = configure_logger(self.verbose, self.tensorboard_log, "CandidateDreamer", True)
+            self._logger = configure_logger(self.verbose, self.tensorboard_log, "DreamerModel", True)
         return self._init_callback(callback)
 
     def _record_episode(self, episode, callback, store_in_replay=True):
@@ -254,11 +254,11 @@ class CandidateDreamer(BaseAlgorithm):
 
     def _collect_episodes(self, total_episodes, callback, phase_callback, data_directory):
         """Sammelt reale Episoden und hält eine davon für die Weltmodellprüfung zurück."""
-        validation_replay = SequenceReplay(1, sys.maxsize)
+        validation_replay = EpisodeReplayBuffer(1, sys.maxsize)
         if data_directory is None:
-            self.replay_buffer = SequenceReplay(total_episodes, sys.maxsize)
+            self.replay_buffer = EpisodeReplayBuffer(total_episodes, sys.maxsize)
         else:
-            self.replay_buffer = EpisodeDataset(data_directory)
+            self.replay_buffer = EpisodeFileDataset(data_directory)
         started_at = perf_counter()
         self._report_phase("collection", 0, total_episodes, phase_callback)
         self._episode_runner = DreamerEpisodeRunner(

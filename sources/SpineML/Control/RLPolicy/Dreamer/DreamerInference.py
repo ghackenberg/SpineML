@@ -10,7 +10,7 @@ from torch import nn
 from torch.nn import functional as F
 from torchrl.modules import DreamerV3MLP, MaskedOneHotCategorical, RSSMPosteriorV3, RSSMPriorV3
 
-from .SequenceReplay import positive_integer
+from .EpisodeReplayBuffer import positive_integer
 
 
 def _observation_fields(space, path=()):

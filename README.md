@@ -4192,6 +4192,30 @@ mit Weltmodell, Actor und Critic.
 
 [Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/246ea1ae0343a7c5e184e2c57a7b41e4a44911b1/docs/diagrams/dreamer-training.svg)
 
+### Begriffe: Rollout und Trajektorie
+
+Eine **Trajektorie** ist ein zeitlich geordneter Verlauf aus Zuständen,
+Aktionen und zugehörigen Belohnungen. Zum Beispiel zwei Schritte:
+
+```text
+S0 -- Aktion A0, Belohnung R0 --> S1 -- Aktion A1, Belohnung R1 --> S2
+```
+
+Ein **Rollout** erzeugt einen solchen Verlauf: Die Policy wählt eine Aktion,
+die Umgebung liefert das Ergebnis, und das wird für weitere Schritte
+wiederholt. Als Merkhilfe: **Rollout = den Verlauf erzeugen;
+Trajektorie = der entstandene Verlauf.** Häufig wird auch der entstandene
+Verlauf selbst „Rollout“ genannt. Ein Rollout muss nicht bis zum Episodenende
+gehen; er kann nur einen Abschnitt umfassen. Siehe
+[Trajektorien bei Spinning Up](https://spinningup.openai.com/en/latest/spinningup/rl_intro.html#trajectories)
+und [rollout() bei TorchRL](https://docs.pytorch.org/rl/stable/reference/generated/torchrl.envs.EnvBase.html#torchrl.envs.EnvBase.rollout).
+
+Bei unseren echten Salabim-Verläufen speichern wir die **Beobachtungen**,
+Aktionen und Belohnungen. Im vorgestellten Dreamer-Rollout erzeugt dagegen
+das **Weltmodell interne Folgezustände und Belohnungsvorhersagen**;
+dafür läuft keine neue Salabim-Simulation. Die `H` vorgestellten Schritte
+müssen kein natürliches Episodenende erreichen.
+
 ### Die Phasen im Dreamer-Diagramm
 
 1. **Reale Episoden sammeln:** `CandidateDreamer.learn()` ruft

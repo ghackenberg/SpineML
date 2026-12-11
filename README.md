@@ -4189,9 +4189,9 @@ Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/9951f83bb281c2e7f6908e5917ee024b770b4381/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/9951f83bb281c2e7f6908e5917ee024b770b4381/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/c28c3ef02eb72d1d3618648142a61883eab789a4/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/9951f83bb281c2e7f6908e5917ee024b770b4381/docs/diagrams/dreamer-training.svg)
 
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das

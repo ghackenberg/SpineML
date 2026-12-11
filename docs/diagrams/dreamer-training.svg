@@ -27,7 +27,7 @@
 
   <rect width="1280" height="2400" fill="#fff"/>
   <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
-  <text class="small" x="40" y="77">Eigene Trainingssteuerung mit TorchRL-Bausteinen; keine unveränderte offizielle DreamerV3-Implementierung.</text>
+  <text class="small" x="40" y="77">CandidateDreamer.learn() steuert den Ablauf; TorchRL liefert fertige Netz- und Lernbausteine.</text>
   <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
   <text class="mono" x="44" y="132">train_dreamer() → CandidateDreamer.learn() → Sammlung → Weltmodell → Prüfung → Actor/Critic</text>
   <path class="wire" d="M640 154V180"/>

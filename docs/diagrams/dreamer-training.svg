@@ -34,7 +34,7 @@
   <path class="wire" d="M640 154V180"/>
 
   <!-- Phase frames denote time intervals. Separate green frames denote parallel worker processes. -->
-  <rect class="frame" x="20" y="180" width="1240" height="1590" rx="14"/>
+  <rect class="frame" x="20" y="180" width="1240" height="1370" rx="14"/>
   <text class="title" x="44" y="213">Phase 1 · Reale Episoden sammeln: parallele Worker-Prozesse</text>
 
   <rect class="own" x="44" y="236" width="1192" height="282" rx="8"/>
@@ -45,13 +45,19 @@
   <text class="mono" x="76" y="362">EpisodeReplayBuffer(1, sys.maxsize)</text>
   <text class="small" x="76" y="390">Für genau eine vollständige Prüfepisode.</text>
   <text class="small" x="76" y="414">Nicht für die Gewichtsupdates.</text>
-  <rect class="own" x="482" y="282" width="738" height="176" rx="6"/>
-  <text class="heading" x="500" y="309">Lernspeicher self.replay_buffer: genau eine Alternative</text>
-  <text class="mono" x="500" y="338">if data_directory is None:</text>
-  <text class="mono" x="518" y="362">EpisodeReplayBuffer(total_episodes, sys.maxsize)</text>
-  <text class="mono" x="500" y="390">else: EpisodeFileDataset(data_directory)</text>
-  <text class="small" x="500" y="414">Ohne Ordner: RAM. Mit Ordner: Dateien (normaler Trainingsaufruf).</text>
-  <text class="small" x="64" y="490">Beide Speicher sind zunächst leer; sys.maxsize begrenzt Übergänge, reserviert aber keinen RAM.</text>
+  <rect class="own" x="482" y="282" width="416" height="176" rx="6"/>
+  <text class="heading" x="500" y="309">EpisodeFileDataset · Festplatte</text>
+  <text class="mono" x="500" y="338">self.replay_buffer =</text>
+  <text class="mono" x="500" y="362">EpisodeFileDataset(data_directory)</text>
+  <text class="small" x="500" y="390">Normaler Trainingsaufruf: Ordner angegeben.</text>
+  <text class="small" x="500" y="414">Zunächst leer; wird in Schritt 6 befüllt.</text>
+  <rect class="own" x="918" y="282" width="302" height="176" rx="6"/>
+  <text class="heading" x="934" y="309">Alternative: RAM-Speicher</text>
+  <text class="mono" x="934" y="338">data_directory is None</text>
+  <text class="mono" x="934" y="362">EpisodeReplayBuffer(</text>
+  <text class="mono" x="934" y="386"> total_episodes, sys.maxsize)</text>
+  <text class="small" x="934" y="414">Statt Dateispeicher, nicht zusätzlich.</text>
+  <text class="small" x="64" y="490">Nur zwei Speicher: Prüf-RAM plus Datei- ODER RAM-Lernspeicher. Alle zunächst leer; keine RAM-Vorabreservierung.</text>
   <path class="wire" d="M640 518V556"/>
   <text class="small" x="660" y="543">danach Worker starten</text>
 
@@ -166,10 +172,10 @@
   <text class="small" x="64" y="1019">Eine Nachricht enthält T Aktionen, Rewards und Endflags sowie T+1 vollständige Beobachtungen.</text>
 
   <rect class="own" x="44" y="1092" width="740" height="115" rx="7"/>
-  <text class="heading" x="64" y="1120">6 Lern-Episoden → self.replay_buffer</text>
-  <text class="small" x="64" y="1147">RAM: EpisodeReplayBuffer oder Festplatte: EpisodeFileDataset.</text>
-  <text class="small" x="64" y="1174">N−1 Lern-Episoden; Dateien: world_model_data/episode_*.pkl.</text>
-  <text class="small" x="64" y="1196">Beide Offline-Lernphasen nutzen diese gespeicherten Episoden.</text>
+  <text class="heading" x="64" y="1120">6 EpisodeFileDataset · Lern-Episoden auf Festplatte speichern</text>
+  <text class="small" x="64" y="1147">self.replay_buffer: derselbe vor dem Workerstart angelegte Dateispeicher.</text>
+  <text class="small" x="64" y="1174">Die Zentrale speichert N−1 Lern-Episoden als world_model_data/episode_*.pkl.</text>
+  <text class="small" x="64" y="1196">Nur im RAM-Pfad: EpisodeReplayBuffer statt EpisodeFileDataset.</text>
   <path class="collect" d="M244 1030V1092"/>
   <text class="small collect-label" x="64" y="1067">6 zuordnen und speichern</text>
 
@@ -182,16 +188,16 @@
   <text class="small collect-label" x="834" y="1067">6 Prüfepisode zurückhalten</text>
 
   <rect class="own" x="44" y="1250" width="1192" height="104" rx="7"/>
-  <text class="heading" x="64" y="1279">Lernfenster: sample_sequences(batch_size, sequence_length)</text>
-  <text class="small" x="64" y="1305">Ein Batch enthält zusammenhängende Abschnitte, gegebenenfalls aus verschiedenen Episoden.</text>
-  <text class="small" x="64" y="1328">Der Vorlauf ab Reset rekonstruiert das Gedächtnis; gelernt wird nur im jeweiligen Fenster.</text>
-  <text class="small" x="64" y="1349">Sampling erst nach Ende der Sammlung und nach dem Schließen aller Sammel-Worker.</text>
+  <text class="heading" x="64" y="1279">Nach Phase 1 · EpisodeFileDataset für das Lernen in Phase 2 und 4 lesen</text>
+  <text class="mono" x="64" y="1305">sample_sequences(batch_size, sequence_length) → gespeicherte Episoden laden → Lernfenster auswählen</text>
+  <text class="small" x="64" y="1328">Fenster je aus einer Episode; Vorlauf ab Reset baut das Gedächtnis auf. Ein Batch kann mehrere Episoden enthalten.</text>
+  <text class="small" x="64" y="1349">Erst nach Schließen aller Sammel-Worker. Im RAM-Pfad: gleicher Aufruf am EpisodeReplayBuffer.</text>
   <path class="wire" d="M414 1207V1250"/>
-  <text class="small" x="435" y="1235">gespeicherte Abschnitte auswählen</text>
+  <text class="small" x="435" y="1246">gespeicherte Abschnitte auswählen</text>
   <text class="small" x="44" y="1382">Aufrufnummern: 1 beim Workerstart; 2–5 je Episode; 3–4 wiederholen sich bis zum Episodenende.</text>
   <text class="small" x="44" y="1406">Jede Episode startet mit leerem Gedächtnis. In der Sammlung werden keine Netzgewichte verändert.</text>
   <text class="small" x="44" y="1430">Je Worker: Salabim ↔ Bridge/RLSimulationPolicy; RLObservationEncoder kodiert context, entities und candidates.</text>
-  <path class="wire" d="M640 1450V1484"/>
+  <path class="wire" d="M1236 1302H1247V1458H640V1484"/>
   </g>
 
   <g transform="translate(0,860)">
@@ -228,7 +234,8 @@
   <text class="small center" x="1085" y="1247">Update-Ablauf siehe unten</text>
   <path class="wire" d="M990 1138V1152H470V1170"/>
   <path class="learn" d="M899 1213H934"/>
-  <text class="small" x="44" y="1284">Wiederholt für world_model_updates Updates. Actor und Critic bleiben unverändert; keine neuen Salabim-Läufe.</text>
+  <text class="small" x="44" y="1279">Liest Lern-Episoden aus EpisodeFileDataset (RAM-Alternative: EpisodeReplayBuffer).</text>
+  <text class="small" x="44" y="1301">world_model_updates Updates. Actor und Critic bleiben unverändert; keine neuen Salabim-Läufe.</text>
   <path class="wire" d="M640 1314V1340"/>
 
   <rect class="frame" x="20" y="1340" width="1240" height="148" rx="14"/>
@@ -246,8 +253,8 @@
   <text class="title" x="44" y="1549">Phase 4 · Actor und Critic in vorgestellten Verläufen trainieren: zentral / CUDA</text>
   <text class="mono" x="44" y="1577">_learn_offline_updates("imagination", ...) → policy.train_imagination(windows)</text>
   <rect class="own" x="44" y="1598" width="1192" height="70" rx="7"/>
-  <text class="heading" x="64" y="1626">Startzustände aus echten Lernfenstern rekonstruieren</text>
-  <text class="small" x="64" y="1652">Das feste Weltmodell verarbeitet gespeicherte Beobachtungen ohne Gradienten → interner state und belief.</text>
+  <text class="heading" x="64" y="1626">Startzustände aus Lern-Episoden im EpisodeFileDataset rekonstruieren</text>
+  <text class="small" x="64" y="1652">Echte Beobachtungen aus gespeicherten Fenstern → festes Weltmodell → interner state und belief; ohne Gradienten.</text>
 
   <rect class="library" x="44" y="1706" width="350" height="170" rx="7"/>
   <text class="heading center" x="219" y="1735">Actor · Kandidaten-Scorer</text>

@@ -43,10 +43,15 @@
   <text class="heading" x="76" y="309">Immer: Prüfspeicher im RAM</text>
   <text class="mono" x="76" y="338">validation_replay =</text>
   <text class="mono" x="76" y="362">EpisodeReplayBuffer(len(validation_seeds), ...)</text>
+  <text class="small" x="76" y="390">Weltmodellprüfung: Vorhersagen kontrollieren.</text>
+  <text class="small" x="76" y="414">Kein Lernen, keine Gewichtsänderungen.</text>
   <rect class="own" x="604" y="282" width="616" height="176" rx="6"/>
   <text class="heading" x="620" y="309">EpisodeFileDataset · Lern-Episoden auf Festplatte</text>
   <text class="mono" x="620" y="338">self.replay_buffer =</text>
   <text class="mono" x="620" y="362">EpisodeFileDataset(data_directory)</text>
+  <text class="small" x="620" y="390">Daten für das Training des Weltmodells.</text>
+  <text class="small" x="620" y="414">Actor/Critic lernen in vorhergesagten Verläufen;</text>
+  <text class="small" x="620" y="438">die Lern-Episoden liefern dafür die Startzustände.</text>
   <path class="wire" d="M640 518V540"/>
   <rect class="own" x="44" y="540" width="1192" height="120" rx="8"/>
   <text class="heading" x="64" y="568">Festen Prüfcorpus sammeln · validation_seeds getrennt von Trainings- und Test-Seeds</text>

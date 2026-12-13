@@ -43,14 +43,10 @@
   <text class="heading" x="76" y="309">Immer: Prüfspeicher im RAM</text>
   <text class="mono" x="76" y="338">validation_replay =</text>
   <text class="mono" x="76" y="362">EpisodeReplayBuffer(len(validation_seeds), ...)</text>
-  <text class="small" x="76" y="390">Mehrere feste Prüfepisoden; zusätzlich validation_*.pkl.</text>
-  <text class="small" x="76" y="414">Nie im Lern-Dataset und nie für Gewichtsupdates.</text>
   <rect class="own" x="604" y="282" width="616" height="176" rx="6"/>
   <text class="heading" x="620" y="309">EpisodeFileDataset · Lern-Episoden auf Festplatte</text>
   <text class="mono" x="620" y="338">self.replay_buffer =</text>
   <text class="mono" x="620" y="362">EpisodeFileDataset(data_directory)</text>
-  <text class="small" x="620" y="390">data_directory ist Pflicht; keine RAM-Alternative für Lerndaten.</text>
-  <text class="small" x="620" y="414">Einmal anlegen; alle Runden hängen Lern-Episoden an.</text>
   <text class="small" x="64" y="490">N = --episodes zählt nur Lern-Episoden. Prüf- und Vergleichsläufe kommen zusätzlich hinzu.</text>
   <path class="wire" d="M640 518V540"/>
   <rect class="own" x="44" y="540" width="1192" height="120" rx="8"/>

@@ -2930,7 +2930,7 @@ Schema-6-Kodierung müssen neu trainiert werden.
 | [DreamerNetworks.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerNetworks.py) | Enthält Weltmodell, Actor und Critic für Dreamer. |
 | [DreamerInference.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerInference.py) | Enthält die gemeinsame Vorhersage und das schlanke Worker-Netz zur Aktionsauswahl, ohne Critic, Decoder und Optimierer. |
 | [DreamerEpisodeRunner.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerEpisodeRunner.py) | Sammelt echte Episoden in getrennten Simulationsprozessen. Die Worker wählen Aktionen mit dem schlanken Vorhersagenetz auf CUDA. |
-| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Speichern reale Episoden und liefern zusammenhängende Erfahrungsfolgen zum Lernen. |
+| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Lern-Episoden auf Festplatte speichern bzw. eine Prüfepisode getrennt im RAM halten; daraus zusammenhängende Lern- bzw. Prüffenster liefern. |
 | [EpisodeWindowSampling.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeWindowSampling.py) | Gemeinsame Auswahl der Lernfenster für beide Speicherarten. Der Episodenanfang bleibt zur Rekonstruktion des Gedächtnisses erhalten. |
 | [train_rl_policy.py](sources/tools/train_rl_policy.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
 | [monte_carlo_training.py](sources/tools/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
@@ -4189,9 +4189,9 @@ Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/9951f83bb281c2e7f6908e5917ee024b770b4381/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/9951f83bb281c2e7f6908e5917ee024b770b4381/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/79c2cb0f36183d9104b7aab8f3afe51a9cfd07b2/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/79c2cb0f36183d9104b7aab8f3afe51a9cfd07b2/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/9951f83bb281c2e7f6908e5917ee024b770b4381/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/79c2cb0f36183d9104b7aab8f3afe51a9cfd07b2/docs/diagrams/dreamer-training.svg)
 
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das
@@ -4240,12 +4240,12 @@ müssen kein natürliches Episodenende erreichen.
    - **Vorbereitung: zwei leere Speicher anlegen, noch keine Episode starten.**
      `validation_replay = EpisodeReplayBuffer(1, sys.maxsize)` ist der
      RAM-Speicher für genau eine Prüfepisode. Für die Lern-Episoden wird
-     `self.replay_buffer` angelegt: bei `data_directory is None` als
-     `EpisodeReplayBuffer(total_episodes, sys.maxsize)` im RAM, sonst als
-     `EpisodeFileDataset(data_directory)` auf Festplatte. Das sind zwei
-     **Alternativen für denselben Lernspeicher**, nicht zwei zusätzliche
-     Speicher. `sys.maxsize` ist eine sehr große Obergrenze für gespeicherte
-     Übergänge, keine vorab reservierte RAM-Menge.
+     `self.replay_buffer = EpisodeFileDataset(data_directory)` auf
+     Festplatte angelegt. **Es gibt nur diese beiden Speicher und keine
+     RAM-Alternative für die Lern-Episoden.** `data_directory` muss bei
+     `DreamerModel.learn(...)` als Datenordner angegeben werden.
+     `sys.maxsize` ist eine sehr große Übergangsobergrenze im Prüfspeicher,
+     keine vorab reservierte RAM-Menge.
 
    - **1 · Worker starten.** `_collect_episodes()` erstellt den
      `DreamerEpisodeRunner` und ruft dessen `start(...)` auf. Dieser startet
@@ -4290,9 +4290,9 @@ müssen kein natürliches Episodenende erreichen.
      `validation_replay` zurück. Die Auswahl erfolgt über `collection_ticket`,
      nicht danach, welche Episode zuletzt fertig wird. Die übrigen
      `N−1` Episoden gelangen bei einer vollständigen Sammlung über
-     `_record_episode(...)` in `self.replay_buffer`. Im normalen
-     Trainingsaufruf ist das ein `EpisodeFileDataset` unter
-     `world_model_data/`; die Prüfepisode wird zusätzlich separat als
+     `_record_episode(...)` in das `EpisodeFileDataset` im übergebenen
+     Datenordner. Das Trainingsskript verwendet dafür `world_model_data/`;
+     die Prüfepisode wird zusätzlich separat als
      `validation_episode.pkl` gespeichert. Sie gehört nie zu den Lerndaten.
 
    Nach der vollständigen Sammlung werden die Worker geschlossen.
@@ -4402,7 +4402,7 @@ von `DreamerPolicy` zusammengefasst.
 | `DreamerInference.py` | Beobachtungen und rekurrentes Gedächtnis verarbeiten; reale Aktionen vorhersagen. |
 | `DreamerNetworks.py` | `DreamerPolicy` mit Weltmodell, Actor, Critic und deren Lernberechnungen bereitstellen. |
 | `EpisodeFileDataset.py` | Ganze Episoden auf der **Festplatte** speichern und Lernfenster daraus laden. |
-| `EpisodeReplayBuffer.py` | Ganze Episoden im **RAM** speichern und zusammenhängende Lernfenster daraus liefern. |
+| `EpisodeReplayBuffer.py` | Die eine Prüfepisode getrennt im **RAM** halten und Fenster für die Weltmodellprüfung liefern. |
 | `EpisodeWindowSampling.py` | Episoden prüfen und Lernfenster einschließlich des benötigten Vorlaufs auswählen. |
 
 `SequenceReplay.py` bleibt ausschließlich als kleiner Verweis auf

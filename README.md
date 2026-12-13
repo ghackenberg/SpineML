@@ -4209,9 +4209,9 @@ mit Weltmodell, Actor und Critic: einmal vorbereiten, wiederholt sammeln und
 lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/220e966a170e4a55ef1944b6a57bc7d99cdae808/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/220e966a170e4a55ef1944b6a57bc7d99cdae808/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/26017bf1ff3f8ab4ff6ecb32f6408fa8b2cbe317/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/26017bf1ff3f8ab4ff6ecb32f6408fa8b2cbe317/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/220e966a170e4a55ef1944b6a57bc7d99cdae808/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/26017bf1ff3f8ab4ff6ecb32f6408fa8b2cbe317/docs/diagrams/dreamer-training.svg)
 
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das

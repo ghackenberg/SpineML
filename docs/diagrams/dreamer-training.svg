@@ -53,16 +53,16 @@
   <text class="small" x="620" y="414">Actor und Critic lernen im Weltmodell.</text>
   <path class="wire" d="M640 518V540"/>
   <rect class="own" x="44" y="540" width="1192" height="120" rx="8"/>
-  <text class="heading" x="64" y="568">Festen Prüfcorpus sammeln · validation_seeds getrennt von Trainings- und Test-Seeds</text>
-  <text class="small" x="64" y="595">Je Seed eine echte Salabim-Episode mit dem Anfangsnetzstand; mindestens 2, standardmäßig 3 Seeds.</text>
-  <text class="small" x="64" y="621">Anfang / Mitte / Ende jeder Episode: feste Fensterlänge max(sequence_length, imagination_horizon), ggf. kürzer.</text>
-  <text class="small" x="64" y="646">Weltmodell-Anfangsfehler messen. Dieselben Prüffenster werden nach jeder Lernrunde erneut verwendet.</text>
+  <text class="heading" x="64" y="568">Weltmodell vor dem Lernen prüfen</text>
+  <text class="small" x="64" y="595">Mit validation_seeds echte Salabim-Prüfepisoden sammeln.</text>
+  <text class="small" x="64" y="621">Die Vorhersagen des Weltmodells mit diesen echten Ergebnissen vergleichen.</text>
+  <text class="small" x="64" y="646">Nach jeder Lernrunde dieselben Prüfepisoden erneut verwenden; bei dieser Prüfung wird nicht gelernt.</text>
   <path class="wire" d="M640 660V690"/>
   <rect class="own" x="44" y="690" width="1192" height="120" rx="8"/>
-  <text class="heading" x="64" y="718">Anfangs-Actor in Salabim auswerten · reservierte evaluation_seeds</text>
-  <text class="small" x="64" y="745">Mindestens 2 Test-Seeds; deterministische Aktionswahl. Ergebnisse pro Seed merken: Reward, Kosten, Abschluss.</text>
-  <text class="small" x="64" y="771">Diese Testdaten gelangen weder ins Lern-Dataset noch in den Weltmodell-Prüfcorpus.</text>
-  <text class="small" x="64" y="796">Nach der letzten Runde wird der finale Actor auf denselben Test-Seeds verglichen.</text>
+  <text class="heading" x="64" y="718">Actor vor dem Lernen in Salabim testen</text>
+  <text class="small" x="64" y="745">Mit evaluation_seeds neue Salabim-Episoden ausführen; der Actor wählt die Aktionen.</text>
+  <text class="small" x="64" y="771">Ergebnisse speichern: Belohnung, Kosten und ob alle Jobs fertig wurden.</text>
+  <text class="small" x="64" y="796">Nach dem Training mit denselben Seeds wiederholen: Actor vor dem Training gegen Actor nach dem Training.</text>
   <path class="wire" d="M640 840V870"/>
 
   <rect class="frame" x="8" y="870" width="1264" height="2820" rx="16"/>

@@ -56,7 +56,7 @@
   <text class="heading" x="64" y="568">Weltmodell vor dem Lernen prüfen</text>
   <text class="small" x="64" y="595">Mit validation_seeds echte Salabim-Prüfepisoden sammeln.</text>
   <text class="small" x="64" y="621">Die Vorhersagen des Weltmodells mit diesen echten Ergebnissen vergleichen.</text>
-  <text class="small" x="64" y="646">Nach jeder Lernrunde dieselben Prüfepisoden erneut verwenden; bei dieser Prüfung wird nicht gelernt.</text>
+  <text class="small" x="64" y="646">Nach jedem Weltmodell-Training dieselben Prüfepisoden erneut verwenden; bei dieser Prüfung wird nicht gelernt.</text>
   <path class="wire" d="M640 660V690"/>
   <rect class="own" x="44" y="690" width="1192" height="120" rx="8"/>
   <text class="heading" x="64" y="718">Actor vor dem Lernen in Salabim testen</text>

@@ -2908,9 +2908,9 @@ Es gibt zwei getrennte Lernverfahren:
 - **[Monte Carlo](#was-lernt-reinforce):** Tianshous fertiger REINFORCE-Algorithmus
   trainiert den Actor direkt aus vollständigen Salabim-Episoden. Er lernt kein
   Modell der Fabrik.
-- **[Dreamer](#dreamer-mit-einem-gelernten-weltmodell-lernen):** Lernt zunächst
-  ein Ersatzmodell aus Salabim-Episoden. Danach lernen Actor und Critic mit
-  vorhergesagten Verläufen dieses Modells.
+- **[Dreamer](#dreamer-mit-einem-gelernten-weltmodell-lernen):** Wiederholt
+  echte Salabim-Datensammlung, Weltmodell-Lernen und Actor-/Critic-Lernen mit
+  vorhergesagten Verläufen. Der verbesserte Actor sammelt danach neue Erfahrungen.
 
 Die Dateien liegen getrennt in `Control/RLPolicy/MonteCarlo` und
 `Control/RLPolicy/Dreamer`. Beide verwenden die Simulationsanbindung aus
@@ -2926,11 +2926,11 @@ Schema-6-Kodierung müssen neu trainiert werden.
 | [MonteCarloPolicy.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Actor für die Dict-Beobachtung, Kandidaten und Aktionsmaske. |
 | [MonteCarloModel.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py) | Enthält den Ablauf in `learn(total_episodes)`: Training vorbereiten, Episoden sammeln und lernen lassen, Abschlusskennzahlen zählen, Prozesse schließen. Lädt und speichert außerdem die Netzgewichte. |
 | [MonteCarloTraining.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erstellt Lernalgorithmus, Simulationsprozesse, Episodensammler und Tianshou-Trainer. Prüft, dass nur vollständige Episoden zum Lernen verwendet werden. |
-| [DreamerModel.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerModel.py) | Steuert die Sammlung echter Episoden, das Lernen und Prüfen des Weltmodells und das anschließende Lernen im Ersatzmodell. |
+| [DreamerModel.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerModel.py) | Wiederholt Sammel- und Lernrunden, vergleicht feste Weltmodell-Prüffälle und wertet Anfangs-/Endpolicy in Salabim aus. |
 | [DreamerNetworks.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerNetworks.py) | Enthält Weltmodell, Actor und Critic für Dreamer. |
 | [DreamerInference.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerInference.py) | Enthält die gemeinsame Vorhersage und das schlanke Worker-Netz zur Aktionsauswahl, ohne Critic, Decoder und Optimierer. |
 | [DreamerEpisodeRunner.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerEpisodeRunner.py) | Sammelt echte Episoden in getrennten Simulationsprozessen. Die Worker wählen Aktionen mit dem schlanken Vorhersagenetz auf CUDA. |
-| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Lern-Episoden auf Festplatte speichern bzw. eine Prüfepisode getrennt im RAM halten; daraus zusammenhängende Lern- bzw. Prüffenster liefern. |
+| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Alle Lern-Episoden rundenübergreifend auf Festplatte speichern bzw. mehrere feste Prüfepisoden getrennt im RAM halten. |
 | [EpisodeWindowSampling.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeWindowSampling.py) | Gemeinsame Auswahl der Lernfenster für beide Speicherarten. Der Episodenanfang bleibt zur Rekonstruktion des Gedächtnisses erhalten. |
 | [train_rl_policy.py](sources/tools/train_rl_policy.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
 | [monte_carlo_training.py](sources/tools/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
@@ -3353,6 +3353,13 @@ Dreamer verwendet drei Bestandteile:
 - **Critic:** Schätzt die spätere Belohnung eines internen Zustands und hilft
   beim Training des Actors.
 
+Die Netze und der Optimierer werden einmal aufgebaut und anschließend
+weitertrainiert. Nach jeder Sammelrunde schließen die Salabim-Worker;
+nach den zentralen Lernschritten starten neue Worker mit dem aktualisierten
+Netzstand. Ein fester Weltmodell-Prüfcorpus und echte Anfangs-/Endvergleiche
+auf getrennten Test-Seeds dokumentieren die Qualität, garantieren aber keine
+Verbesserung.
+
 [Ausführlicher Dreamer-Ablauf direkt nach Monte Carlo](#dreamer-trainingsablauf-mit-weltmodell-actor-und-critic)
 
 ### Training starten
@@ -3446,14 +3453,16 @@ py -3.12 -m venv .venv-dreamer
 Auch hier ist vor dem Start eine zu diesen Paketen passende CUDA-fähige
 PyTorch-Installation erforderlich. Eine reine CPU-Installation reicht nicht.
 
-Ein bewusst kleiner Funktionsversuch mit zwei echten Episoden:
+Ein bewusst kleiner Funktionsversuch mit zwei Lern-Episoden in zwei Runden:
 
 ```console
-.\.venv-dreamer\Scripts\python.exe sources/tools/train_rl_policy.py --algorithm dreamer --output rl_runs/dreamer --episodes 2 --workers 2 --batch-size 1 --sequence-length 4 --imagination-horizon 3 --world-model-updates 1 --imagination-updates 1 --device cuda
+.\.venv-dreamer\Scripts\python.exe sources/tools/train_rl_policy.py --algorithm dreamer --output rl_runs/dreamer --episodes 2 --episodes-per-round 1 --workers 2 --train-seeds 1 2 --validation-seeds 101 102 --evaluation-seeds 201 202 --batch-size 1 --sequence-length 4 --imagination-horizon 3 --world-model-updates 1 --imagination-updates 1 --device cuda
 ```
 
-Das ist **kein ausreichendes Training für eine gute Steuerung** und zwei
-Episoden sind nicht automatisch kurze Läufe. Die vollständige Schema-6-Beobachtung
+Das sind **8 echte Simulationsläufe zusätzlich zu den Baselines**: zwei
+Lern-Episoden, zwei feste Prüfepisoden und je zwei Testläufe für Anfangs- und
+Endpolicy. Das ist **kein ausreichendes Training für eine gute Steuerung**;
+wenige Episoden sind nicht automatisch kurze Läufe. Die vollständige Schema-6-Beobachtung
 ist groß; Dreamer speichert außerdem Folgebeobachtungen. Schon die reale
 Datensammlung kann deshalb mehrere Gigabyte Arbeitsspeicher und Plattenplatz
 benötigen. Budgets und Folgenlängen erst nach einer Laufzeit- und Speichermessung
@@ -3461,18 +3470,24 @@ erhöhen.
 
 | Dreamer-Einstellung | Standard | Bedeutung |
 | --- | --- | --- |
-| `--episodes` | `100`, mindestens `2` | Insgesamt gesammelte reale Episoden; eine bleibt zum Prüfen zurückgehalten. |
-| `--workers` | höchstens `4` | Parallele Salabim-Prozesse während der Datensammlung, höchstens so viele wie Episoden. |
+| `--episodes` | `100`, mindestens `2` | Gesamtzahl der Lern-Episoden über alle Runden. Prüf- und Testläufe kommen zusätzlich hinzu. |
+| `--episodes-per-round` | kleinere Zahl aus Workern und halbem Lernbudget, mindestens `1` | Höchstens so viele neue Lern-Episoden sammeln, dann lernen. Muss kleiner als `--episodes` sein; die letzte Runde darf kürzer sein. |
+| `--validation-seeds` | drei freie Seeds | Mindestens zwei feste Weltmodell-Prüfepisoden; getrennt von Trainings-, Baseline- und Test-Seeds. |
+| `--evaluation-seeds` | `TEST_SEEDS` aus der Anwendung | Mindestens zwei reservierte Test-Seeds; jeweils ein Salabim-Lauf mit Anfangs- und Endpolicy. Kein Lernen oder Auswählen eines Netzstands anhand dieser Ergebnisse. |
+| `--workers` | höchstens `4` | Parallele Salabim-Prozesse je Sammelrunde bzw. Prüf-/Testsammlung, höchstens so viele wie die dortigen Episoden. |
 | `--batch-size` | `1` | Erfahrungsfolgen je Lernschritt, nicht einzelne unabhängige Entscheidungen. |
 | `--sequence-length` | `32` | Zusammenhängende Entscheidungen je Lernfenster. |
 | `--imagination-horizon` | `15` | Vorausberechnete Schritte je vorgestelltem Verlauf. |
-| `--world-model-updates` | `10` | Lernschritte für das Weltmodell nach der Datensammlung. |
-| `--imagination-updates` | `10` | Anschließende Lernschritte für Actor und Critic im festen Weltmodell. |
+| `--world-model-updates` | `10` | Weltmodell-Gewichtsupdates **pro Runde** mit bisherigen und neuen Lern-Episoden. |
+| `--imagination-updates` | `10` | Actor-/Critic-Gewichtsupdates **pro Runde**; das Weltmodell bleibt nur während dieser Phase fest. |
 | `--learning-rate` | `0.0003` | Adam-Lernrate für die Dreamer-Netze. |
 
 `--episodes-per-update` gehört dagegen zur Monte-Carlo-Sammlung und bestimmt
 keine Dreamer-Lernphasen.
 Ohne `--output` verwendet Dreamer `rl_runs/dreamer`.
+Mit `N` Lern-Episoden, `V` Prüf-Seeds und `E` Test-Seeds sind es bei einem
+vollständigen Lauf **`N + V + 2*E` reale Episoden ohne Baselines**. Die zusätzlichen
+Prüf- und Testläufe sind im Manifest und Trainingsbericht separat ausgewiesen.
 
 ### Gespeicherte Dateien
 
@@ -3501,7 +3516,11 @@ Dreamer speichert dagegen `model.zip`: den SB3-Checkpoint mit Weltmodell,
 Actor, Critic und den zum Laden benötigten Netzparametern. Dazu kommen
 `manifest.json`, `training_report.json` und der Ordner `world_model_data`.
 Darin liegen die echten Lernfolgen als `episode_000001.pkl` usw. und die
-zurückgehaltene Prüfepisode als `validation_episode.pkl`.
+festen Prüfepisoden separat als `validation_*.pkl`. Die Dateiliste des
+Lern-Datasets enthält nur `episode_*.pkl`, keine Prüfdaten.
+`training_report.json` enthält außerdem `round_history` mit festen
+Weltmodell-Prüfwerten vor/nach jeder Runde und deren Deltas sowie
+`real_policy_evaluation` mit den gepaarten Anfangs-/Endergebnissen pro Test-Seed.
 ZIP- und Pickle-Dateien ebenfalls nur aus vertrauenswürdiger eigener Quelle
 laden. Alte Dreamer-Dateien vor Schema 6 sind nicht kompatibel.
 Das Dateiformat ist eine Speicherentscheidung: `.pt` macht Monte Carlo
@@ -4186,12 +4205,13 @@ Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
 ## Dreamer: Trainingsablauf mit Weltmodell, Actor und Critic
 
 Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
-mit Weltmodell, Actor und Critic.
+mit Weltmodell, Actor und Critic: einmal vorbereiten, wiederholt sammeln und
+lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
 
 <!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/79c2cb0f36183d9104b7aab8f3afe51a9cfd07b2/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/79c2cb0f36183d9104b7aab8f3afe51a9cfd07b2/docs/diagrams/dreamer-training.svg)
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/5c18e592818363ae195942082670421443217d53/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/5c18e592818363ae195942082670421443217d53/docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/79c2cb0f36183d9104b7aab8f3afe51a9cfd07b2/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/5c18e592818363ae195942082670421443217d53/docs/diagrams/dreamer-training.svg)
 
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das
@@ -4199,12 +4219,14 @@ Episodenbudget begrenzt. Jeder Worker führt seine eigene Episode aus und
 besitzt eine eigene Vorhersagenetz-Kopie. Diese Kopien können dieselbe GPU
 nutzen — vier Worker bedeuten nicht vier benötigte GPUs.
 
-**Die Aufrufnummern 1–6 beschreiben den Ablauf pro Worker**, keine globale
+**Die Aufrufnummern 1–6 beschreiben den Ablauf innerhalb einer Sammelrunde**, keine globale
 Reihenfolge zwischen den Workern. Die Schritte **3 und 4** bilden die
 Entscheidungsschleife bis zum Episodenende. Fertige Episoden gelangen
 unabhängig voneinander zur Ergebnisqueue; die Zentrale wartet nicht nach
-jedem Schritt auf alle Worker. Erst nach der vollständigen Sammlung und
-dem Beenden der Sammel-Worker beginnen die Lernphasen.
+jedem Schritt auf alle Worker. Nach dem Rundenbudget werden diese Worker
+geschlossen und die zentralen Netze weitertrainiert. Die nächste Runde
+erhält neue Worker-Kopien des aktualisierten Netzstands — nicht neu
+initialisierte zentrale Netze.
 
 ### Begriffe: Rollout und Trajektorie
 
@@ -4232,95 +4254,107 @@ müssen kein natürliches Episodenende erreichen.
 
 ### Die Phasen im Dreamer-Diagramm
 
-1. **Reale Episoden sammeln:** `DreamerModel.learn()` ruft
-   `_collect_episodes()` auf. Diese Methode organisiert die Sammlung im
-   zentralen Trainingsprozess. Zuerst werden die Speicher vorbereitet;
-   danach folgen die Aufrufe **1–6 aus dem Diagramm**:
+**Einmal vor der ersten Runde:** `DreamerModel.learn()` legt
+`EpisodeFileDataset(data_directory)` für **alle `N` Lern-Episoden** an.
+`data_directory` ist verpflichtend; es gibt keine RAM-Alternative für die
+Lerndaten. Dazu kommt ein getrennter
+`EpisodeReplayBuffer(len(validation_seeds), sys.maxsize)` für mehrere feste
+Prüfepisoden. `sys.maxsize` reserviert keinen RAM vorab.
+`_collect_validation_episodes(...)` erzeugt diese echten Salabim-Verläufe
+einmal mit dem Anfangsnetzstand. Sie bleiben im RAM und separat als
+`validation_*.pkl` erhalten; sie werden nie ins Lern-Dataset aufgenommen.
+Ihre Seeds unterscheiden sich von Trainings-, Baseline- und Test-Seeds.
+Anfang, Mitte und Ende jeder Prüfepisode liefern feste Fenster mit einer
+Länge von höchstens `max(sequence_length, imagination_horizon)`; kurze
+Episoden ergeben weniger beziehungsweise kürzere Fenster.
+Damit wird zunächst der Anfangsfehler des Weltmodells gemessen.
 
-   - **Vorbereitung: zwei leere Speicher anlegen, noch keine Episode starten.**
-     `validation_replay = EpisodeReplayBuffer(1, sys.maxsize)` ist der
-     RAM-Speicher für genau eine Prüfepisode. Für die Lern-Episoden wird
-     `self.replay_buffer = EpisodeFileDataset(data_directory)` auf
-     Festplatte angelegt. **Es gibt nur diese beiden Speicher und keine
-     RAM-Alternative für die Lern-Episoden.** `data_directory` muss bei
-     `DreamerModel.learn(...)` als Datenordner angegeben werden.
-     `sys.maxsize` ist eine sehr große Übergangsobergrenze im Prüfspeicher,
-     keine vorab reservierte RAM-Menge.
+Außerdem wird der **Anfangs-Actor** vor dem Lernen auf den reservierten
+`evaluation_seeds` tatsächlich in Salabim ausgeführt. Diese Ergebnisse
+werden nur für den abschließenden Vergleich aufbewahrt, nicht für Lernen,
+Rundenzahl oder Modellwahl verwendet.
 
-   - **1 · Worker starten.** `_collect_episodes()` erstellt den
-     `DreamerEpisodeRunner` und ruft dessen `start(...)` auf. Dieser startet
-     getrennte Worker-Prozesse. Jeder erzeugt einen `EpisodeSeedWrapper` um
-     seine `SpineRLEnv` und eine eigene `DreamerInferencePolicy` auf CUDA.
-     Deren Encoder, Zustandsnetze und Actor-Scorer erhalten denselben festen
-     Netzstand. Während der gesamten Sammlung werden keine Gewichte verändert.
-     Die Netzkopien können dieselbe physische GPU verwenden.
+**Danach werden diese vier Phasen wiederholt:**
 
-   - **2 · Eine Episode im Worker starten.** Der Worker reserviert eine
-     Episode aus dem gemeinsamen Budget und setzt sein Netzgedächtnis auf
-     `None`. `environment.reset()` läuft durch den `EpisodeSeedWrapper` zur
-     `SpineRLEnv`: Der Wrapper wählt den nächsten Trainings-Simulationsseed,
-     und die innere Umgebung startet den Salabim-Simulationsthread auf der
-     CPU. Zurück kommt die erste kodierte Beobachtung mit `context`,
-     `entities` und `candidates`.
+1. **Neue reale Lern-Episoden sammeln.** Pro Runde werden höchstens
+   `episodes_per_round` neue Episoden gesammelt; die letzte Runde darf
+   kürzer sein. Der aktuelle Actor entscheidet dabei selbst in Salabim.
+   Die Aufrufe **1–6 im Sammelbereich** bedeuten:
 
-   - **3 · Einen Kandidaten auswählen.** Der Worker ruft
-     `policy.predict(observation, state=recurrent_state, deterministic=False)`
-     auf. Seine eigene `DreamerInferencePolicy` verarbeitet die aktuelle
-     Beobachtung und das bisherige Netzgedächtnis. Sie liefert einen
-     Kandidatenindex und das aktualisierte Gedächtnis zurück.
+   - **1 · Worker starten.** `_collect_episodes(...)` verwendet
+     `_run_episodes(...)` und einen neuen `DreamerEpisodeRunner`. Jeder
+     Worker erzeugt `EpisodeSeedWrapper(SpineRLEnv)` auf der CPU und eine
+     CUDA-Kopie von `DreamerInferencePolicy`. Alle Kopien erhalten den
+     **aktuellen** Encoder-, Zustandsnetz- und Actor-Stand samt Policy-Version.
+     Während dieser Sammlung bleiben ihre Gewichte unverändert; mehrere
+     Kopien dürfen dieselbe physische GPU nutzen.
 
-   - **4 · Den Index in der Umgebung ausführen.** Der Worker ruft
-     `environment.step(index)` auf. Über den Wrapper und `SpineRLEnv` gelangt
-     die Auswahl zur wartenden Simulation. Zurück kommen die nächste
-     Beobachtung, Belohnung, `terminated`, `truncated` und `info`. Der Worker
-     merkt sich Aktion, Belohnung, Endflags und Folgebeobachtung.
+   - **2 · Eine Episode starten.** Ein globales Ticket ordnet den
+     Simulationsseed zu, unabhängig vom Tempo oder der Nummer des Workers.
+     Das Netzgedächtnis wird auf `None` gesetzt. `environment.reset(seed=...)`
+     läuft durch den für Dreamer entsprechend eingerichteten Seed-Wrapper;
+     `SpineRLEnv` startet den Salabim-Simulationsthread. Zurück kommt die
+     erste kodierte Beobachtung mit `context`, `entities` und `candidates`.
+
+   - **3 · Kandidatenindex wählen.** `policy.predict(..., deterministic=False)`
+     verarbeitet Beobachtung und bisheriges Gedächtnis. Zurück kommen ein
+     gültiger Kandidatenindex und das neue Gedächtnis.
+
+   - **4 · Die Auswahl ausführen.** `environment.step(index)` übergibt den
+     Index an die Simulation. Der Worker erhält Folgebeobachtung, Reward,
+     Endflags und `info` und merkt sich den Übergang.
      **3 und 4 wiederholen sich bis zum Episodenende.**
 
-   - **5 · Die vollständige Episode zurückgeben.** Erst jetzt sendet der
-     Worker den ganzen Verlauf über die Ergebnisqueue an den zentralen
-     Runner: bei `T` Schritten sind das `T` Aktionen, Belohnungen und
-     Endflags sowie `T+1` Beobachtungen einschließlich der Anfangsbeobachtung.
-     `get_completed()` liefert die nächste eingetroffene fertige Episode,
-     nicht zwingend zuerst die von Worker 0. Ein Worker kann anschließend
-     eine weitere Episode reservieren, ohne auf die anderen zu warten.
-     `total_episodes` gilt **für alle Worker zusammen**, nicht pro Worker.
+   - **5 · Ganze Episode zurückgeben.** Die Ergebnisqueue enthält bei `T`
+     Schritten `T` Aktionen, Belohnungen und Endflags sowie `T+1` Beobachtungen.
+     `get_completed()` liest fertige Episoden in Ankunftsreihenfolge, nicht
+     in Worker-Reihenfolge. Solange das gemeinsame Rundenbudget reicht,
+     darf ein Worker bereits eine weitere Episode beginnen.
 
-   - **6 · Lern- und Prüfepisode getrennt speichern.** Die Zentrale hält
-     genau eine vor dem Episodenstart festgelegte Episode in
-     `validation_replay` zurück. Die Auswahl erfolgt über `collection_ticket`,
-     nicht danach, welche Episode zuletzt fertig wird. Die übrigen
-     `N−1` Episoden gelangen bei einer vollständigen Sammlung über
-     `_record_episode(...)` in das `EpisodeFileDataset` im übergebenen
-     Datenordner. Das Trainingsskript verwendet dafür `world_model_data/`;
-     die Prüfepisode wird zusätzlich separat als
-     `validation_episode.pkl` gespeichert. Sie gehört nie zu den Lerndaten.
+   - **6 · An dasselbe Lern-Dataset anhängen.** Jede so gesammelte Episode
+     wird über `_record_episode(...)` als neue `episode_*.pkl` gespeichert.
+     Ältere Lern-Episoden bleiben erhalten. Es wird nicht pro Runde ein neues
+     Dataset angelegt und keine dieser Lern-Episoden zur Prüfung umgewidmet.
 
-   Nach der vollständigen Sammlung werden die Worker geschlossen.
-   **Erst danach beginnt Phase 2** mit den gespeicherten Lern-Episoden;
-   während Phase 1 findet noch kein Weltmodell-, Actor- oder Critic-Training statt.
+   Nach dem Rundenbudget schließen diese Worker. Erst dann beginnt die
+   zentrale Lernphase; Sammeln und Lernen laufen hier nicht gleichzeitig.
 
-2. **Weltmodell lernen:** `_learn_offline_updates("world_model", ...)` ruft
-   `policy.train_world_model(windows)` auf. Das Weltmodell lernt aus Fenstern
-   der gespeicherten realen Erfahrungsfolgen. Actor und Critic werden dabei
-   noch nicht angepasst.
-3. **Vorhersagen prüfen:** `_validate_world_model(...)` verwendet die
-   getrennt zurückgehaltene reale Episode, ohne Gewichte zu verändern.
-   An ihr werden die Vorhersagefehler gemessen.
-   Ihr Seed kann auch in den Lerndaten vorkommen; getrennt ist hier die
-   konkrete Episode. Für den abschließenden Salabim-Vergleich werden dagegen
-   bisher nicht verwendete Test-Seeds reserviert.
-4. **Actor und Critic trainieren:** `_learn_offline_updates("imagination", ...)`
-   ruft `policy.train_imagination(windows)` auf. Gespeicherte reale Verläufe
-   liefern die internen Startzustände. Danach sagt das Weltmodell Kandidaten,
-   Folgezustände und Belohnungen voraus; der Actor wählt vorgestellte Aktionen
-   und der Critic bewertet die vorgestellten Zustände. Die Weltmodellgewichte
-   bleiben fest. **Diese Lernphase startet keine neuen Salabim-Episoden.**
-5. **Speichern und in Salabim vergleichen:** Nach `learn()` speichert
-   `tools/dreamer_training.py` das Modell als `model.zip` und schreibt
-   `training_report.json`. Ein eigener Aufruf von `evaluate_rl_policy.py`
-   prüft die trainierte Steuerung auf getrennten Test-Seeds. Dieser Test
-   gehört nicht mehr zu `DreamerModel.learn()`. Erst diese Ergebnisse
-   zeigen, ob sie tatsächlich günstigere Produktionsergebnisse erzielt.
+2. **Weltmodell weitertrainieren.**
+   `_learn_offline_updates("world_model", ...)` ruft
+   `policy.train_world_model(windows)` für `world_model_updates` Updates
+   **pro Runde** auf. Fenster werden aus den bisherigen und neuen
+   Lern-Episoden gezogen. Actor und Critic werden dabei nicht verändert.
+
+3. **Auf denselben festen Prüffällen vergleichen.**
+   `_validate_world_model(...)` verwendet nach jeder Weltmodell-Lernphase
+   dieselben Anfangs-/Mitte-/Endfenster jeder Prüfepisode. Es verändert
+   keine Gewichte. `round_history` speichert die Werte vor und nach der
+   Runde sowie `validation_delta = nachher - vorher`. Kleinere Fehlerwerte
+   sind günstiger; höhere Masken-Precision/-Recall sind günstiger.
+   Die unterschiedlichen Kennzahlen werden nicht zu einem vermeintlichen
+   universellen Qualitätsscore zusammengerechnet.
+
+4. **Actor und Critic im Weltmodell weitertrainieren.**
+   `_learn_offline_updates("imagination", ...)` ruft
+   `policy.train_imagination(windows)` für `imagination_updates` Updates
+   **pro Runde** auf. Echte Lern-Episoden liefern interne Startzustände;
+   danach erzeugt das Weltmodell vorgestellte Folgezustände, Belohnungen,
+   Kandidaten und Masken. Nur während dieser Actor-/Critic-Updates bleibt
+   das Weltmodell fest. `policy_version` wird erhöht; solange das Lernbudget
+   nicht ausgeschöpft ist, folgt wieder **Phase 1 mit dem verbesserten Netz**.
+   Die zentralen Netze und der Optimierer werden dabei nicht neu aufgebaut.
+
+**Abschluss außerhalb der Rundenschleife:** Der finale Actor wird auf
+**denselben `evaluation_seeds` wie der Anfangs-Actor** deterministisch in
+Salabim ausgeführt. Der Bericht vergleicht pro Seed Belohnung, globale
+Kosten und erfolgreiche Abschlüsse. Ein Kostenmittelwert wird je Policy
+nur ausgewiesen, wenn alle ihre Testläufe vollständig abgeschlossen sind.
+Die mittlere Kostendifferenz setzt vollständige Läufe beider Policies voraus;
+Zeitlimits dürfen keinen scheinbar günstigen Kostenvergleich erzeugen.
+Danach findet anhand dieser Testdaten kein Lernen und keine Auswahl eines
+Netzstands statt. `tools/dreamer_training.py` speichert `model.zip` und
+`training_report.json`. Ein eigener Aufruf von `evaluate_rl_policy.py`
+kann anschließend zusätzlich mit Zufall und Heuristik vergleichen.
 
 **Lernfenster und Gewichtsupdates im Diagramm:** `batch_size` ist hier die
 Anzahl der Fenster pro Update. Der eigentliche Lernabschnitt jedes Fensters
@@ -4335,18 +4369,23 @@ Dreamer nutzt hier nicht Tianshous `OnPolicyTrainer`, `Collector` oder
 `Reinforce`-Klasse. Der TorchRL-Loss für den Actor verwendet aber ebenfalls
 einen REINFORCE-Schätzer, zusammen mit dem Critic und vorgestellten Verläufen.
 
-Die Prüfung misst sowohl einzelne nächste Zustände (`one_step_*`) als auch
+Die Weltmodellprüfung misst sowohl einzelne nächste Zustände (`one_step_*`) als auch
 mehrere aufeinanderfolgende Vorhersagen ohne Korrektur durch echte
 Beobachtungen (`open_loop_*`). Beide verwenden die gespeicherten echten
 Aktionen. Gemessen werden Beobachtungs- und Kandidatenfehler, Belohnung,
-Fortsetzung und Aktionsmaske. Das ist noch kein Nachweis, dass frei gewählte
-vorgestellte Fabrikabläufe zuverlässig sind. Es gibt keine automatische
-Freigabegrenze für die Modellqualität.
+Fortsetzung und Aktionsmaske. **Der feste Prüfcorpus stammt aus Verläufen der
+Anfangspolicy.** Sinkende Fehler darauf beweisen nicht, dass auch alle später
+neu erreichten Zustände oder frei gewählten Aktionsfolgen korrekt vorhergesagt
+werden. Eine kleine gemittelte Beobachtungs-MSE allein reicht insbesondere
+nicht: Belohnung, Episodenende und gültige Kandidatenmasken müssen getrennt
+betrachtet werden. Es gibt keine automatische Freigabegrenze oder
+Checkpointauswahl und keine garantierte Qualitätssteigerung.
 
 **Das Ersatzmodell ist keine GPU-Version von Salabim.** Es ist eine gelernte
-Annäherung, die auch falsche Abläufe vorhersagen kann. Die Schritte nach der
-Datensammlung benötigen keine neuen Salabim-Läufe; daraus folgt aber keine
-Garantie für kürzeres Gesamttraining oder eine bessere Steuerung. Beide
+Annäherung, die auch falsche Abläufe vorhersagen kann. Die einzelnen
+Gewichtsupdates laufen ohne Salabim, aber zwischen den Lernrunden werden
+gezielt neue echte Episoden gesammelt. Daraus folgt keine Garantie für
+kürzeres Gesamttraining oder eine bessere Steuerung. Beide
 Verfahren müssen mit vergleichbaren Budgets und denselben getrennten
 Test-Seeds in der echten Simulation verglichen werden.
 
@@ -4397,12 +4436,12 @@ von `DreamerPolicy` zusammengefasst.
 
 | Datei | Zuständigkeit |
 |---|---|
-| `DreamerModel.py` | Gesamtmodell verwalten; reale Episodensammlung, Weltmodell-Lernen, Prüfung und Actor-/Critic-Lernen koordinieren. |
+| `DreamerModel.py` | Gesamtmodell und wiederholte Sammel-/Lernrunden verwalten; feste Weltmodellprüfung und echten Anfangs-/Endvergleich koordinieren. |
 | `DreamerEpisodeRunner.py` | Worker starten, vollständige reale Episoden einsammeln und die Worker schließen. |
 | `DreamerInference.py` | Beobachtungen und rekurrentes Gedächtnis verarbeiten; reale Aktionen vorhersagen. |
 | `DreamerNetworks.py` | `DreamerPolicy` mit Weltmodell, Actor, Critic und deren Lernberechnungen bereitstellen. |
 | `EpisodeFileDataset.py` | Ganze Episoden auf der **Festplatte** speichern und Lernfenster daraus laden. |
-| `EpisodeReplayBuffer.py` | Die eine Prüfepisode getrennt im **RAM** halten und Fenster für die Weltmodellprüfung liefern. |
+| `EpisodeReplayBuffer.py` | Mehrere feste Prüfepisoden getrennt im **RAM** halten und deren Weltmodellprüfung ermöglichen. |
 | `EpisodeWindowSampling.py` | Episoden prüfen und Lernfenster einschließlich des benötigten Vorlaufs auswählen. |
 
 `SequenceReplay.py` bleibt ausschließlich als kleiner Verweis auf

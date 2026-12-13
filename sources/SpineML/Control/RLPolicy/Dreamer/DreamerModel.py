@@ -223,13 +223,15 @@ class DreamerModel(BaseAlgorithm):
             self.phase_elapsed_seconds[phase] = perf_counter() - started_at
 
     def learn(
-        self, total_episodes, callback=None, *, world_model_updates=10,
-        imagination_updates=10, phase_callback=None, data_directory=None,
+        self, total_episodes, callback=None, *, data_directory,
+        world_model_updates=10, imagination_updates=10, phase_callback=None,
     ):
-        """Sammelt zuerst Daten und trainiert danach ohne weitere Salabim-Aufrufe."""
+        """Speichert Lern-Episoden auf Festplatte und lernt danach ohne weitere Salabim-Aufrufe."""
         total_episodes = positive_integer("total_episodes", total_episodes)
         if total_episodes < 2:
             raise ValueError("Die getrennten Dreamer-Phasen benötigen mindestens zwei Episoden: Lernen und Prüfung.")
+        if data_directory is None:
+            raise ValueError("data_directory muss einen Ordner für die Lern-Episoden angeben.")
         world_model_updates = positive_integer("world_model_updates", world_model_updates)
         imagination_updates = positive_integer("imagination_updates", imagination_updates)
         if not self.environment_creators:
@@ -255,10 +257,7 @@ class DreamerModel(BaseAlgorithm):
     def _collect_episodes(self, total_episodes, callback, phase_callback, data_directory):
         """Sammelt reale Episoden und hält eine davon für die Weltmodellprüfung zurück."""
         validation_replay = EpisodeReplayBuffer(1, sys.maxsize)
-        if data_directory is None:
-            self.replay_buffer = EpisodeReplayBuffer(total_episodes, sys.maxsize)
-        else:
-            self.replay_buffer = EpisodeFileDataset(data_directory)
+        self.replay_buffer = EpisodeFileDataset(data_directory)
         started_at = perf_counter()
         self._report_phase("collection", 0, total_episodes, phase_callback)
         self._episode_runner = DreamerEpisodeRunner(
@@ -278,10 +277,9 @@ class DreamerModel(BaseAlgorithm):
                 validation_episode = episode["collection_ticket"] == total_episodes
                 if validation_episode:
                     validation_replay.add(episode)
-                    if data_directory is not None:
-                        path = Path(data_directory) / "validation_episode.pkl"
-                        with path.open("xb") as stream:
-                            pickle.dump(episode, stream, protocol=pickle.HIGHEST_PROTOCOL)
+                    path = self.replay_buffer.directory / "validation_episode.pkl"
+                    with path.open("xb") as stream:
+                        pickle.dump(episode, stream, protocol=pickle.HIGHEST_PROTOCOL)
                 if not self._record_episode(episode, callback, store_in_replay=not validation_episode):
                     self.training_phase = "cancelled"
                     return validation_replay

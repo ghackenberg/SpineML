@@ -39,25 +39,19 @@
 
   <rect class="own" x="44" y="236" width="1192" height="282" rx="8"/>
   <text class="heading" x="64" y="264">Vorbereitung · Speicher zentral in DreamerModel._collect_episodes(...) anlegen</text>
-  <rect class="own" x="60" y="282" width="402" height="176" rx="6"/>
+  <rect class="own" x="60" y="282" width="520" height="176" rx="6"/>
   <text class="heading" x="76" y="309">Immer: Prüfspeicher im RAM</text>
   <text class="mono" x="76" y="338">validation_replay =</text>
   <text class="mono" x="76" y="362">EpisodeReplayBuffer(1, sys.maxsize)</text>
   <text class="small" x="76" y="390">Für genau eine vollständige Prüfepisode.</text>
   <text class="small" x="76" y="414">Nicht für die Gewichtsupdates.</text>
-  <rect class="own" x="482" y="282" width="416" height="176" rx="6"/>
-  <text class="heading" x="500" y="309">EpisodeFileDataset · Festplatte</text>
-  <text class="mono" x="500" y="338">self.replay_buffer =</text>
-  <text class="mono" x="500" y="362">EpisodeFileDataset(data_directory)</text>
-  <text class="small" x="500" y="390">Normaler Trainingsaufruf: Ordner angegeben.</text>
-  <text class="small" x="500" y="414">Zunächst leer; wird in Schritt 6 befüllt.</text>
-  <rect class="own" x="918" y="282" width="302" height="176" rx="6"/>
-  <text class="heading" x="934" y="309">Alternative: RAM-Speicher</text>
-  <text class="mono" x="934" y="338">data_directory is None</text>
-  <text class="mono" x="934" y="362">EpisodeReplayBuffer(</text>
-  <text class="mono" x="934" y="386"> total_episodes, sys.maxsize)</text>
-  <text class="small" x="934" y="414">Statt Dateispeicher, nicht zusätzlich.</text>
-  <text class="small" x="64" y="490">Nur zwei Speicher: Prüf-RAM plus Datei- ODER RAM-Lernspeicher. Alle zunächst leer; keine RAM-Vorabreservierung.</text>
+  <rect class="own" x="604" y="282" width="616" height="176" rx="6"/>
+  <text class="heading" x="620" y="309">EpisodeFileDataset · Lern-Episoden auf Festplatte</text>
+  <text class="mono" x="620" y="338">self.replay_buffer =</text>
+  <text class="mono" x="620" y="362">EpisodeFileDataset(data_directory)</text>
+  <text class="small" x="620" y="390">data_directory ist Pflicht; keine RAM-Alternative für Lerndaten.</text>
+  <text class="small" x="620" y="414">Zunächst leer; wird in Schritt 6 befüllt.</text>
+  <text class="small" x="64" y="490">Genau zwei Speicher: eine Prüfepisode im RAM und Lern-Episoden auf Festplatte. Beide sind zunächst leer.</text>
   <path class="wire" d="M640 518V556"/>
   <text class="small" x="660" y="543">danach Worker starten</text>
 
@@ -175,7 +169,7 @@
   <text class="heading" x="64" y="1120">6 EpisodeFileDataset · Lern-Episoden auf Festplatte speichern</text>
   <text class="small" x="64" y="1147">self.replay_buffer: derselbe vor dem Workerstart angelegte Dateispeicher.</text>
   <text class="small" x="64" y="1174">Die Zentrale speichert N−1 Lern-Episoden als world_model_data/episode_*.pkl.</text>
-  <text class="small" x="64" y="1196">Nur im RAM-Pfad: EpisodeReplayBuffer statt EpisodeFileDataset.</text>
+  <text class="small" x="64" y="1196">Dateien für Phase 2 und 4 aufbewahren; beim Speichern noch keine Gewichtsupdates.</text>
   <path class="collect" d="M244 1030V1092"/>
   <text class="small collect-label" x="64" y="1067">6 zuordnen und speichern</text>
 
@@ -191,7 +185,7 @@
   <text class="heading" x="64" y="1279">Nach Phase 1 · EpisodeFileDataset für das Lernen in Phase 2 und 4 lesen</text>
   <text class="mono" x="64" y="1305">sample_sequences(batch_size, sequence_length) → Positionen wählen → benötigte Episoden laden → Fenster bilden</text>
   <text class="small" x="64" y="1328">Fenster je aus einer Episode; Vorlauf ab Reset baut das Gedächtnis auf. Ein Batch kann mehrere Episoden enthalten.</text>
-  <text class="small" x="64" y="1349">Erst nach Schließen aller Sammel-Worker. Im RAM-Pfad: gleicher Aufruf am EpisodeReplayBuffer.</text>
+  <text class="small" x="64" y="1349">Erst nach Schließen aller Sammel-Worker. Die Lern-Episoden bleiben für beide Lernphasen erhalten.</text>
   <path class="wire" d="M414 1207V1250"/>
   <text class="small" x="435" y="1246">gespeicherte Abschnitte auswählen</text>
   <text class="small" x="44" y="1382">Aufrufnummern: 1 beim Workerstart; 2–5 je Episode; 3–4 wiederholen sich bis zum Episodenende.</text>
@@ -234,7 +228,7 @@
   <text class="small center" x="1085" y="1247">Update-Ablauf siehe unten</text>
   <path class="wire" d="M990 1138V1152H470V1170"/>
   <path class="learn" d="M899 1213H934"/>
-  <text class="small" x="44" y="1279">Liest Lern-Episoden aus EpisodeFileDataset (RAM-Alternative: EpisodeReplayBuffer).</text>
+  <text class="small" x="44" y="1279">EpisodeFileDataset liefert gespeicherte Lern-Episoden als Lernfenster.</text>
   <text class="small" x="44" y="1301">world_model_updates Updates. Actor und Critic bleiben unverändert; keine neuen Salabim-Läufe.</text>
   <path class="wire" d="M640 1314V1340"/>
 

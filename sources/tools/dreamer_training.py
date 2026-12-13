@@ -1,4 +1,4 @@
-"""Sammelt Salabim-Episoden und startet danach die getrennten Dreamer-Lernphasen."""
+"""Wechselt zwischen echten Salabim-Erfahrungen und Dreamer-Lernrunden."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
         environment_creators.append(EnvironmentCreator(
             context["model_file"], context, context["environment"],
             tuple(args.train_seeds), worker_number,
+            use_supplied_seed=True,
         ))
     environment = environment_creators[0]()
     try:
@@ -54,18 +55,28 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
         "artifact_context": context,
         "baseline": baseline_report,
         "train_seeds": args.train_seeds,
+        "validation_seeds": args.validation_seeds,
         "evaluation_seeds": args.evaluation_seeds,
         "workers": active_workers,
         "requested_workers": args.workers,
         "requested_episodes": args.episodes,
+        "episode_budget": {
+            "learning": args.episodes,
+            "world_model_validation": len(args.validation_seeds),
+            "initial_policy_evaluation": len(args.evaluation_seeds),
+            "final_policy_evaluation": len(args.evaluation_seeds),
+            "total_without_baseline": args.episodes + len(args.validation_seeds) + 2 * len(args.evaluation_seeds),
+        },
         "policy_kwargs": model.policy_kwargs,
         "hyperparameters": {
             "learning_rate": args.learning_rate,
             "batch_size": args.batch_size,
             "sequence_length": args.sequence_length,
             "imagination_horizon": args.imagination_horizon,
+            "episodes_per_round": args.episodes_per_round,
             "world_model_updates": args.world_model_updates,
             "imagination_updates": args.imagination_updates,
+            "updates_are_per_round": True,
             "gamma": 1.0,
             "seed": args.seed,
         },
@@ -73,9 +84,12 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
         "runtime": runtime,
     }
     write_json(args.output / "manifest.json", manifest)
-    print(f"Dreamer: {args.episodes} reale Episoden mit bis zu {active_workers} "
-          "Simulationsprozessen sammeln. Danach werden die Worker beendet.", flush=True)
-    print("Weltmodell, Actor und Critic werden anschließend auf CUDA trainiert.", flush=True)
+    print(f"Dreamer: {args.episodes} Lern-Episoden in Runden mit höchstens {args.episodes_per_round} "
+          f"neuen Episoden und bis zu {active_workers} Simulationsprozessen.", flush=True)
+    print(f"Zusätzlich: {len(args.validation_seeds)} feste Weltmodell-Prüfepisoden und "
+          f"2 × {len(args.evaluation_seeds)} Salabim-Testläufe für Anfangs- und fertigen Actor "
+          f"({manifest['episode_budget']['total_without_baseline']} Läufe ohne Baseline).", flush=True)
+    print("Nach jeder Sammlung werden die Worker geschlossen, zentral gelernt und neue Worker mit aktualisierten Gewichten gestartet.", flush=True)
 
     def report_phase(phase, completed, total, metrics):
         print(f"Dreamer {phase}: {completed}/{total}", flush=True)
@@ -91,8 +105,12 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
                 imagination_updates=args.imagination_updates,
                 phase_callback=report_phase,
                 data_directory=args.output / "world_model_data",
+                train_seeds=args.train_seeds,
+                validation_seeds=args.validation_seeds,
+                evaluation_seeds=args.evaluation_seeds,
+                episodes_per_round=args.episodes_per_round,
             )
-            status = "finished"
+            status = "cancelled" if model.training_phase == "cancelled" else "finished"
         except KeyboardInterrupt:
             status = "interrupted"
             print("Dreamer unterbrochen; aktuellen Netzstand speichern ...", flush=True)
@@ -107,6 +125,10 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "algorithm": "Dreamer",
             "error": error_message,
             "requested_episodes": args.episodes,
+            "episode_budget": manifest["episode_budget"],
+            "train_seeds": args.train_seeds,
+            "validation_seeds": args.validation_seeds,
+            "evaluation_seeds": args.evaluation_seeds,
             "episodes_collected": model.episodes_collected,
             "completed_episodes": model.completed_episodes,
             "truncated_episodes": model.truncated_episodes,
@@ -116,6 +138,10 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "imagination_updates": model.imagination_updates_completed,
             "last_train_metrics": model.last_train_metrics,
             "world_model_validation": model.last_validation_metrics,
+            "rounds_completed": model.rounds_completed,
+            "round_history": model.round_history,
+            "validation_episodes_collected": model.validation_episodes_collected,
+            "real_policy_evaluation": model.real_policy_evaluation,
             "training_phase": model.training_phase,
             "phase_elapsed_seconds": model.phase_elapsed_seconds,
             "baseline_elapsed_seconds": baseline_report["elapsed_seconds"],

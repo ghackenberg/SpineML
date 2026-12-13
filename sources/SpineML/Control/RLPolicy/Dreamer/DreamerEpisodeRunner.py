@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import BytesIO
 import multiprocessing
+from numbers import Integral
 import os
 import queue
 from time import perf_counter
@@ -25,6 +26,7 @@ def _send_result(results, message, abort):
 def _run_dreamer_worker(
     worker_id, factory, observation_space, action_space, policy_kwargs,
     seed, saved_parameters, version, results, abort, remaining_episodes,
+    total_episodes, episode_seeds, deterministic,
 ):
     environment = None
     failure = None
@@ -52,10 +54,19 @@ def _run_dreamer_worker(
                 # Eindeutige Nummer vor dem Start, unabhängig von der späteren Laufdauer.
                 collection_ticket = remaining_episodes.value
                 remaining_episodes.value -= 1
+            episode_number = total_episodes - collection_ticket
+            # Der Aktionszufall hängt von der Episode ab, nicht vom schnellsten Worker.
+            th.manual_seed((seed + episode_number) % (2**64))
             # Das rekurrente Gedächtnis beginnt für jede Episode wieder leer.
             recurrent_state = None
             started_at = perf_counter()
-            observation, reset_info = environment.reset()
+            if episode_seeds is None:
+                observation, reset_info = environment.reset()
+            else:
+                episode_seed = episode_seeds[episode_number]
+                observation, reset_info = environment.reset(seed=episode_seed)
+                if "episode_seed" in reset_info and reset_info["episode_seed"] != episode_seed:
+                    raise ValueError("Die Dreamer-Umgebung hat den vorgegebenen Episoden-Seed nicht verwendet.")
             # SpineRLEnv liefert bereits unabhängige Arrays. Dieser Verlauf
             # übernimmt sie; eine zweite tiefe Kopie ist nicht erforderlich.
             observations = [observation]
@@ -71,7 +82,7 @@ def _run_dreamer_worker(
                 if abort.is_set():
                     return
                 selected, recurrent_state = policy.predict(
-                    observation, state=recurrent_state, deterministic=False,
+                    observation, state=recurrent_state, deterministic=deterministic,
                 )
                 action = int(np.asarray(selected).item())
                 if not 0 <= action < action_space.n or not observation["candidates"]["mask"][action]:
@@ -84,6 +95,8 @@ def _run_dreamer_worker(
                 # Auch die letzte Folgebeobachtung gehört zum Verlauf: T Aktionen, T+1 Zustände.
                 observations.append(observation)
 
+            if episode_seeds is not None and "episode_seed" in info and info["episode_seed"] != episode_seed:
+                raise ValueError("Die Dreamer-Umgebung meldet am Episodenende einen abweichenden Seed.")
             episode_index += 1
             episode = {
                 "observations": observations,
@@ -92,7 +105,7 @@ def _run_dreamer_worker(
                 "terminals": terminals,
                 "truncations": truncations,
                 "policy_version": int(version),
-                "seed": info.get("episode_seed", reset_info.get("episode_seed")),
+                "seed": episode_seed if episode_seeds is not None else info.get("episode_seed", reset_info.get("episode_seed")),
                 "info": info,
                 "terminated": bool(terminated),
                 "truncated": bool(truncated),
@@ -140,11 +153,26 @@ class DreamerEpisodeRunner:
         self._started = False
         self._closed = False
 
-    def start(self, policy_state, version=0, *, total_episodes: int):
+    def start(
+        self, policy_state, version=0, *, total_episodes: int,
+        episode_seeds=None, deterministic=False,
+    ):
         if self._started or self._closed:
             raise RuntimeError("Dieser Episoden-Runner kann nur einmal gestartet werden.")
         if not isinstance(total_episodes, int) or isinstance(total_episodes, bool) or total_episodes < 1:
             raise ValueError("total_episodes muss eine positive ganze Zahl sein.")
+        if not isinstance(deterministic, bool):
+            raise ValueError("deterministic muss True oder False sein.")
+        if episode_seeds is not None:
+            episode_seeds = tuple(episode_seeds)
+            if len(episode_seeds) != total_episodes:
+                raise ValueError("Für jede Dreamer-Episode muss genau ein Simulations-Seed angegeben werden.")
+            if any(
+                isinstance(value, bool) or not isinstance(value, Integral) or not 0 <= value < 2**64
+                for value in episode_seeds
+            ):
+                raise ValueError("Dreamer-Episoden-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
+            episode_seeds = tuple(int(value) for value in episode_seeds)
         self._started = True
         self._worker_count = min(len(self.factories), total_episodes)
         try:
@@ -163,6 +191,7 @@ class DreamerEpisodeRunner:
                         worker_id, self.factories[worker_id], self.observation_space,
                         self.action_space, self.policy_kwargs, self.seed, saved_parameters, int(version),
                         self._results, self._abort, self._remaining_episodes,
+                        total_episodes, episode_seeds, deterministic,
                     ),
                 )
                 process.start()

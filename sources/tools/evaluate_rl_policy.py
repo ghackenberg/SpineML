@@ -61,9 +61,10 @@ def main() -> None:
             parser.error("Test-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
     if len(set(seeds)) != len(seeds):
         parser.error("Mindestens ein Test-Seed ist erforderlich; keine Duplikate verwenden.")
-    training_seeds = set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
+    training_seeds = (set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
+                      | set(manifest.get("validation_seeds", [])))
     if set(seeds) & training_seeds:
-        parser.error("Für diesen Vergleich sind nur Seeds außerhalb von Training und Baseline zulässig.")
+        parser.error("Für diesen Vergleich sind nur Seeds außerhalb von Training, Weltmodellprüfung und Baseline zulässig.")
     if not checkpoint.is_file():
         parser.error(f"Modell-Checkpoint fehlt: {checkpoint}")
     try:

@@ -329,7 +329,10 @@ def validate_training_context(
 
 class EpisodeSeedWrapper(gym.Wrapper):
 
-    def __init__(self, env: gym.Env, seeds: Iterable[int], worker_number: int = 0):
+    def __init__(
+        self, env: gym.Env, seeds: Iterable[int], worker_number: int = 0,
+        *, use_supplied_seed: bool = False,
+    ):
         super().__init__(env)
         
         
@@ -338,6 +341,9 @@ class EpisodeSeedWrapper(gym.Wrapper):
             raise ValueError("Die Worker-Nummer muss eine nichtnegative ganze Zahl sein.")
         self.worker_number = int(worker_number)
         self.episode_index = 0
+        if not isinstance(use_supplied_seed, bool):
+            raise ValueError("use_supplied_seed muss True oder False sein.")
+        self.use_supplied_seed = use_supplied_seed
 
     # Wählt den nächsten Trainings-Seed zyklisch aus der Liste und startet damit über die innere RL-Umgebung eine neue Episode.
     # Beispiel: self.seeds = (10, 20, 30).
@@ -345,7 +351,11 @@ class EpisodeSeedWrapper(gym.Wrapper):
     # Worker 1: Episode 1 mit Seed 20, Episode 2 mit Seed 30, Episode 3 mit Seed 10, danach wieder 20.
     # episode_index wird in step() am Episodenende erhöht, nicht hier in reset().
     def reset(self, *, seed=None, options=None):
-        episode_seed = self.seeds[(self.worker_number + self.episode_index) % len(self.seeds)]
+        if self.use_supplied_seed and seed is not None:
+            # Dreamer ordnet Seeds zentral den Episoden zu, unabhängig vom Worker-Tempo.
+            episode_seed = _validated_seeds((seed,))[0]
+        else:
+            episode_seed = self.seeds[(self.worker_number + self.episode_index) % len(self.seeds)]
         
         
         observation, info = self.env.reset(seed=episode_seed, options=options)
@@ -384,6 +394,7 @@ class EnvironmentCreator:
     seeds: tuple[int, ...] = (1,)
     worker_number: int = 0
     compact_info: bool = True
+    use_supplied_seed: bool = False
 
     def __call__(self):
         from .SpineRLEnv import SpineRLEnv
@@ -398,5 +409,6 @@ class EnvironmentCreator:
             environment,
             self.seeds,
             self.worker_number,
+            use_supplied_seed=self.use_supplied_seed,
         )
         return environment

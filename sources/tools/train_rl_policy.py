@@ -62,8 +62,11 @@ def parse_arguments():
     )
     common.add_argument(
         "--episodes", type=positive_int, default=100,
-        help="Gesamtzahl realer Simulationsepisoden; eine Episode ist ein Simulationslauf. "
-             "Sicherheitsabbrüche zählen mit, Baseline-Läufe nicht. Standard: 100.",
+        help=("Gesamtzahl echter Lern-Episoden über alle Runden. Prüfepisoden und der anfängliche/abschließende "
+              "Salabim-Test kommen zusätzlich hinzu; Sicherheitsabbrüche zählen mit. Standard: 100."
+              if selection.algorithm == "dreamer" else
+              "Gesamtzahl realer Simulationsepisoden; eine Episode ist ein Simulationslauf. "
+              "Sicherheitsabbrüche zählen mit, Baseline-Läufe nicht. Standard: 100."),
     )
     available_workers = os.cpu_count() or 1
     common.add_argument(
@@ -73,8 +76,11 @@ def parse_arguments():
     )
     common.add_argument(
         "--train-seeds", type=nonnegative_int, nargs="+", default=list(range(1, 11)),
-        help="Simulations-Zufallsstartwerte (Seeds) für alle Worker und ihre Trainingsepisoden, z. B. "
-             "--train-seeds 1 2 3. Die Liste wird zyklisch verwendet; Worker starten versetzt. Standard: 1 bis 10.",
+        help=("Simulations-Seeds für die Lern-Episoden; über alle Runden zyklisch verwendet, "
+              "unabhängig davon, welcher Worker eine Episode ausführt. Standard: 1 bis 10."
+              if selection.algorithm == "dreamer" else
+              "Simulations-Zufallsstartwerte (Seeds) für alle Worker und ihre Trainingsepisoden, z. B. "
+              "--train-seeds 1 2 3. Die Liste wird zyklisch verwendet; Worker starten versetzt. Standard: 1 bis 10."),
     )
     common.add_argument(
         "--baseline-seeds", type=nonnegative_int, nargs="+",
@@ -83,8 +89,11 @@ def parse_arguments():
     )
     common.add_argument(
         "--evaluation-seeds", type=nonnegative_int, nargs="+",
-        help="Reservierte Simulations-Seeds für spätere Tests, hier nur gespeichert; getrennt von Trainings- und Baseline-Seeds. "
-             "Standard: TEST_SEEDS aus der Optimierungsanwendung.",
+        help=("Mindestens zwei reservierte Test-Seeds: gleicher Salabim-Vergleich des anfänglichen und fertigen Actors, "
+              "ohne Lernen auf diesen Daten. Standard: TEST_SEEDS aus der Optimierungsanwendung."
+              if selection.algorithm == "dreamer" else
+              "Reservierte Simulations-Seeds für spätere Tests, hier nur gespeichert; getrennt von Trainings- und Baseline-Seeds. "
+              "Standard: TEST_SEEDS aus der Optimierungsanwendung."),
     )
     
     
@@ -137,10 +146,18 @@ def parse_arguments():
         
         dreamer = parser.add_argument_group(
             "Dreamer-Parameter",
-            "Diese Gruppe ordnet die folgenden Dreamer-Parameter und ist selbst kein Eingabeparameter.",
+            "Neue echte Erfahrungen sammeln, Weltmodell und Actor/Critic weitertrainieren, dann erneut sammeln.",
         )
-        
-        
+        dreamer.add_argument(
+            "--episodes-per-round", type=positive_int,
+            help="Maximale neue Lern-Episoden pro Sammel-/Lernrunde; muss kleiner als --episodes sein. "
+                 "Standard: kleinere Zahl aus --workers und der halben Gesamtzahl (mindestens 1).",
+        )
+        dreamer.add_argument(
+            "--validation-seeds", type=nonnegative_int, nargs="+",
+            help="Mindestens zwei getrennte Simulations-Seeds für feste Weltmodell-Prüfepisoden, nie Lerndaten. "
+                 "Standard: drei freie Seeds, verschieden von Trainings-, Baseline- und Test-Seeds.",
+        )
         dreamer.add_argument(
             "--sequence-length", type=positive_int, default=32,
             help="Maximale Anzahl aufeinanderfolgender Entscheidungen pro Abschnitt; jeder Abschnitt stammt aus genau einer Episode. "
@@ -162,13 +179,13 @@ def parse_arguments():
         )
         dreamer.add_argument(
             "--world-model-updates", type=positive_int, default=10,
-            help="Training des Weltmodells: Anzahl seiner Gewichtsupdates mit gespeicherten echten Salabim-Episoden. "
-                 "Standard: insgesamt 10 Updates; pro Update werden gespeicherte Abschnitte als Lernbatch gezogen.",
+            help="Gewichtsupdates des Weltmodells pro Runde mit bisherigen und neuen echten Lern-Episoden. "
+                 "Pro Update wird ein Fensterbatch gezogen. Standard: 10 Updates pro Runde.",
         )
         dreamer.add_argument(
             "--imagination-updates", type=positive_int, default=10,
-            help="Training von Actor und Critic: Anzahl gemeinsamer Gewichtsupdates mit gedachten Ketten aus dem bereits gelernten Weltmodell. "
-                 "Standard: insgesamt 10 Updates; Weltmodellgewichte bleiben fest, keine neuen Salabim-Läufe.",
+            help="Gemeinsame Gewichtsupdates von Actor und Critic pro Runde anhand gedachter Abläufe. "
+                 "Während dieser Updates bleibt das Weltmodell fest. Standard: 10 Updates pro Runde.",
         )
 
     # Liest alle Argumente ein und speichert ihre Werte in args.
@@ -176,9 +193,14 @@ def parse_arguments():
     # Bricht ab, wenn Monte Carlo gewählt wurde, aber Python älter als Version 3.11 ist.
     if args.algorithm == "monte-carlo" and sys.version_info < (3, 11):
         parser.error("Tianshou 2 benötigt Python ab 3.11. Bitte die .venv-reinforce mit Python 3.12 verwenden.")
-    # Dreamer braucht mindestens eine Episode zum Lernen und eine getrennte Episode zur Weltmodellprüfung.
+    # Mindestens zwei Lern-Episoden ermöglichen mehrere Sammel-/Lernrunden.
     if args.algorithm == "dreamer" and args.episodes < 2:
-        parser.error("Dreamer benötigt mindestens zwei Episoden: Lerndaten und eine getrennte Prüfepisode.")
+        parser.error("Dreamer benötigt mindestens zwei Lern-Episoden für mehrere Runden.")
+    if args.algorithm == "dreamer":
+        if args.episodes_per_round is None:
+            args.episodes_per_round = min(args.workers, max(1, args.episodes // 2))
+        if args.episodes_per_round >= args.episodes:
+            parser.error("--episodes-per-round muss kleiner als --episodes sein, damit mehrere Runden stattfinden.")
     # Setzt nur bei Monte Carlo einen Standardwert, falls --episodes-per-update nicht angegeben wurde.
     if args.algorithm == "monte-carlo" and args.episodes_per_update is None:
         # Wählt die kleinere Zahl aus angeforderten Workern und gesamtem Episodenbudget.
@@ -197,6 +219,42 @@ def parse_arguments():
         parser.error("Der Ausgabeordner muss neu oder leer sein; vorhandene Modelle werden nicht überschrieben.")
     # Gibt den Parser und die eingelesenen, geprüften Einstellungen zurück.
     return parser, args
+
+
+def _configure_seed_groups(parser, args, configuration):
+    """Ergänzt Seed-Standards und hält Lern-, Prüf- und Testdaten getrennt."""
+    if args.baseline_seeds is None:
+        args.baseline_seeds = list(configuration["baseline_seeds"])
+    if args.evaluation_seeds is None:
+        args.evaluation_seeds = list(configuration["test_seeds"])
+
+    groups = [args.train_seeds, args.baseline_seeds, args.evaluation_seeds]
+    if args.algorithm == "dreamer":
+        if args.validation_seeds is None:
+            occupied = set().union(*map(set, groups))
+            args.validation_seeds = []
+            candidate = 0
+            while len(args.validation_seeds) < 3:
+                if candidate not in occupied:
+                    args.validation_seeds.append(candidate)
+                candidate += 1
+        groups.append(args.validation_seeds)
+
+    for seeds in groups:
+        if not seeds or len(set(seeds)) != len(seeds):
+            parser.error("Simulations-Seeds müssen nichtleere Listen ohne Duplikate sein.")
+        for seed in seeds:
+            if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**64:
+                parser.error("Simulations-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
+    if set(args.evaluation_seeds) & (set(args.train_seeds) | set(args.baseline_seeds)):
+        parser.error("Test-Seeds müssen von Trainings- und Baseline-Seeds getrennt sein.")
+    if args.algorithm == "dreamer":
+        if len(args.validation_seeds) < 2 or len(args.evaluation_seeds) < 2:
+            parser.error("Dreamer benötigt mindestens zwei verschiedene Prüf-Seeds und zwei verschiedene Test-Seeds.")
+        if set(args.validation_seeds) & (
+            set(args.train_seeds) | set(args.baseline_seeds) | set(args.evaluation_seeds)
+        ):
+            parser.error("Prüf-Seeds müssen von Trainings-, Baseline- und Test-Seeds getrennt sein.")
 
 
 def main() -> None:
@@ -263,29 +321,10 @@ def main() -> None:
     
     # train_seeds: Simulations-Zufallsstartwerte für die Episoden, aus denen das Netz lernt.
     # baseline_seeds: Simulations-Zufallsstartwerte für Standardheuristik-Läufe vor dem Training zur Berechnung der Zeitreferenzen.
-    # evaluation_seeds (test_seeds in der Konfiguration): Simulations-Zufallsstartwerte für spätere Tests der fertigen Policy, ohne Lernen.
+    # evaluation_seeds: reservierte Salabim-Testläufe ohne Lernen (bei Dreamer: Anfangs- und fertiger Actor).
+    # validation_seeds (nur Dreamer): feste Weltmodell-Prüfepisoden, getrennt von Lernen und abschließendem Test.
     # seed: Zufallsstartwert für Netz-Anfangsgewichte, zufällige Aktionsauswahl und Mischen/Ziehen der Lerndaten.
-    if args.baseline_seeds is None:
-        args.baseline_seeds = configuration["baseline_seeds"]
-    
-    if args.evaluation_seeds is None:
-        args.evaluation_seeds = configuration["test_seeds"]
-    
-    
-    for seeds in (args.baseline_seeds, args.evaluation_seeds):
-        if not seeds or len(set(seeds)) != len(seeds):
-            parser.error("Baseline- und Test-Seeds müssen nichtleere Listen ohne Duplikate sein.")
-    
-    
-    for seeds in (args.train_seeds, args.baseline_seeds, args.evaluation_seeds):
-        for seed in seeds:
-            if not 0 <= seed < 2**64:
-                parser.error("Simulations-Seeds müssen zwischen 0 und 2**64-1 liegen.")
-    
-    
-    if set(args.evaluation_seeds) & (set(args.train_seeds) | set(args.baseline_seeds)):
-        parser.error("Test-Seeds müssen von Trainings- und Baseline-Seeds getrennt sein.")
-    
+    _configure_seed_groups(parser, args, configuration)
     
     # Speichert den Startwert für die spätere Laufzeitmessung im Abschlussbericht (Referenzläufe und Training).
     started_at = perf_counter()

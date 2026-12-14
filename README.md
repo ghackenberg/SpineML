@@ -4254,25 +4254,22 @@ müssen kein natürliches Episodenende erreichen.
 
 ### Die Phasen im Dreamer-Diagramm
 
-**Einmal vor der ersten Runde:** `DreamerModel.learn()` legt
-`EpisodeFileDataset(data_directory)` für **alle `N` Lern-Episoden** an.
-`data_directory` ist verpflichtend; es gibt keine RAM-Alternative für die
-Lerndaten. Dazu kommt ein getrennter
-`EpisodeReplayBuffer(len(validation_seeds), sys.maxsize)` für mehrere feste
-Prüfepisoden. `sys.maxsize` reserviert keinen RAM vorab.
-`_collect_validation_episodes(...)` erzeugt diese echten Salabim-Verläufe
-einmal mit dem Anfangsnetzstand. Sie bleiben im RAM und separat als
-`validation_*.pkl` erhalten; sie werden nie ins Lern-Dataset aufgenommen.
-Ihre Seeds unterscheiden sich von Trainings-, Baseline- und Test-Seeds.
-Anfang, Mitte und Ende jeder Prüfepisode liefern feste Fenster mit einer
-Länge von höchstens `max(sequence_length, imagination_horizon)`; kurze
-Episoden ergeben weniger beziehungsweise kürzere Fenster.
-Damit wird zunächst der Anfangsfehler des Weltmodells gemessen.
+**Vor der ersten Lernrunde führt `DreamerModel.learn()` drei Schritte aus:**
 
-Außerdem wird der **Anfangs-Actor** vor dem Lernen auf den reservierten
-`evaluation_seeds` tatsächlich in Salabim ausgeführt. Diese Ergebnisse
-werden nur für den abschließenden Vergleich aufbewahrt, nicht für Lernen,
-Rundenzahl oder Modellwahl verwendet.
+1. **Speicher anlegen.** Lern-Episoden werden auf der Festplatte in
+   `EpisodeFileDataset` gespeichert. Für die Weltmodellprüfung gibt es
+   einen getrennten RAM-Speicher (`validation_replay`).
+
+2. **Weltmodell prüfen.** Wir sammeln mit `validation_seeds` echte
+   Salabim-Prüfepisoden. Dann vergleichen wir die Weltmodellvorhersagen
+   mit diesen Ergebnissen — ohne Gewichte zu verändern. Dieselben
+   Prüfepisoden verwenden wir später erneut.
+
+3. **Actor vor dem Training testen.** Der Actor entscheidet in Salabim
+   mit `evaluation_seeds`. Wir speichern Belohnung, Kosten und ob alle
+   Jobs fertig wurden. Nach dem Training wiederholen wir diesen Test
+   mit denselben Seeds und vergleichen die Ergebnisse vor und nach
+   dem Training.
 
 **Danach werden diese vier Phasen wiederholt:**
 

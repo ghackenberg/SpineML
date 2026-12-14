@@ -4273,34 +4273,63 @@ Es besteht hier aus Encoder, RSSM, Decoder und Vorhersageköpfen.
 Prüfung des Actors verwenden wir weiterhin Salabim. Die
 Weltmodellvorhersagen können falsch sein.
 
-- **RSSM (Das Simulations-Gehirn):** Die Zentrale des Weltmodells.
-  „Rekurrent“ heißt einfach: Die KI schaut nicht nur auf den jetzigen Moment,
-  sondern nimmt ihre Erinnerungen aus den vorherigen Minuten mit in die
-  nächste Berechnung.
+- **RSSM (Recurrent State-Space Model):** Der Teil des Weltmodells, der die
+  interne Vorstellung der Fabriksituation von Schritt zu Schritt fortführt.
+  „Rekurrent“ bedeutet: Die nächste Berechnung verwendet Informationen aus
+  den vorherigen Schritten. Diese Informationen liegen in zwei Zahlencodes,
+  `state` und `belief`. Das ist keine exakte Landkarte und kein vollständiger
+  Fabrik-Snapshot, sondern eine gelernte interne Darstellung.
 
-- **Latenter Zustand / `state` (Der komprimierte Ist-Zustand):** Statt sich
-  die riesige, unübersichtliche Liste mit allen Details zu Jobs, Maschinen
-  und Robotern zu merken, presst die KI die aktuelle Situation in einen
-  kompakten **Zahlencode**. *„Latent“* bedeutet „verborgen“ – es ist die
-  Geheimsprache der KI für das, was gerade in der Fabrik los ist.
+- **Latenter Zustand / `state`:** Ein kompakter Zahlencode für die interne
+  Zustandsschätzung des Netzes. Seine Zahlen sind keine direkt benannten
+  Felder wie „Maschine frei“ oder „Job fertig“. Bei echten Beobachtungen
+  bestimmt das Posterior diesen Code; beim Träumen sagt ihn das Prior
+  voraus. „Latent“ bedeutet hier: intern dargestellt, nicht als ursprüngliche
+  Liste aller Jobs, Maschinen und Roboter.
 
-- **Gedächtnis / `belief` (Die Vorgeschichte):** Ein weiterer Zahlenblock,
-  der zusammenfasst, **was bisher passiert ist** (z. B. welche Aufträge schon
-  abgearbeitet wurden).
+- **Gedächtnis / `belief`:** Ein weiterer Zahlencode, der Informationen aus
+  dem bisherigen Verlauf zusammenfasst. Das Prior schreibt dieses Gedächtnis
+  mit dem vorherigen `state`, dem bisherigen `belief` und den gewählten
+  Aktionsmerkmalen fort. Auch ein vom Posterior bestimmter `state` beeinflusst
+  dadurch beim nächsten Schritt das Gedächtnis. **`state` und `belief`
+  ergänzen sich; sie bedeuten nicht strikt „nur Jetzt“ und „nur Vergangenheit“.**
 
-  - *Wichtig:* `state` (Jetzt) + `belief` (Vergangenheit) zusammen ergeben
-    das Gesamtbild, auf dessen Basis die KI entscheidet (`Actor`) und
-    bewertet, wie gut es läuft (`Critic`).
+- **Prior (`RSSMPriorV3`):** Berechnet aus der bisherigen internen Darstellung
+  und der gewählten Aktion eine Vorhersage des nächsten `state` und des
+  nächsten `belief` — **ohne die neue echte Beobachtung zu verwenden**.
+  Als Aktion erhält es bei uns die Merkmale des gewählten Kandidaten, nicht
+  nur dessen Index. Das Prior wird beim Verarbeiten echter Daten und beim
+  Träumen benutzt; es ist nicht allein die gesamte „Traumfunktion“.
 
-- **Prior (Die reine Vermutung / „Träumen“):** Die KI überlegt sich:
-  *„Wenn ich jetzt Roboter A losschicke, wie sieht die Fabrik dann wohl
-  in 5 Minuten aus?“* – **ohne** auf die echten Sensoren/Daten zu schauen.
-  Damit kann sie tausende Pläne rein im Kopf durchspielen.
+- **Posterior (`RSSMPosteriorV3`):** Bekommt das fortgeschriebene `belief`
+  und die vom Encoder verarbeitete echte Beobachtung. Daraus bestimmt es
+  einen `state`, der diese Beobachtung berücksichtigt. Die Beobachtung kann
+  aus einer gerade laufenden Salabim-Episode oder aus einer gespeicherten
+  Episode stammen. Das Posterior ruft Salabim nicht selbst auf.
+  **Die Zustandsaktualisierung ist noch kein Gewichtsupdate.** Die Gewichte
+  von Prior und Posterior werden beim Weltmodell-Lernen durch den
+  Optimierer angepasst. Das Posterior ist auch kein Beweis dafür, dass
+  eine vorherige Vorhersage richtig war.
 
-- **Posterior (Der Realitäts-Check):** Jetzt kommen die **echten Daten**
-  aus der Fabrik rein (über den *Encoder*). Die KI vergleicht ihr Gedächtnis
-  (`belief`) mit der echten Beobachtung und korrigiert ihren internen
-  Zustand (`state`) auf das, was tatsächlich passiert ist.
+**Die beiden Fälle im Ablauf:**
+
+1. **Echte Salabim-Daten verarbeiten:** Das Prior berechnet aus dem bisherigen
+   Verlauf das nächste `belief`. Der Encoder verarbeitet die echte neue
+   Beobachtung; das Posterior bestimmt daraus zusammen mit `belief` den
+   aktuellen `state`. Beim Entscheiden in Salabim bewertet der Actor mit
+   `state`, `belief` und den tatsächlich angebotenen Kandidaten die nächste
+   Auswahl. Dieselbe Zustandsverarbeitung wird auch beim Lernen aus
+   gespeicherten Salabim-Episoden verwendet.
+
+2. **Im Weltmodell träumen:** Wir beginnen mit einem aus echten Daten
+   vorbereiteten `state` und `belief`. Der Actor wählt eine Aktion. Das
+   Prior sagt den nächsten internen Zustand voraus; Decoder und
+   Vorhersageköpfe liefern die dazu vorhergesagten Beobachtungsdaten,
+   Kandidaten, Masken und Belohnungen. Dann folgt die nächste Auswahl.
+   **Während dieser vorgestellten Schrittkette gibt es keine neuen
+   Salabim-Beobachtungen und keinen Posterior-Realitätscheck nach jedem
+   Schritt.** Ein Schritt ist hier auch kein festes Zeitintervall von
+   beispielsweise fünf Minuten.
 
 Siehe die TorchRL-Erklärungen zu
 [Prior](https://docs.pytorch.org/rl/main/reference/generated/torchrl.modules.RSSMPriorV3.html)

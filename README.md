@@ -4759,11 +4759,16 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
    die Anzahl der Gewichtsupdates **pro Lernrunde**, jeweils ein
    Optimiererschritt pro Fensterbatch.
 
-   Danach wird `policy_version` erhöht. Wenn noch Lern-Episoden bis zur
-   gewünschten Gesamtzahl fehlen, folgt wieder **Phase 1**: Neue Worker
-   sammeln mit Kopien des aktualisierten Netzstands weitere echte
-   Salabim-Episoden. Die zentralen Netze und der Optimierer bleiben dabei
-   bestehen; das Lernen beginnt nicht jedes Mal von vorn.
+   Danach wird `policy_version` erhöht. Die zentralen Netze und der
+   Optimierer bleiben bestehen; das Lernen beginnt nicht jedes Mal von vorn.
+
+**Rundenende: Fehlen noch Lern-Episoden bis zur Gesamtzahl `N`?**
+
+- **Ja:** Es geht zurück zu **Phase 1**. Neue Worker sammeln mit Kopien
+  des aktualisierten Netzstands weitere echte Salabim-Episoden.
+- **Nein:** Alle `N` Lern-Episoden sind vollständig gesammelt und alle
+  zugehörigen Lernrunden sind abgeschlossen. Die Rundenschleife endet.
+  **Danach beginnt der Abschlusstest in Salabim.**
 
 **Abschlusstest: Actor vor und nach dem Training vergleichen.**
 Nach der letzten Lernrunde entscheidet der trainierte Dreamer-Actor erneut

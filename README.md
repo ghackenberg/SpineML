@@ -4228,7 +4228,163 @@ geschlossen und die zentralen Netze weitertrainiert. Die nächste Runde
 erhält neue Worker-Kopien des aktualisierten Netzstands — nicht neu
 initialisierte zentrale Netze.
 
-### Begriffe: Rollout und Trajektorie
+### Begriffe im Dreamer-Diagramm
+
+Die Erklärungen beziehen sich auf unsere Implementierung. Besonders wichtig:
+**Der Actor wählt Aktionen. Das Weltmodell sagt deren Folgen voraus.**
+
+#### Beobachtungen und ihre Verarbeitung
+
+**Beobachtung / Observation:** Die Informationen für eine aktuelle
+Entscheidung: `context`, `entities` und `candidates` einschließlich Masken.
+In Salabim kommen diese Informationen aus dem tatsächlichen Simulationszustand.
+
+**Aktionskandidat und Kandidatenindex:** Ein angebotener Handlungsvorschlag,
+zum Beispiel einen bestimmten Job aufnehmen. Der Index bezeichnet seine
+Position in der aktuellen Kandidatenliste: Index `2` meint den dritten
+Kandidaten. Derselbe Index kann bei der nächsten Entscheidung eine andere
+Aktion bezeichnen.
+
+**Aktionsmerkmale:** Die Zahlenfelder, die einen Kandidaten beschreiben.
+Unsere Weltmodelldynamik verwendet die Merkmale des gewählten Kandidaten,
+nicht nur dessen wechselnde Zeilennummer.
+
+**Beobachtungskodierung (`RLObservationEncoder` und `FieldEncoder`):**
+Bereitet die Simulationsdaten nach festen Regeln als Zahlen und Masken auf.
+Diese Kodierung ist kein trainiertes neuronales Netz.
+
+**Neuronaler Encoder:** Ein gelernter Netzbaustein, der die bereits kodierte
+Beobachtung verarbeitet. Er erzeugt einen Merkmalsvektor, auch
+**Einbettung / Embedding** genannt. Dieser geht bei Dreamer an das Posterior.
+Der neuronale Encoder ist also nicht dasselbe wie `RLObservationEncoder`.
+
+**MLP (Multi-Layer Perceptron):** Ein neuronales Netz aus mehreren
+aufeinanderfolgenden Rechenschichten. Unsere Encoder, Decoder und
+Bewertungsköpfe verwenden solche Netze. Sie verarbeiten hier Zahlenfelder,
+keine Kamerabilder.
+
+#### Weltmodell und Netzgedächtnis
+
+**Weltmodell / World Model:** Der gelernte Ersatz für die Vorhersage von
+Simulationsfolgen. Es verarbeitet Erfahrungen aus Salabim und lernt,
+Folgezustände, Beobachtungen, Belohnungen und Fortsetzung vorherzusagen.
+Es besteht hier aus Encoder, RSSM, Decoder und Vorhersageköpfen.
+**Es ist keine vollständige Salabim-Simulation und kann sich irren.**
+
+**RSSM (Recurrent State-Space Model):** Das Zustandsmodell mit Gedächtnis
+innerhalb des Weltmodells. „Rekurrent“ bedeutet: Ein Berechnungsschritt
+verwendet auch Informationen aus vorherigen Schritten. Das RSSM führt
+den internen Zustand `state` und das Gedächtnis `belief` fort.
+
+**Latenter Zustand / `state`:** Ein vom Netz gelernter interner Zahlencode.
+Bei uns wird dieser Teil durch Kategorien dargestellt und bei
+stochastischer Nutzung aus einer Verteilung gezogen. Er ist nicht das
+ursprüngliche Dictionary mit Jobs, Maschinen und Robotern.
+
+**Gedächtnis / `belief`:** Ein weiterer Zahlenvektor, der Informationen aus
+dem bisherigen Verlauf zusammenfasst. Der Name bedeutet hier nicht eine
+einzelne Wahrscheinlichkeit. Zusammen bilden `state` und `belief` die
+interne Darstellung, mit der Actor, Critic und Vorhersageköpfe arbeiten.
+
+**Prior / Dynamik- oder Übergangsmodell (`RSSMPriorV3`):** Sagt den nächsten
+internen Zustand aus bisherigem `state`, `belief` und den gewählten
+Aktionsmerkmalen voraus — **ohne die neue echte Beobachtung zu kennen**.
+Damit kann Dreamer im Weltmodell weitere Schritte vorhersagen.
+
+**Posterior (`RSSMPosteriorV3`):** Verwendet `belief` und die vom Encoder
+verarbeitete echte Beobachtung, um den internen `state` zu bestimmen.
+Es berücksichtigt also, was tatsächlich beobachtet wurde. Beim Vorstellen
+weiterer Schritte ohne echte Beobachtungen wird nur das Prior weitergeführt.
+Siehe die TorchRL-Erklärungen zu
+[Prior](https://docs.pytorch.org/rl/main/reference/generated/torchrl.modules.RSSMPriorV3.html)
+und [Posterior](https://docs.pytorch.org/rl/main/reference/generated/torchrl.modules.RSSMPosteriorV3.html).
+
+**Decoder:** Erzeugt aus `state` und `belief` eine Vorhersage der
+Beobachtungszahlen, einschließlich der Kandidatenmerkmale.
+**Rekonstruktion** bedeutet, solche Beobachtungsdaten wieder vorherzusagen
+und mit den echten Daten zu vergleichen. Der Decoder erzeugt weder
+ausführbare Salabim-Objekte noch die Auswahlwahrscheinlichkeiten des Actors.
+
+**Vorhersagekopf / Head:** Ein Netzbaustein für eine bestimmte Ausgabe.
+Neben dem Decoder hat unser Weltmodell drei weitere Köpfe:
+
+- **`reward_head`:** sagt die Belohnung vorher.
+- **`continue_head`:** schätzt die Wahrscheinlichkeit, dass der Verlauf
+  weitergeht, statt zu enden. Diese Fortsetzungswahrscheinlichkeit gewichtet
+  die Lernziele; sie beendet hier nicht vorzeitig die feste vorgestellte
+  Schrittkette.
+- **`mask_head`:** sagt voraus, welche Kandidatenplätze in einem vorgestellten
+  Zustand auswählbar sind.
+
+Diese Bausteine und ihre Verknüpfungen stehen in
+[`DreamerNetworks.py`](sources/SpineML/Control/RLPolicy/Dreamer/DreamerNetworks.py).
+
+#### Actor, Wahrscheinlichkeiten und Critic
+
+**Actor:** Der Netzteil für die Aktionsauswahl. Er bewertet die angebotenen
+Kandidaten anhand von `state`, `belief` und ihren Aktionsmerkmalen.
+Bei echten Entscheidungen kommen Kandidaten und Maske aus Salabim.
+Beim Lernen im Weltmodell werden sie durch Decoder und Maskenkopf vorhergesagt.
+
+**Kandidaten-Scorer:** Der Teil des Actors, der jedem Kandidaten genau einen
+Auswahlwert gibt. Derselbe Scorer wird auf jeden Kandidaten angewendet.
+
+**Score / Logit:** Ein solcher Auswahlwert, zum Beispiel `2.0` oder `1.0`.
+Er ist noch keine Wahrscheinlichkeit, keine Belohnung und kein Critic-Wert.
+
+**Softmax:** Die mathematische Umrechnung der Logits in Wahrscheinlichkeiten,
+die zusammen `1` ergeben. Beispiel: Aus `[2.0, 1.0]` wird ungefähr
+`[0.73, 0.27]`. Das ist **nicht die Aufgabe des Decoders** und auch kein
+zusätzliches trainierbares Netz. Siehe
+[PyTorch: Softmax](https://docs.pytorch.org/docs/stable/generated/torch.nn.Softmax.html).
+
+**Kandidatenmaske:** Kennzeichnet gültige Kandidatenplätze mit `1`/`True`
+und nicht auswählbare Plätze mit `0`/`False`. Bei der Aktionsauswahl bekommen
+ausgeschlossene Plätze Wahrscheinlichkeit `0`. Eine Zeilenmaske für eine
+Entitätstabelle kennzeichnet dagegen vorhandene Datenzeilen, nicht Aktionen.
+
+**Kategoriale Verteilung / `MaskedOneHotCategorical`:** Beschreibt die
+Wahrscheinlichkeiten für die Auswahl genau eines Kandidaten. Unser Code
+übergibt ihr Logits und Maske; die Umrechnung in maskierte Wahrscheinlichkeiten
+erfolgt innerhalb dieser Verteilung. Daraus kann sie eine Auswahl ziehen.
+
+**One-Hot-Auswahl:** Darstellung einer einzelnen Auswahl durch eine `1`
+und sonst Nullen. Bei drei Kandidaten bedeutet `[0, 0, 1]`: Kandidat mit
+Index `2`. Die echte RL-Umgebung erhält den Index; vorgestellte Verläufe
+verwenden hier die One-Hot-Darstellung.
+
+**Stochastisch oder deterministisch:** Bei `deterministic=False` wird nach
+den Auswahlwahrscheinlichkeiten gezogen. Bei `True` nimmt unser Code den
+gültigen Kandidaten mit dem höchsten Logit. Beides ist Aktionsauswahl,
+nicht die Umschaltung zwischen Lernen und Nichtlernen.
+
+**Critic / Value-Netz / `value_head`:** Schätzt aus `state` und `belief`,
+wie viel zukünftige Belohnung zu erwarten ist. Diese Schätzung heißt
+**Zustandswert / Value**, im Diagramm `V(state, belief)`. Der Critic hilft
+beim Lernen des Actors; er wählt nicht selbst einen Aktionskandidaten.
+
+**Belohnung / Reward und Ertrag / Return:** Die Belohnung gehört zu einem
+einzelnen Schritt. Der Ertrag fasst mehrere zukünftige Belohnungen zusammen.
+Ein Critic-Wert ist eine Schätzung dieses zukünftigen Ertrags, nicht die
+direkte Belohnung eines einzelnen Schritts.
+
+**Policy und Inferenz:** Eine Policy bestimmt, wie aus Beobachtungen Aktionen
+gewählt werden. Inferenz bedeutet, das Netz dafür zu benutzen, ohne seine
+Gewichte zu trainieren. Unsere Klasse `DreamerPolicy` enthält das gesamte
+Trainingsnetz mit Weltmodell, Actor und Critic. Die schlanke
+`DreamerInferencePolicy` im Worker besitzt nur Encoder, Prior, Posterior
+und Actor-Scorer. Die echte Beobachtung liefert bereits Kandidaten und Maske;
+der Worker braucht dafür keinen Decoder oder Critic.
+
+Die reale Aktionsauswahl steht in
+[`DreamerInference.py`](sources/SpineML/Control/RLPolicy/Dreamer/DreamerInference.py).
+
+#### Episode, Trajektorie und Rollout
+
+**Episode:** Ein Salabim-Lauf vom `reset()` bis zum Abschluss oder Abbruch.
+**Übergang / Transition:** Eine Beobachtung, die gewählte Aktion, die
+erhaltene Belohnung, die Folgebeobachtung und die Kennzeichnungen zum
+Episodenende. Mehrere solche Übergänge bilden den Verlauf.
 
 Eine **Trajektorie** ist ein zeitlich geordneter Verlauf aus Zuständen,
 Aktionen und zugehörigen Belohnungen. Zum Beispiel zwei Schritte:
@@ -4251,6 +4407,157 @@ Aktionen und Belohnungen. Im vorgestellten Dreamer-Rollout erzeugt dagegen
 das **Weltmodell interne Folgezustände und Belohnungsvorhersagen**;
 dafür läuft keine neue Salabim-Simulation. Die `H` vorgestellten Schritte
 müssen kein natürliches Episodenende erreichen.
+
+**Imagination:** Solche vorgestellten Schritte im Weltmodell erzeugen,
+ohne Salabim auszuführen. Der Actor wählt eine Aktion, das Weltmodell
+sagt ihre Folgen voraus, und dann folgt die nächste Auswahl.
+`imagination_horizon` bestimmt die Anzahl dieser Schritte. Beispielsweise
+bedeutet `15`: fünfzehn aufeinanderfolgende vorgestellte Schritte pro
+Startzustand, nicht fünfzehn neue echte Episoden.
+
+#### Lerndaten und Gewichtsupdates
+
+**Replay-Speicher / Dataset:** Gespeicherte Erfahrungen, die zum Lernen
+erneut gelesen werden können. Unsere Lern-Episoden bleiben im
+`EpisodeFileDataset` über mehrere Lernrunden erhalten.
+
+**Offline-Lernphase:** In dieser Phase lernt das Netz aus bereits
+gespeicherten Daten; dabei werden keine neuen Salabim-Episoden ausgeführt.
+Unser gesamter Ablauf ist trotzdem wiederholt: echte Daten sammeln,
+offline lernen und anschließend mit dem aktualisierten Netz erneut sammeln.
+
+**Lernfenster / Sequenz:** Ein zusammenhängender Abschnitt aus einer
+gespeicherten Episode. `sequence_length` begrenzt die Anzahl der
+Entscheidungsschritte, aus denen dieser Abschnitt lernt.
+
+**Vorlauf / Burn-in:** Frühere Schritte derselben Episode werden zusätzlich
+ab ihrem Anfang verarbeitet, damit das aktuelle Netz sein Gedächtnis für
+das Lernfenster aufbauen kann. In diesem Vorlauf werden keine Gradienten
+berechnet.
+
+**Batch / Minibatch / Fensterbatch:** Mehrere Lernfenster für einen
+Gewichtsupdateschritt.
+`batch_size` bestimmt hier ihre Anzahl. Die Fenster können aus verschiedenen
+Episoden kommen; innerhalb eines Fensters bleiben die Schritte geordnet.
+
+**Gewichte / Parameter:** Die lernbaren Zahlen eines Netzes, einschließlich
+Bias-Werten. Ein **Update** verändert sie durch einen Optimiererschritt.
+Hier gibt es einen Adam-Schritt pro Fensterbatch, nicht pro Episode und
+nicht pro einzelnem Fenster.
+
+**Loss / Verlustfunktion:** Die Rechengröße, aus der das Lernverfahren
+Gewichtsänderungen ableitet. Der Weltmodell-Loss bewertet Vorhersagefehler;
+Actor- und Critic-Loss haben eigene Lernziele. Ein kleinerer Loss garantiert
+nicht automatisch eine bessere Fabriksteuerung.
+
+**Rekonstruktionsfehler und KL-Abgleich:** Der Rekonstruktionsfehler vergleicht
+die Decoder-Ausgabe mit der echten Beobachtung. Der KL-Anteil vergleicht die
+Zustandsverteilungen von Prior und Posterior: Die Vorhersage ohne neue
+Beobachtung soll zu der Schätzung mit Beobachtung passen. Siehe
+[TorchRL: Weltmodell-Loss](https://docs.pytorch.org/rl/main/reference/generated/torchrl.objectives.DreamerV3ModelLoss.html).
+
+**Gradient / Backpropagation:** `loss.backward()` berechnet, wie Änderungen
+der Netzparameter den Loss beeinflussen. Dabei werden die Gewichte noch
+nicht geändert. `zero_grad()` löscht zuvor gespeicherte Gradienten, nicht
+die Netzgewichte. **Gradient-Clipping** begrenzt zu große Gradienten vor
+dem Optimiererschritt.
+
+**Optimierer / Adam und Lernrate:** Adam passt die Gewichte anhand der
+berechneten Gradienten an. Die Lernrate skaliert diese Anpassungen.
+Unser gemeinsamer Optimierer verändert je nach Lernphase nur die
+freigegebenen Weltmodell- oder Actor-/Critic-Parameter.
+
+**Einfrieren:** Die Gewichte eines Netzteils während einer Lernphase nicht
+verändern. Beim Actor-/Critic-Lernen erzeugt das Weltmodell weiterhin
+Vorhersagen, seine Gewichte bleiben dabei aber unverändert.
+
+**REINFORCE, Critic-Baseline und Advantage:** Unser Actor-Loss verwendet
+die Wahrscheinlichkeit der in einem vorgestellten Verlauf gewählten Aktion.
+Der **Advantage** vergleicht den berechneten Ertrag mit der Critic-Schätzung,
+der **Baseline**: War das Ergebnis besser oder schlechter als erwartet?
+Diese Abweichung beeinflusst, wie der Actor seine Auswahlwahrscheinlichkeiten
+beim Lernen verändert. Es ist nicht Tianshous Monte-Carlo-Trainer, sondern
+ein Lernbeitrag innerhalb des Dreamer-Trainings. Siehe
+[TorchRL: Actor-Loss](https://docs.pytorch.org/rl/main/reference/generated/torchrl.objectives.DreamerV3ActorLoss.html).
+
+**TD-λ und γ:** TD-λ kombiniert Belohnungen der vorgestellten Schritte mit
+Critic-Schätzungen für die weitere Zukunft. `λ` bestimmt die Mischung
+unterschiedlich langer Voraussichten; bei uns `0.95`. `γ` bestimmt die
+Abzinsung späterer Belohnungen; im normalen Trainingsaufruf `1.0`, also
+keine zusätzliche zeitliche Abzinsung. Fortsetzungswahrscheinlichkeiten
+werden trotzdem berücksichtigt. Siehe
+[TorchRL: TD-λ](https://docs.pytorch.org/rl/stable/reference/generated/torchrl.objectives.value.TDLambdaEstimator.html).
+
+#### Prüfen und Vergleichen
+
+**Validierung / fester Prüfcorpus / Held-out-Daten:** Gespeicherte echte
+Prüfepisoden, deren Daten nicht für Gewichtsupdates verwendet werden.
+Mit denselben Daten prüfen wir die Weltmodellvorhersagen vor und nach
+dem Lernen. **Evaluation** meint hier dagegen: den Actor tatsächlich in
+Salabim ausführen und seine Ergebnisse vor und nach dem Training vergleichen.
+
+**`one_step` und `open_loop`:** Die Einschrittprüfung verwendet nach jedem
+Schritt wieder die echte Beobachtung. Die Open-Loop-Prüfung sagt mehrere
+Schritte ohne diese Zwischenkorrektur voraus. Beide benutzen hier dieselben
+gespeicherten echten Aktionen; es sind keine vom Actor frei gewählten Träume.
+
+**MSE und MAE:** Durchschnittliche Vorhersagefehler. MSE mittelt quadrierte
+Abweichungen, MAE deren absolute Beträge. Bei derselben Messgröße und
+denselben Prüfdaten ist ein kleinerer Wert günstiger.
+
+**Masken-Precision und -Recall:** Precision fragt: Wie viele als auswählbar
+vorhergesagte Plätze sind tatsächlich auswählbar? Recall fragt: Wie viele
+tatsächlich auswählbare Plätze wurden erkannt? Höhere Werte sind günstiger;
+beide Kennzahlen werden getrennt betrachtet.
+
+**Delta:** Der neue Messwert minus der alte, also `nachher - vorher`.
+Ein negatives Fehler-Delta bedeutet weniger Fehler. Ein positives Delta
+bei Precision oder Recall bedeutet dagegen eine Verbesserung dieser Kennzahl.
+
+#### Worker, Rechengeräte und Netzstände
+
+**Worker und Runner:** Ein Worker ist ein eigener Prozess mit einer
+RL-Umgebung und einer eigenen Vorhersagenetz-Kopie. `DreamerEpisodeRunner`
+startet diese Prozesse und nimmt ihre fertigen Episoden entgegen.
+`total_episodes` beim Runner ist ihr gemeinsames Budget, nicht die Anzahl
+pro Worker. Jeder Worker kann mehrere Episoden nacheinander ausführen.
+
+**Gymnasium-Umgebung:** Unsere `SpineRLEnv` bindet Salabim über `reset()`,
+`step()` und `close()` an den RL-Code an. `EpisodeSeedWrapper` ist eine
+zusätzliche Hülle um diese Umgebung. Der Runner ersetzt Gymnasium nicht.
+
+**CPU, GPU und CUDA:** Salabim läuft auf der CPU. Die neuronalen Netze
+rechnen auf der GPU; PyTorch verwendet dafür CUDA. CUDA ist dabei mehr als
+eine Datenübertragung: Es ermöglicht auch das Ausführen der GPU-Berechnungen.
+
+**PyTorch und TorchRL:** PyTorch stellt die Tensorberechnungen, neuronalen
+Netze, Gradienten und Optimierer bereit. TorchRL ergänzt RL-Bausteine,
+bei uns beispielsweise RSSM, Verteilungen und Dreamer-Loss-Berechnungen.
+Unser eigener Code verbindet sie zum beschriebenen Trainingsablauf.
+
+**RAM und VRAM:** RAM ist der Arbeitsspeicher für CPU-Prozesse; VRAM der
+Speicher der GPU. Unsere Worker nutzen getrennte Netzkopien im VRAM, auch
+wenn sie dieselbe GPU verwenden. Die Lern-Dateien auf der Festplatte sind
+ein anderer Speicher als RAM oder VRAM.
+
+**Seed / Zufallsstartwert:** Macht eine verwendete Zufallsfolge wiederholbar.
+Simulations-Seeds betreffen Salabim-Läufe; der Trainings-/Policy-Seed betrifft
+unter anderem Netzinitialisierung und zufällige Aktionsauswahl. Diese
+Aufgaben sind getrennt.
+
+**Lernrunde und Policy-Version:** Eine Lernrunde sammelt echte Lern-Episoden,
+trainiert das Weltmodell, prüft es und trainiert Actor und Critic.
+`policy_version` nummeriert die aktualisierten Netzstände nach diesen Runden.
+Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
+
+**N, R, W und H im Diagramm:**
+
+- **N:** Gesamtzahl angeforderter Lern-Episoden; Prüf- und Actor-Testepisoden
+  werden zusätzlich ausgeführt.
+- **R:** Anzahl der neuen Lern-Episoden in der aktuellen Lernrunde.
+- **W:** Anzahl der Worker-Prozesse dieser Sammlung.
+- **H:** Anzahl vorgestellter Schritte pro Startzustand, festgelegt durch
+  `imagination_horizon`.
 
 ### Die Phasen im Dreamer-Diagramm
 
@@ -4371,7 +4678,7 @@ müssen kein natürliches Episodenende erreichen.
    danach erzeugt das Weltmodell vorgestellte Folgezustände, Belohnungen,
    Kandidaten und Masken. Nur während dieser Actor-/Critic-Updates bleibt
    das Weltmodell fest. `policy_version` wird erhöht; solange das Lernbudget
-   nicht ausgeschöpft ist, folgt wieder **Phase 1 mit dem verbesserten Netz**.
+   nicht ausgeschöpft ist, folgt wieder **Phase 1 mit dem aktualisierten Netz**.
    Die zentralen Netze und der Optimierer werden dabei nicht neu aufgebaut.
 
 **Abschluss außerhalb der Rundenschleife:** Der finale Actor wird auf

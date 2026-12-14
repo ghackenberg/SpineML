@@ -4273,7 +4273,7 @@ müssen kein natürliches Episodenende erreichen.
 
 **Danach werden diese vier Phasen wiederholt:**
 
-1. **Neue reale Lern-Episoden sammeln.** Pro Runde werden höchstens
+1. **Neue reale Lern-Episoden sammeln.** Pro Lernrunde werden höchstens
    `episodes_per_round` neue Episoden gesammelt; die letzte Runde darf
    kürzer sein. Der aktuelle Actor entscheidet dabei selbst in Salabim.
    Die Aufrufe **1–6 im Sammelbereich** bedeuten:

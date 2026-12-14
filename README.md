@@ -4718,24 +4718,52 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
    **Die Gewichte des Actor-Scorers und des Critics bleiben dabei
    unverändert.** Ihr Training folgt erst in Phase 4.
 
-3. **Auf denselben festen Prüffällen vergleichen.**
-   `_validate_world_model(...)` verwendet nach jeder Weltmodell-Lernphase
-   dieselben Anfangs-/Mitte-/Endfenster jeder Prüfepisode. Es verändert
-   keine Gewichte. `round_history` speichert die Werte vor und nach der
-   Runde sowie `validation_delta = nachher - vorher`. Kleinere Fehlerwerte
-   sind günstiger; höhere Masken-Precision/-Recall sind günstiger.
-   Die unterschiedlichen Kennzahlen werden nicht zu einem vermeintlichen
-   universellen Qualitätsscore zusammengerechnet.
+3. **Prüfen, ob die Weltmodellvorhersagen genauer geworden sind.**
+   Nach dem Weltmodelltraining ruft der Trainingsprozess
+   `_validate_world_model(...)` auf. Die Methode verwendet die bereits vor
+   der ersten Lernrunde gesammelten Salabim-Prüfepisoden. Sie startet dafür
+   keine neuen Salabim-Läufe und verwendet keine Lern-Episoden als Prüfdaten.
+
+   Das Weltmodell berechnet Vorhersagen für festgelegte Abschnitte aus
+   Anfang, Mitte und Ende dieser Prüfepisoden. Diese werden mit den
+   gespeicherten echten Ergebnissen verglichen, beispielsweise mit
+   Beobachtungen, Belohnungen und gültigen Kandidatenmasken. Vor und nach
+   dem Lernen werden **dieselben Abschnitte** geprüft, damit die Ergebnisse
+   vergleichbar sind.
+
+   **Während dieser Prüfung werden keine Gewichte verändert.**
+   `round_history` speichert die Messwerte vor und nach dem
+   Weltmodelltraining sowie ihre Änderung: `validation_delta = nachher - vorher`.
+   Kleinere Vorhersagefehler sind günstiger. Bei Masken-Precision und
+   -Recall sind dagegen höhere Werte günstiger. Die Kennzahlen bleiben
+   getrennt, damit sichtbar bleibt, welche Vorhersagen besser oder
+   schlechter geworden sind.
 
 4. **Actor und Critic im Weltmodell weitertrainieren.**
-   `_learn_offline_updates("imagination", ...)` ruft
-   `policy.train_imagination(windows)` für `imagination_updates` Updates
-   **pro Runde** auf. Echte Lern-Episoden liefern interne Startzustände;
-   danach erzeugt das Weltmodell vorgestellte Folgezustände, Belohnungen,
-   Kandidaten und Masken. Nur während dieser Actor-/Critic-Updates bleibt
-   das Weltmodell fest. `policy_version` wird erhöht; solange das Lernbudget
-   nicht ausgeschöpft ist, folgt wieder **Phase 1 mit dem aktualisierten Netz**.
-   Die zentralen Netze und der Optimierer werden dabei nicht neu aufgebaut.
+   Aus gespeicherten Lern-Episoden berechnet das Weltmodell zunächst
+   interne Startzustände (`state` und `belief`). Von diesen Zuständen aus
+   werden nun Schritte vorgestellt:
+
+   - Der **Actor wählt eine Aktion**.
+   - Das **Weltmodell sagt den Folgezustand und die Belohnung voraus**.
+     Es liefert auch die vorhergesagten Kandidaten und Masken für die
+     nächste Auswahl. Dieser Ablauf wird mehrere Schritte fortgesetzt;
+     ihre Anzahl bestimmt `imagination_horizon`.
+   - **Actor und Critic lernen anhand dieser vorgestellten Verläufe.**
+     Dabei werden ihre Gewichte angepasst, nicht die Weltmodellgewichte.
+
+   **In dieser Lernphase laufen keine neuen Salabim-Episoden. Die
+   Gewichte des Weltmodells bleiben während dieser Updates unverändert.**
+   `_learn_offline_updates("imagination", ...)` führt das Lernen über
+   `policy.train_imagination(windows)` aus. `imagination_updates` bestimmt
+   die Anzahl der Gewichtsupdates **pro Lernrunde**, jeweils ein
+   Optimiererschritt pro Fensterbatch.
+
+   Danach wird `policy_version` erhöht. Wenn noch Lern-Episoden bis zur
+   gewünschten Gesamtzahl fehlen, folgt wieder **Phase 1**: Neue Worker
+   sammeln mit Kopien des aktualisierten Netzstands weitere echte
+   Salabim-Episoden. Die zentralen Netze und der Optimierer bleiben dabei
+   bestehen; das Lernen beginnt nicht jedes Mal von vorn.
 
 **Abschluss außerhalb der Rundenschleife:** Der finale Actor wird auf
 **denselben `evaluation_seeds` wie der Anfangs-Actor** deterministisch in

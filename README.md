@@ -4265,11 +4265,13 @@ keine Kamerabilder.
 
 #### Weltmodell und Netzgedächtnis
 
-**Weltmodell / World Model:** Der gelernte Ersatz für die Vorhersage von
-Simulationsfolgen. Es verarbeitet Erfahrungen aus Salabim und lernt,
-Folgezustände, Beobachtungen, Belohnungen und Fortsetzung vorherzusagen.
+**Weltmodell / World Model:** Eine gelernte Annäherung an die
+Salabim-Simulation. Beim Actor-/Critic-Training übernimmt es deren Rolle:
+Es sagt Folgezustände und Belohnungen voraus, statt Salabim auszuführen.
 Es besteht hier aus Encoder, RSSM, Decoder und Vorhersageköpfen.
-**Es ist keine vollständige Salabim-Simulation und kann sich irren.**
+**Salabim wird nicht vollständig ersetzt:** Für echte Lerndaten und die
+Prüfung des Actors verwenden wir weiterhin Salabim. Die
+Weltmodellvorhersagen können falsch sein.
 
 **RSSM (Recurrent State-Space Model):** Das Zustandsmodell mit Gedächtnis
 innerhalb des Weltmodells. „Rekurrent“ bedeutet: Ein Berechnungsschritt

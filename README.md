@@ -4273,48 +4273,81 @@ müssen kein natürliches Episodenende erreichen.
 
 **Danach werden diese vier Phasen wiederholt:**
 
-1. **Neue reale Lern-Episoden sammeln.** Pro Lernrunde werden höchstens
-   `episodes_per_round` neue Episoden gesammelt; die letzte Runde darf
-   kürzer sein. Der aktuelle Actor entscheidet dabei selbst in Salabim.
+1. **Neue reale Lern-Episoden sammeln.** Pro Lernrunde sammeln alle Worker
+   **zusammen** höchstens `episodes_per_round` neue Salabim-Episoden.
+   In der letzten Lernrunde können es weniger sein, wenn bis zur gewünschten
+   Gesamtzahl nur noch wenige Episoden fehlen.
    Die Aufrufe **1–6 im Sammelbereich** bedeuten:
 
-   - **1 · Worker starten.** `_collect_episodes(...)` verwendet
-     `_run_episodes(...)` und einen neuen `DreamerEpisodeRunner`. Jeder
-     Worker erzeugt `EpisodeSeedWrapper(SpineRLEnv)` auf der CPU und eine
-     CUDA-Kopie von `DreamerInferencePolicy`. Alle Kopien erhalten den
-     **aktuellen** Encoder-, Zustandsnetz- und Actor-Stand samt Policy-Version.
-     Während dieser Sammlung bleiben ihre Gewichte unverändert; mehrere
-     Kopien dürfen dieselbe physische GPU nutzen.
+   - **1 · Worker-Prozesse starten.** `_collect_episodes(...)` ruft
+     `_run_episodes(...)` auf. Diese Methode erstellt einen neuen
+     `DreamerEpisodeRunner` und ruft dessen `start(...)` auf. Der Runner
+     startet die Worker-Prozesse. Jeder Worker erzeugt:
 
-   - **2 · Eine Episode starten.** Ein globales Ticket ordnet den
-     Simulationsseed zu, unabhängig vom Tempo oder der Nummer des Workers.
-     Das Netzgedächtnis wird auf `None` gesetzt. `environment.reset(seed=...)`
-     läuft durch den für Dreamer entsprechend eingerichteten Seed-Wrapper;
-     `SpineRLEnv` startet den Salabim-Simulationsthread. Zurück kommt die
-     erste kodierte Beobachtung mit `context`, `entities` und `candidates`.
+     - eine eigene Gymnasium-Umgebung `EpisodeSeedWrapper(SpineRLEnv)`
+       für die Salabim-Simulation auf der CPU;
+     - ein eigenes Vorhersagenetz `DreamerInferencePolicy` auf der GPU.
 
-   - **3 · Kandidatenindex wählen.** `policy.predict(..., deterministic=False)`
-     verarbeitet Beobachtung und bisheriges Gedächtnis. Zurück kommen ein
-     gültiger Kandidatenindex und das neue Gedächtnis.
+     Alle Worker erhalten **eigene Kopien derselben aktuellen Netzgewichte**.
+     Während sie Episoden sammeln, werden diese Gewichte nicht verändert.
+     Mehrere Worker können dieselbe GPU benutzen; ihre Netzkopien bleiben
+     trotzdem getrennt.
 
-   - **4 · Die Auswahl ausführen.** `environment.step(index)` übergibt den
-     Index an die Simulation. Der Worker erhält Folgebeobachtung, Reward,
-     Endflags und `info` und merkt sich den Übergang.
-     **3 und 4 wiederholen sich bis zum Episodenende.**
+   - **2 · Im Worker eine neue Episode starten.** Der Worker übernimmt eine
+     noch offene Episode aus dem gemeinsamen Budget. Ihre eindeutige Nummer
+     (`collection_ticket`) bestimmt den zugehörigen Simulations-Seed aus
+     `episode_seeds`. Das Netzgedächtnis wird auf `None` gesetzt.
+     Dann ruft der Worker `environment.reset(seed=...)` auf. Der Seed-Wrapper
+     reicht den Aufruf an `SpineRLEnv` weiter; diese startet einen neuen
+     Salabim-Simulationsthread. Der Worker erhält die erste kodierte
+     Beobachtung mit `context`, `entities` und `candidates`.
 
-   - **5 · Ganze Episode zurückgeben.** Die Ergebnisqueue enthält bei `T`
-     Schritten `T` Aktionen, Belohnungen und Endflags sowie `T+1` Beobachtungen.
-     `get_completed()` liest fertige Episoden in Ankunftsreihenfolge, nicht
-     in Worker-Reihenfolge. Solange das gemeinsame Rundenbudget reicht,
-     darf ein Worker bereits eine weitere Episode beginnen.
+   - **3 · Das Netz einen Aktionskandidaten auswählen lassen.** Der Worker
+     übergibt die aktuelle Beobachtung und das bisherige Netzgedächtnis an
+     `policy.predict(...)`. Bei dieser Sammlung ist `deterministic=False`:
+     Der Actor zieht einen zulässigen Kandidaten nach seinen
+     Auswahlwahrscheinlichkeiten. Zurück kommen der **Kandidatenindex**
+     und das aktualisierte Netzgedächtnis für die nächste Entscheidung.
+     Beispiel: Index `2` bezeichnet den dritten Kandidaten der aktuellen
+     Kandidatenliste. Dabei werden keine Netzgewichte verändert.
 
-   - **6 · An dasselbe Lern-Dataset anhängen.** Jede so gesammelte Episode
-     wird über `_record_episode(...)` als neue `episode_*.pkl` gespeichert.
-     Ältere Lern-Episoden bleiben erhalten. Es wird nicht pro Runde ein neues
-     Dataset angelegt und keine dieser Lern-Episoden zur Prüfung umgewidmet.
+   - **4 · Die Auswahl an die laufende Simulation übergeben.** Der Worker
+     ruft `environment.step(index)` auf. Der Aufruf geht durch
+     `EpisodeSeedWrapper` an `SpineRLEnv`; diese sendet den Index an den
+     bereits laufenden Simulationsthread. Die Simulation verwendet die
+     Auswahl für die aktuelle Entscheidung. Der Worker wartet auf die
+     nächste RL-Entscheidung oder das Episodenende. Zurück erhält er die
+     nächste Beobachtung, Belohnung, die Endkennzeichnungen `terminated`
+     und `truncated` sowie Zusatzinformationen in `info`. Er speichert den
+     Aktionsindex, die Belohnung, die Endkennzeichnungen und die
+     Folgebeobachtung im bisherigen Verlauf. `step()` startet keine neue Episode.
+     **Schritte 3 und 4 wiederholen sich, bis die Episode endet.**
 
-   Nach dem Rundenbudget schließen diese Worker. Erst dann beginnt die
-   zentrale Lernphase; Sammeln und Lernen laufen hier nicht gleichzeitig.
+   - **5 · Die beendete Episode an den zentralen Trainingsprozess senden.**
+     Erst am Episodenende legt der Worker den gesammelten Verlauf als
+     Dictionary in die gemeinsame Ergebnisqueue. Bei `T` Schritten enthält
+     er `T` Aktionsindizes, Belohnungen und Endkennzeichnungen sowie `T+1`
+     Beobachtungen: die erste vor der ersten Aktion und danach jeweils die
+     Folgebeobachtung. `DreamerEpisodeRunner.get_completed()` liest die
+     nächste angekommene Episode; es wartet nicht auf eine feste
+     Worker-Reihenfolge. Solange das gemeinsame Episodenbudget noch nicht
+     vergeben ist, darf ein fertiger Worker bereits die nächste Episode
+     starten, ohne auf die anderen Worker zu warten.
+
+   - **6 · Die empfangene Lern-Episode auf der Festplatte speichern.**
+     Der zentrale Trainingsprozess übernimmt die Episode über
+     `_record_episode(...)`. `EpisodeFileDataset.add(...)` speichert sie
+     als neue `episode_*.pkl`-Datei im Lern-Datenordner. Dieser Speicher wird
+     einmal vor den Lernrunden angelegt und danach nur ergänzt. Neue und
+     ältere Lern-Episoden bleiben so für das spätere Lernen verfügbar.
+     Die festen Prüfepisoden und die Actor-Testepisoden werden nicht als
+     Lern-Episoden in dieses Dataset aufgenommen und nicht für die
+     Lernupdates verwendet.
+
+   Erst wenn alle angeforderten Episoden dieser Lernrunde angekommen und
+   die Worker geschlossen sind, beginnt das zentrale Lernen. Sammeln und
+   Lernen laufen hier nicht gleichzeitig. Die nächste Sammelrunde startet
+   neue Worker mit Kopien des dann aktualisierten Netzstands.
 
 2. **Weltmodell weitertrainieren.**
    `_learn_offline_updates("world_model", ...)` ruft

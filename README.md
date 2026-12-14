@@ -4765,50 +4765,68 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
    Salabim-Episoden. Die zentralen Netze und der Optimierer bleiben dabei
    bestehen; das Lernen beginnt nicht jedes Mal von vorn.
 
-**Abschluss außerhalb der Rundenschleife:** Der finale Actor wird auf
-**denselben `evaluation_seeds` wie der Anfangs-Actor** deterministisch in
-Salabim ausgeführt. Der Bericht vergleicht pro Seed Belohnung, globale
-Kosten und erfolgreiche Abschlüsse. Ein Kostenmittelwert wird je Policy
-nur ausgewiesen, wenn alle ihre Testläufe vollständig abgeschlossen sind.
-Die mittlere Kostendifferenz setzt vollständige Läufe beider Policies voraus;
-Zeitlimits dürfen keinen scheinbar günstigen Kostenvergleich erzeugen.
-Danach findet anhand dieser Testdaten kein Lernen und keine Auswahl eines
-Netzstands statt. `tools/dreamer_training.py` speichert `model.zip` und
-`training_report.json`. Ein eigener Aufruf von `evaluate_rl_policy.py`
-kann anschließend zusätzlich mit Zufall und Heuristik vergleichen.
+**Abschlusstest: Actor vor und nach dem Training vergleichen.**
+Nach der letzten Lernrunde entscheidet der trainierte Dreamer-Actor erneut
+in echtem Salabim. Er verwendet **dieselben `evaluation_seeds` wie beim
+Test vor dem Training**. Beide Tests verwenden die deterministische
+Aktionsauswahl.
 
-**Lernfenster und Gewichtsupdates im Diagramm:** `batch_size` ist hier die
-Anzahl der Fenster pro Update. Der eigentliche Lernabschnitt jedes Fensters
-enthält höchstens `sequence_length` aufeinanderfolgende Übergänge derselben Episode.
-Ein zusätzlicher Vorlauf ab Episodenstart baut das Gedächtnis auf, ohne dort
-zu lernen. Ein gemeinsamer Adam-Optimierer verarbeitet die Lernbeiträge
-aller Fenster und führt **einen Schritt pro Fensterbatch** aus. Je nach
-Phase sind nur Weltmodell oder nur Actor und Critic für Änderungen
-freigegeben. Die gespeicherten Episoden bleiben für weitere Updates erhalten.
+Verglichen werden die Ergebnisse des **Dreamer-Actors vor dem Training**
+mit denen des **Dreamer-Actors nach dem Training** — nicht Monte Carlo
+gegen Dreamer. Der Bericht zeigt je Seed und zusammengefasst die
+Belohnung, globale Kosten und ob alle Jobs fertig wurden.
 
-Dreamer nutzt hier nicht Tianshous `OnPolicyTrainer`, `Collector` oder
-`Reinforce`-Klasse. Der TorchRL-Loss für den Actor verwendet aber ebenfalls
-einen REINFORCE-Schätzer, zusammen mit dem Critic und vorgestellten Verläufen.
+Ein Kostenmittelwert wird für einen Netzstand nur angegeben, wenn alle
+seine Testläufe vollständig abgeschlossen sind. Die mittlere
+Kostendifferenz wird nur berechnet, wenn das für beide Netzstände gilt.
+So erscheint ein früh abgebrochener Lauf mit unfertigen Jobs nicht
+fälschlich als günstige Steuerung.
 
-Die Weltmodellprüfung misst sowohl einzelne nächste Zustände (`one_step_*`) als auch
-mehrere aufeinanderfolgende Vorhersagen ohne Korrektur durch echte
-Beobachtungen (`open_loop_*`). Beide verwenden die gespeicherten echten
-Aktionen. Gemessen werden Beobachtungs- und Kandidatenfehler, Belohnung,
-Fortsetzung und Aktionsmaske. **Der feste Prüfcorpus stammt aus Verläufen der
-Anfangspolicy.** Sinkende Fehler darauf beweisen nicht, dass auch alle später
-neu erreichten Zustände oder frei gewählten Aktionsfolgen korrekt vorhergesagt
-werden. Eine kleine gemittelte Beobachtungs-MSE allein reicht insbesondere
-nicht: Belohnung, Episodenende und gültige Kandidatenmasken müssen getrennt
-betrachtet werden. Es gibt keine automatische Freigabegrenze oder
-Checkpointauswahl und keine garantierte Qualitätssteigerung.
+**Bei diesen Tests wird nichts gelernt.** Die Testergebnisse werden auch
+nicht verwendet, um einen Netzstand auszuwählen. `train_dreamer()` in
+`tools/dreamer_training.py` speichert das trainierte Modell als `model.zip`
+und die Ergebnisse als `training_report.json`. Ein separater Aufruf von
+`evaluate_rl_policy.py` kann anschließend zusätzlich mit zufälliger Auswahl
+und der Heuristik vergleichen.
 
-**Das Ersatzmodell ist keine GPU-Version von Salabim.** Es ist eine gelernte
-Annäherung, die auch falsche Abläufe vorhersagen kann. Die einzelnen
-Gewichtsupdates laufen ohne Salabim, aber zwischen den Lernrunden werden
-gezielt neue echte Episoden gesammelt. Daraus folgt keine Garantie für
-kürzeres Gesamttraining oder eine bessere Steuerung. Beide
-Verfahren müssen mit vergleichbaren Budgets und denselben getrennten
-Test-Seeds in der echten Simulation verglichen werden.
+**Lernen: Ein Gewichtsupdateschritt pro Fensterbatch.**
+Ein Batch enthält `batch_size` Lernfenster. Adam führt daraus **einen
+Gewichtsupdateschritt** aus: in Phase 2 für das Weltmodell, in Phase 4 für
+Actor-Scorer und Critic. Die gespeicherten Episoden bleiben für weitere
+Updates erhalten. Die Begriffe Fensterlänge, Vorlauf und Batch werden im
+[Glossar zu den Lerndaten](#lerndaten-und-gewichtsupdates) erklärt.
+
+**Was die Prüfungen zeigen — und was nicht.**
+Die Weltmodellprüfung verwendet feste Abschnitte aus den Prüfepisoden des
+Anfangs-Actors. Sie prüft einzelne Schritte und längere Vorhersageketten,
+jeweils mit den gespeicherten echten Aktionen. Genauere Vorhersagen auf
+diesen Daten beweisen nicht, dass alle späteren Fabriksituationen oder
+frei gewählten Aktionsfolgen richtig vorhergesagt werden.
+
+Deshalb betrachten wir Beobachtungen, Kandidaten, Belohnungen, Episodenende
+und Masken getrennt. Eine kleine durchschnittliche Abweichung der
+Beobachtungszahlen allein reicht nicht aus. Es gibt keinen automatischen
+Grenzwert, der das Weltmodell als ausreichend genau freigibt. Die einzelnen
+Prüfungen und Kennzahlen stehen im
+[Glossar zum Prüfen und Vergleichen](#prüfen-und-vergleichen).
+
+Das Weltmodell ist eine **gelernte Annäherung an Salabim auf der GPU**,
+nicht die auf die GPU übertragene Salabim-Ereignisverwaltung. Während der
+Actor-/Critic-Updates ersetzt es neue Salabim-Schritte; zwischen den
+Lernrunden werden weiterhin echte Salabim-Episoden gesammelt.
+
+**Monte Carlo gegen Dreamer ist ein zusätzlicher Vergleich:** Beide fertig
+trainierten Actors müssen unter denselben Testbedingungen in echtem
+Salabim entscheiden. Diese Testläufe zeigen die Steuerungsqualität.
+Die gesamte Trainingslaufzeit wird dagegen aus den Trainingsläufen mit
+vergleichbaren Budgets erfasst. Ein besserer Actor beweist nicht
+automatisch ein genaueres Weltmodell; GPU-Berechnungen garantieren auch
+kein schnelleres Gesamttraining.
+
+**Technikhinweis:** Unser Dreamer-Ablauf verwendet TorchRL-Bausteine, nicht
+Tianshous `OnPolicyTrainer`, `Collector` oder `Reinforce`-Klasse. Der
+Actor-Loss nutzt ebenfalls einen REINFORCE-Schätzer, aber hier zusammen
+mit Critic und vorgestellten Weltmodell-Verläufen.
 
 ### Zugehörige Code-Dateien und Einstieg
 

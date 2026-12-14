@@ -4273,30 +4273,35 @@ Es besteht hier aus Encoder, RSSM, Decoder und Vorhersageköpfen.
 Prüfung des Actors verwenden wir weiterhin Salabim. Die
 Weltmodellvorhersagen können falsch sein.
 
-**RSSM (Recurrent State-Space Model):** Das Zustandsmodell mit Gedächtnis
-innerhalb des Weltmodells. „Rekurrent“ bedeutet: Ein Berechnungsschritt
-verwendet auch Informationen aus vorherigen Schritten. Das RSSM führt
-den internen Zustand `state` und das Gedächtnis `belief` fort.
+- **RSSM (Das Simulations-Gehirn):** Die Zentrale des Weltmodells.
+  „Rekurrent“ heißt einfach: Die KI schaut nicht nur auf den jetzigen Moment,
+  sondern nimmt ihre Erinnerungen aus den vorherigen Minuten mit in die
+  nächste Berechnung.
 
-**Latenter Zustand / `state`:** Ein vom Netz gelernter interner Zahlencode.
-Bei uns wird dieser Teil durch Kategorien dargestellt und bei
-stochastischer Nutzung aus einer Verteilung gezogen. Er ist nicht das
-ursprüngliche Dictionary mit Jobs, Maschinen und Robotern.
+- **Latenter Zustand / `state` (Der komprimierte Ist-Zustand):** Statt sich
+  die riesige, unübersichtliche Liste mit allen Details zu Jobs, Maschinen
+  und Robotern zu merken, presst die KI die aktuelle Situation in einen
+  kompakten **Zahlencode**. *„Latent“* bedeutet „verborgen“ – es ist die
+  Geheimsprache der KI für das, was gerade in der Fabrik los ist.
 
-**Gedächtnis / `belief`:** Ein weiterer Zahlenvektor, der Informationen aus
-dem bisherigen Verlauf zusammenfasst. Der Name bedeutet hier nicht eine
-einzelne Wahrscheinlichkeit. Zusammen bilden `state` und `belief` die
-interne Darstellung, mit der Actor, Critic und Vorhersageköpfe arbeiten.
+- **Gedächtnis / `belief` (Die Vorgeschichte):** Ein weiterer Zahlenblock,
+  der zusammenfasst, **was bisher passiert ist** (z. B. welche Aufträge schon
+  abgearbeitet wurden).
 
-**Prior / Dynamik- oder Übergangsmodell (`RSSMPriorV3`):** Sagt den nächsten
-internen Zustand aus bisherigem `state`, `belief` und den gewählten
-Aktionsmerkmalen voraus — **ohne die neue echte Beobachtung zu kennen**.
-Damit kann Dreamer im Weltmodell weitere Schritte vorhersagen.
+  - *Wichtig:* `state` (Jetzt) + `belief` (Vergangenheit) zusammen ergeben
+    das Gesamtbild, auf dessen Basis die KI entscheidet (`Actor`) und
+    bewertet, wie gut es läuft (`Critic`).
 
-**Posterior (`RSSMPosteriorV3`):** Verwendet `belief` und die vom Encoder
-verarbeitete echte Beobachtung, um den internen `state` zu bestimmen.
-Es berücksichtigt also, was tatsächlich beobachtet wurde. Beim Vorstellen
-weiterer Schritte ohne echte Beobachtungen wird nur das Prior weitergeführt.
+- **Prior (Die reine Vermutung / „Träumen“):** Die KI überlegt sich:
+  *„Wenn ich jetzt Roboter A losschicke, wie sieht die Fabrik dann wohl
+  in 5 Minuten aus?“* – **ohne** auf die echten Sensoren/Daten zu schauen.
+  Damit kann sie tausende Pläne rein im Kopf durchspielen.
+
+- **Posterior (Der Realitäts-Check):** Jetzt kommen die **echten Daten**
+  aus der Fabrik rein (über den *Encoder*). Die KI vergleicht ihr Gedächtnis
+  (`belief`) mit der echten Beobachtung und korrigiert ihren internen
+  Zustand (`state`) auf das, was tatsächlich passiert ist.
+
 Siehe die TorchRL-Erklärungen zu
 [Prior](https://docs.pytorch.org/rl/main/reference/generated/torchrl.modules.RSSMPriorV3.html)
 und [Posterior](https://docs.pytorch.org/rl/main/reference/generated/torchrl.modules.RSSMPosteriorV3.html).

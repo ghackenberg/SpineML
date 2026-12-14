@@ -4692,11 +4692,31 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
    Lernen laufen hier nicht gleichzeitig. Die nächste Sammelrunde startet
    neue Worker mit Kopien des dann aktualisierten Netzstands.
 
-2. **Weltmodell weitertrainieren.**
-   `_learn_offline_updates("world_model", ...)` ruft
-   `policy.train_world_model(windows)` für `world_model_updates` Updates
-   **pro Runde** auf. Fenster werden aus den bisherigen und neuen
-   Lern-Episoden gezogen. Actor und Critic werden dabei nicht verändert.
+2. **Nur das Weltmodell mit den gespeicherten Salabim-Daten trainieren.**
+   Nach der Sammlung sind die Worker beendet. Jetzt verwendet der zentrale
+   Trainingsprozess die bereits gespeicherten Lern-Episoden; neue
+   Salabim-Läufe sind für diese Gewichtsupdates nicht nötig.
+
+   `_learn_offline_updates("world_model", ...)` führt dabei Folgendes aus:
+
+   - Wählt zusammenhängende Abschnitte aus den gespeicherten Episoden aus.
+     Diese **Lernfenster** können aus älteren oder gerade neu gesammelten
+     Lern-Episoden stammen. Mehrere Fenster bilden einen Batch.
+   - Übergibt diesen Batch als `windows` an `policy.train_world_model(...)`.
+     Das Weltmodell berechnet Vorhersagen für die ausgewählten Abschnitte.
+   - Vergleicht die Vorhersagen mit den gespeicherten echten
+     Salabim-Ergebnissen, beispielsweise Beobachtungen und Belohnungen.
+     Aus diesen Fehlern wird der Lernfehler (**Loss**) berechnet.
+   - Berechnet die Gradienten und passt mit Adam die **Weltmodellgewichte**
+     an. Das ist ein Gewichtsupdateschritt für diesen Fensterbatch.
+
+   Bei `world_model_updates = 10` wird dieser Ablauf **zehnmal pro
+   Lernrunde** wiederholt, jeweils mit einem neu ausgewählten Fensterbatch.
+   Das bedeutet nicht zehn Durchgänge über alle Episoden und auch nicht
+   zehn Updates pro einzelner Episode.
+
+   **Die Gewichte des Actor-Scorers und des Critics bleiben dabei
+   unverändert.** Ihr Training folgt erst in Phase 4.
 
 3. **Auf denselben festen Prüffällen vergleichen.**
    `_validate_world_model(...)` verwendet nach jeder Weltmodell-Lernphase

@@ -6,6 +6,9 @@ import importlib.metadata
 from time import perf_counter
 
 from tools.monte_carlo_reports import write_json
+from tools.training_checkpoints import (
+    checkpoint_callback, checkpoint_manifest, checkpoint_path, read_resume_manifest, validate_resumed_model,
+)
 
 
 def train_dreamer(args, context: dict, baseline_report: dict, started_at: float) -> None:
@@ -22,20 +25,32 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             use_supplied_seed=True,
         ))
     environment = environment_creators[0]()
+    resuming = getattr(args, "resume", None) is not None
+    stored_manifest = read_resume_manifest(args.resume) if resuming else None
     try:
-        model = DreamerModel(
-            observation_space=environment.observation_space,
-            action_space=environment.action_space,
-            network_schema=environment.unwrapped.encoder.network_schema,
-            environment_creators=environment_creators,
-            learning_rate=args.learning_rate,
-            batch_size=args.batch_size,
-            sequence_length=args.sequence_length,
-            imagination_horizon=args.imagination_horizon,
-            gamma=1.0,
-            device=args.device,
-            seed=args.seed,
-        )
+        if resuming:
+            model = DreamerModel.load_training_checkpoint(
+                checkpoint_path(args.output, stored_manifest),
+                environment_creators=environment_creators, device=args.device,
+            )
+            validate_resumed_model(
+                model, stored_manifest, environment.observation_space, environment.action_space,
+                environment.unwrapped.encoder.network_schema,
+            )
+        else:
+            model = DreamerModel(
+                observation_space=environment.observation_space,
+                action_space=environment.action_space,
+                network_schema=environment.unwrapped.encoder.network_schema,
+                environment_creators=environment_creators,
+                learning_rate=args.learning_rate,
+                batch_size=args.batch_size,
+                sequence_length=args.sequence_length,
+                imagination_horizon=args.imagination_horizon,
+                gamma=1.0,
+                device=args.device,
+                seed=args.seed,
+            )
     finally:
         environment.close()
 
@@ -82,8 +97,14 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
         },
         "package_versions": versions,
         "runtime": runtime,
+        **checkpoint_manifest(args, ".zip"),
     }
-    write_json(args.output / "manifest.json", manifest)
+    if resuming:
+        manifest = stored_manifest
+    else:
+        write_json(args.output / "manifest.json", manifest)
+    model.training_run_id = manifest["training_run_id"]
+    save_checkpoint = checkpoint_callback(args, manifest, dreamer=True)
     print(f"Dreamer: {args.episodes} Lern-Episoden in Runden mit höchstens {args.episodes_per_round} "
           f"neuen Episoden und bis zu {active_workers} Simulationsprozessen.", flush=True)
     print(f"Zusätzlich: {len(args.validation_seeds)} feste Weltmodell-Prüfepisoden und "
@@ -109,6 +130,8 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
                 validation_seeds=args.validation_seeds,
                 evaluation_seeds=args.evaluation_seeds,
                 episodes_per_round=args.episodes_per_round,
+                resume=resuming,
+                checkpoint_callback=save_checkpoint,
             )
             status = "cancelled" if model.training_phase == "cancelled" else "finished"
         except KeyboardInterrupt:
@@ -149,6 +172,8 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "total_elapsed_seconds": perf_counter() - started_at,
             "artifact_context": context,
             "runtime": runtime,
+            "resumed": resuming,
+            "timing_scope": "current_invocation",
         }
         write_json(args.output / "training_report.json", report)
     print(f"Dreamer-Netz und Abschlussbericht gespeichert: {args.output}", flush=True)

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="4020" viewBox="0 0 1480 4020" role="img" aria-labelledby="title description">
   <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
-  <desc id="description">DreamerModel.learn legt einmal einen Dateispeicher für alle N Lern-Episoden an. Mehrere feste, vom Lernen getrennte Prüfepisoden bleiben im RAM und zusätzlich als separate Dateien erhalten. Anfangsfehler des Weltmodells und reale Salabim-Ergebnisse des Anfangs-Actors werden gemessen. Danach wiederholen sich Sammel- und Lernrunden: getrennte parallele Worker erhalten den aktuellen Netzstand, sammeln neue reale Episoden und hängen sie an dasselbe EpisodeFileDataset an. Nach dem Schließen dieser Worker lernt das Weltmodell aus alten und neuen Daten. Dieselben festen Prüffenster liefern vergleichbare Vorher-, Nachher- und Differenzwerte ohne Gewichtsänderungen, Qualitätsgarantie oder automatische Modellauswahl. Actor und Critic lernen anschließend in vorgestellten Verläufen; nur während dieser Phase bleibt das Weltmodell fest. Ein großer Schleifenpfeil führt mit der erhöhten Policy-Version zurück zur Datensammlung, bis das Lern-Episodenbudget erreicht ist. Netze und Optimierer werden dabei nicht neu aufgebaut. Vier getrennte Worker-Rahmen zeigen beispielhaft parallele Prozesse. Ihre Aufrufnummern 1 bis 6 sind lokal und keine Reihenfolge zwischen den Workern. Jeder Worker besitzt eine CUDA-Vorhersagenetzkopie und eine CPU-RL-Umgebung mit Salabim-Episodenthread; mehrere Kopien können dieselbe GPU nutzen. Abschließend wird der finale Actor auf denselben reservierten Test-Seeds wie der Anfangs-Actor in Salabim ausgeführt. Belohnung, Kosten und erfolgreiche Abschlüsse werden verglichen. Danach findet kein Lernen oder Auswählen eines Modellstands anhand dieser Tests statt. Modell und Bericht werden gespeichert.</desc>
+  <desc id="description">DreamerModel.learn hält getrennte Dateiindizes für Lern- und Prüfepisoden. Jeder Worker schreibt Beobachtungen während der Simulation einzeln und verlustfrei auf Festplatte. Erst am Episodenende sendet er den Dateinamen durch die Ergebnisqueue; die Zentrale lädt keine vollständige Beobachtungsfolge. Metadaten, Übergangsskalare und Dateipositionen bleiben im RAM, beim Lesen höchstens zwei Beobachtungen pro geöffneter Episode im Cache. Nach der einmaligen Weltmodellprüfung und dem Anfangstest wiederholen sich Sammel- und Lernrunden. Vier beispielhafte parallele Worker besitzen eigene CUDA-Vorhersagenetze und CPU-RL-Umgebungen mit Salabim-Episodenthreads. Die Aufrufnummern 1 bis 6 gelten je Worker, nicht als Reihenfolge zwischen den Workern. Nach ihrem Schließen lernt das Weltmodell aus alten und neuen Lern-Dateien. Lernfenster bleiben Dateiverweise; der Vorlauf wird Beobachtung für Beobachtung gelesen. Dieselben festen Prüffenster erlauben einen Vorher-Nachher-Vergleich ohne Lernen oder Qualitätsgarantie. Actor und Critic lernen danach im vorübergehend eingefrorenen Weltmodell. Weitere Sammelrunden verwenden aktualisierte Gewichte; Netze und Optimierer bleiben bestehen. Abschließend wird der finale Actor auf denselben Test-Seeds wie der Anfangs-Actor in Salabim geprüft. Prüf- und Testdateien bleiben vom Lernindex ausgeschlossen. Danach werden Modell und Bericht gespeichert.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
@@ -38,19 +38,21 @@
   <text class="title" x="44" y="213">Einmal vor Runde 1 · Speicher, fester Prüfcorpus und Anfangsvergleich</text>
 
   <rect class="own" x="44" y="236" width="1192" height="282" rx="8"/>
-  <text class="heading" x="64" y="264">DreamerModel.learn(...) · zwei getrennte Speicher zentral anlegen</text>
+  <text class="heading" x="64" y="264">DreamerModel.learn(...) · getrennte Dateiindizes für Lernen und Prüfung</text>
   <rect class="own" x="60" y="282" width="520" height="176" rx="6"/>
-  <text class="heading" x="76" y="309">Immer: Prüfspeicher im RAM</text>
+  <text class="heading" x="76" y="309">Prüfepisoden auf Festplatte</text>
   <text class="mono" x="76" y="338">validation_replay =</text>
-  <text class="mono" x="76" y="362">EpisodeReplayBuffer(len(validation_seeds), ...)</text>
+  <text class="mono" x="76" y="362">EpisodeReplayBuffer: Verweise + Metadaten</text>
   <text class="small" x="76" y="390">Weltmodellprüfung: Vorhersagen kontrollieren.</text>
   <text class="small" x="76" y="414">Kein Lernen, keine Gewichtsänderungen.</text>
   <rect class="own" x="604" y="282" width="616" height="176" rx="6"/>
-  <text class="heading" x="620" y="309">EpisodeFileDataset · Lern-Episoden auf Festplatte</text>
+  <text class="heading" x="620" y="309">EpisodeFileDataset · Lern-Dateien</text>
   <text class="mono" x="620" y="338">self.replay_buffer =</text>
   <text class="mono" x="620" y="362">EpisodeFileDataset(data_directory)</text>
   <text class="small" x="620" y="390">Daten für das Training des Weltmodells.</text>
   <text class="small" x="620" y="414">Actor und Critic lernen im Weltmodell.</text>
+  <text class="small" x="64" y="483">Beobachtungen werden pro Schritt verlustfrei gespeichert; Übergangsskalare und Dateipositionen bleiben im RAM.</text>
+  <text class="small" x="64" y="507">Beim Lesen: je offener Episode höchstens zwei Beobachtungen im Cache, keine vollständige Beobachtungsliste.</text>
   <path class="wire" d="M640 518V540"/>
   <rect class="own" x="44" y="540" width="1192" height="120" rx="8"/>
   <text class="heading" x="64" y="568">Weltmodell vor dem Lernen prüfen</text>
@@ -105,9 +107,9 @@
   <text class="small collect-label" x="221" y="590">4 Index</text>
   <path class="collect" d="M84 630V559"/>
   <text class="small collect-label" x="101" y="608">3 Beobachtung</text>
-  <text class="small center" x="184" y="823">↺ 3–4 bis Episodenende</text>
+  <text class="small center" x="184" y="823">↺ 3–4, dabei → Episodendatei</text>
   <path class="collect" d="M184 840V914"/>
-  <text class="small collect-label" x="196" y="879">5 Episode</text>
+  <text class="small collect-label" x="196" y="879">5 Dateiname</text>
 
   <rect class="worker" x="348" y="400" width="280" height="440" rx="9"/>
   <text class="heading center worker-label" x="488" y="429">Worker 1 · eigener Prozess</text>
@@ -127,9 +129,9 @@
   <text class="small collect-label" x="525" y="590">4 Index</text>
   <path class="collect" d="M388 630V559"/>
   <text class="small collect-label" x="405" y="608">3 Beobachtung</text>
-  <text class="small center" x="488" y="823">↺ 3–4 bis Episodenende</text>
+  <text class="small center" x="488" y="823">↺ 3–4, dabei → Episodendatei</text>
   <path class="collect" d="M488 840V914"/>
-  <text class="small collect-label" x="500" y="879">5 Episode</text>
+  <text class="small collect-label" x="500" y="879">5 Dateiname</text>
 
   <rect class="worker" x="652" y="400" width="280" height="440" rx="9"/>
   <text class="heading center worker-label" x="792" y="429">Worker 2 · eigener Prozess</text>
@@ -149,9 +151,9 @@
   <text class="small collect-label" x="829" y="590">4 Index</text>
   <path class="collect" d="M692 630V559"/>
   <text class="small collect-label" x="709" y="608">3 Beobachtung</text>
-  <text class="small center" x="792" y="823">↺ 3–4 bis Episodenende</text>
+  <text class="small center" x="792" y="823">↺ 3–4, dabei → Episodendatei</text>
   <path class="collect" d="M792 840V914"/>
-  <text class="small collect-label" x="804" y="879">5 Episode</text>
+  <text class="small collect-label" x="804" y="879">5 Dateiname</text>
 
   <rect class="worker" x="956" y="400" width="280" height="440" rx="9"/>
   <text class="heading center worker-label" x="1096" y="429">Worker 3 · eigener Prozess</text>
@@ -171,28 +173,28 @@
   <text class="small collect-label" x="1133" y="590">4 Index</text>
   <path class="collect" d="M996 630V559"/>
   <text class="small collect-label" x="1013" y="608">3 Beobachtung</text>
-  <text class="small center" x="1096" y="823">↺ 3–4 bis Episodenende</text>
+  <text class="small center" x="1096" y="823">↺ 3–4, dabei → Episodendatei</text>
   <path class="collect" d="M1096 840V914"/>
-  <text class="small collect-label" x="1108" y="879">5 Episode</text>
+  <text class="small collect-label" x="1108" y="879">5 Dateiname</text>
 
   <rect class="own" x="44" y="914" width="1192" height="116" rx="8"/>
-  <text class="heading" x="64" y="944">5 Fertige Episoden → Ergebnisqueue → DreamerEpisodeRunner.get_completed()</text>
-  <text class="small" x="64" y="971">Jeder Worker sendet unabhängig. Die Zentrale erhält die nächste fertige Episode nach Ankunft, ohne Schrittbarriere.</text>
+  <text class="heading" x="64" y="944">5 Dateiname → Ergebnisqueue → DreamerEpisodeRunner.get_completed()</text>
+  <text class="small" x="64" y="971">Jeder Worker sendet unabhängig nur den Dateinamen. Die Zentrale öffnet einen Verweis, keine ganze Beobachtungsliste.</text>
   <text class="small" x="64" y="997">Es wird nicht gewartet, bis alle vier Worker eine Episode beendet haben; schnellere Worker dürfen früher weitermachen.</text>
-  <text class="small" x="64" y="1019">Eine Nachricht enthält T Aktionen, Rewards und Endflags sowie T+1 vollständige Beobachtungen.</text>
+  <text class="small" x="64" y="1019">Die Datei enthält T Aktionen, Rewards und Endflags sowie T+1 Beobachtungen; diese Arrays gehen nicht durch die Queue.</text>
 
   <rect class="own" x="44" y="1092" width="1192" height="115" rx="7"/>
-  <text class="heading" x="64" y="1120">6 EpisodeFileDataset · Lern-Episoden auf Festplatte speichern</text>
+  <text class="heading" x="64" y="1120">6 EpisodeFileDataset · fertige Lern-Dateien registrieren</text>
   <text class="small" x="64" y="1147">self.replay_buffer: derselbe vor dem Workerstart angelegte Dateispeicher.</text>
-  <text class="small" x="64" y="1174">Neue Episoden als world_model_data/episode_*.pkl anhängen; ältere Lern-Episoden bleiben erhalten.</text>
+  <text class="small" x="64" y="1174">rollout_&lt;uuid&gt;.episode wurde bereits im Worker geschrieben; hier nur den Lernindex ergänzen, nicht erneut kopieren.</text>
   <text class="small" x="64" y="1196">Nach allen Runden sind es N Lern-Episoden. Keine Prüf- oder Testepisode gehört in diesen Speicher.</text>
   <path class="collect" d="M640 1030V1092"/>
   <text class="small collect-label" x="660" y="1067">6 neue Lern-Episoden anhängen</text>
 
   <rect class="own" x="44" y="1250" width="1192" height="104" rx="7"/>
   <text class="heading" x="64" y="1279">Nach der Sammelrunde · alte und neue Lern-Episoden aus EpisodeFileDataset lesen</text>
-  <text class="mono" x="64" y="1305">sample_sequences(batch_size, sequence_length) → Positionen wählen → benötigte Episoden laden → Fenster bilden</text>
-  <text class="small" x="64" y="1328">Fenster je aus einer Episode; Vorlauf ab Reset baut das Gedächtnis auf. Ein Batch kann mehrere Episoden enthalten.</text>
+  <text class="mono" x="64" y="1305">sample_sequences(batch_size, sequence_length) → Positionen wählen → Fenster mit Dateiverweisen bilden</text>
+  <text class="small" x="64" y="1328">Vorlauf ab Reset Beobachtung für Beobachtung lesen; nur der Lernabschnitt wird als Tensorfolge zusammengestellt.</text>
   <text class="small" x="64" y="1349">Erst nach Schließen der Worker dieser Runde. Die Dateien bleiben für beide Lernphasen und weitere Runden erhalten.</text>
   <path class="wire" d="M414 1207V1250"/>
   <text class="small" x="435" y="1246">gespeicherte Abschnitte auswählen</text>
@@ -324,6 +326,6 @@
   <text class="small" x="44" y="3854">Pro Seed und insgesamt: Reward, globale Kosten und erfolgreiche Abschlüsse vergleichen.</text>
   <text class="small" x="44" y="3880">Nach diesen Tests kein Lernen und keine Auswahl eines Modellstands anhand der Testergebnisse.</text>
   <text class="small" x="44" y="3906">training_report.json: round_history, Weltmodellfehler vorher/nachher/Deltas und real_policy_evaluation.</text>
-  <text class="small" x="44" y="3932">train_dreamer(): model.save("model.zip"); manifest.json enthält Budgets und getrennte Seedgruppen.</text>
+  <text class="small" x="44" y="3932">Actor-Testdateien bleiben zur Nachprüfung erhalten, nie im Lernindex. train_dreamer() speichert model.zip und Berichte.</text>
   <text class="small" x="44" y="3958">Optional danach: evaluate_rl_policy.py für zusätzliche Vergleiche mit Zufall und Heuristik.</text>
 </svg>

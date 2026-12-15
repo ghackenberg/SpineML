@@ -7,12 +7,14 @@ import json
 from pathlib import Path
 from time import perf_counter
 
+from tools.training_checkpoints import checkpoint_manifest
+
 
 def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def write_manifest(args, context: dict, baseline_report: dict, model, active_workers: int) -> dict:
+def write_manifest(args, context: dict, baseline_report: dict, model, active_workers: int) -> tuple[dict, dict]:
     """Hält Konfiguration und Laufzeitumgebung vor der ersten Lernphase fest."""
     import torch
 
@@ -55,9 +57,10 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
         "training_limit_semantics": "terminal failure (-1); no timeout value bootstrap",
         "versions": versions,
         "runtime": runtime,
+        **checkpoint_manifest(args, ".pt"),
     }
     write_json(args.output.resolve() / "manifest.json", manifest)
-    return runtime
+    return runtime, manifest
 
 
 class MonteCarloReports:
@@ -70,6 +73,7 @@ class MonteCarloReports:
         self.baseline_elapsed_seconds = baseline_report["elapsed_seconds"]
         self.started_at = started_at
         self.training_started_at = perf_counter()
+        self.resumed = getattr(args, "resume", None) is not None
 
     def finished_report(self, model, interrupted: bool) -> dict:
         mean_cost = None
@@ -85,6 +89,7 @@ class MonteCarloReports:
             "limit_episodes": int(model.episodes_collected - model.completed_episodes),
             "actual_timesteps": int(model.num_timesteps),
             "gradient_updates": int(model.gradient_updates),
+            "collections_completed": int(model.collections_completed),
             "last_loss": model.last_loss,
             "worker_pids": sorted(model.worker_pids),
             "mean_completed_global_cost": mean_cost,
@@ -101,6 +106,8 @@ class MonteCarloReports:
 
     def write_report(self, report: dict) -> None:
         report["runtime"] = self.runtime
+        report["resumed"] = self.resumed
+        report["timing_scope"] = "current_invocation"
         report["baseline_elapsed_seconds"] = self.baseline_elapsed_seconds
         report["training_elapsed_seconds"] = perf_counter() - self.training_started_at
         report["total_elapsed_seconds"] = perf_counter() - self.started_at

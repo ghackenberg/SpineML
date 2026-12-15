@@ -15,6 +15,13 @@ from .GrowingReplayBuffer import GrowingVectorReplayBuffer
 
 
 class _EpisodeInfo(gym.Wrapper):
+    def __init__(self, env, worker_number=0, episode_offset=0):
+        super().__init__(env)
+        self.worker_number = worker_number
+        self._episodes_completed = episode_offset
+        if hasattr(self.env, "episode_index"):
+            self.env.episode_index = episode_offset
+
     def reset(self, **kwargs):
         self.started_at = perf_counter()
         observation, _ = self.env.reset(**kwargs)
@@ -24,9 +31,12 @@ class _EpisodeInfo(gym.Wrapper):
         observation, reward, terminated, truncated, info = self.env.step(action)
         summary = ""
         if terminated or truncated:
+            self._episodes_completed += 1
             info = dict(info)
             info["worker_pid"] = os.getpid()
             info["episode_elapsed_seconds"] = perf_counter() - self.started_at
+            info["training_worker_number"] = self.worker_number
+            info["next_episode_index"] = self._episodes_completed
             summary = json.dumps(info, allow_nan=False)
         return observation, reward, terminated, truncated, {"episode_summary": summary}
 
@@ -34,10 +44,12 @@ class _EpisodeInfo(gym.Wrapper):
 @dataclass(frozen=True)
 class _ProcessEnvironment:
     environment_creator: object
+    worker_number: int = 0
+    episode_offset: int = 0
 
     def __call__(self):
         torch.set_num_threads(1)
-        return _EpisodeInfo(self.environment_creator())
+        return _EpisodeInfo(self.environment_creator(), self.worker_number, self.episode_offset)
 
 
 class CompleteEpisodeCollector(Collector):
@@ -76,8 +88,10 @@ def create_collector(model):
 
     worker_creators = []
 
-    for creator in model.environment_creators:
-        worker_creators.append(_ProcessEnvironment(creator))
+    for worker_number, creator in enumerate(model.environment_creators):
+        worker_creators.append(_ProcessEnvironment(
+            creator, worker_number, model.worker_episode_counts[worker_number],
+        ))
 
     #Speichert die gesammelten Erfahrungen.
     # Nächste Beobachtung wird nicht gespeichert

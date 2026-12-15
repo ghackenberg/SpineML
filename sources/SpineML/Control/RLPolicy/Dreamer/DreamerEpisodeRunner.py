@@ -6,11 +6,16 @@ from io import BytesIO
 import multiprocessing
 from numbers import Integral
 import os
+from pathlib import Path
 import queue
+import re
+from tempfile import TemporaryDirectory
 from time import perf_counter
 import traceback
 
 import numpy as np
+
+from .EpisodeStorage import EpisodeWriter, open_episode
 
 
 def _send_result(results, message, abort):
@@ -26,9 +31,10 @@ def _send_result(results, message, abort):
 def _run_dreamer_worker(
     worker_id, factory, observation_space, action_space, policy_kwargs,
     seed, saved_parameters, version, results, abort, remaining_episodes,
-    total_episodes, episode_seeds, deterministic,
+    total_episodes, episode_seeds, deterministic, episode_directory,
 ):
     environment = None
+    writer = None
     failure = None
     try:
         import torch as th
@@ -67,13 +73,9 @@ def _run_dreamer_worker(
                 observation, reset_info = environment.reset(seed=episode_seed)
                 if "episode_seed" in reset_info and reset_info["episode_seed"] != episode_seed:
                     raise ValueError("Die Dreamer-Umgebung hat den vorgegebenen Episoden-Seed nicht verwendet.")
-            # SpineRLEnv liefert bereits unabhängige Arrays. Dieser Verlauf
-            # übernimmt sie; eine zweite tiefe Kopie ist nicht erforderlich.
-            observations = [observation]
-            actions = []
-            rewards = []
-            terminals = []
-            truncations = []
+            # Jede Beobachtung sofort speichern; keine vollständige Episode im RAM sammeln.
+            writer = EpisodeWriter(episode_directory)
+            writer.start(observation)
             terminated = False
             truncated = False
             info = reset_info
@@ -88,22 +90,13 @@ def _run_dreamer_worker(
                 if not 0 <= action < action_space.n or not observation["candidates"]["mask"][action]:
                     raise ValueError("Dreamer hat keinen gültigen Aktionskandidaten gewählt.")
                 observation, reward, terminated, truncated, info = environment.step(action)
-                actions.append(action)
-                rewards.append(float(reward))
-                terminals.append(bool(terminated))
-                truncations.append(bool(truncated))
                 # Auch die letzte Folgebeobachtung gehört zum Verlauf: T Aktionen, T+1 Zustände.
-                observations.append(observation)
+                writer.append(action, float(reward), bool(terminated), bool(truncated), observation)
 
             if episode_seeds is not None and "episode_seed" in info and info["episode_seed"] != episode_seed:
                 raise ValueError("Die Dreamer-Umgebung meldet am Episodenende einen abweichenden Seed.")
             episode_index += 1
-            episode = {
-                "observations": observations,
-                "actions": actions,
-                "rewards": rewards,
-                "terminals": terminals,
-                "truncations": truncations,
+            path = writer.finish({
                 "policy_version": int(version),
                 "seed": episode_seed if episode_seeds is not None else info.get("episode_seed", reset_info.get("episode_seed")),
                 "info": info,
@@ -114,12 +107,20 @@ def _run_dreamer_worker(
                 "episode_index": episode_index,
                 "collection_ticket": collection_ticket,
                 "elapsed_seconds": perf_counter() - started_at,
-            }
-            _send_result(results, ("episode", worker_id, episode), abort)
+            })
+            writer.close()
+            writer = None
+            # Nur der Dateiname geht durch die Queue, nicht alle Beobachtungsarrays.
+            _send_result(results, ("episode", worker_id, {"episode_file": path.name}), abort)
             # Ohne gemeinsame Episodenbarriere die nächste Sammel-Episode beginnen.
     except BaseException:
         failure = traceback.format_exc()
     finally:
+        if writer is not None:
+            try:
+                writer.close()
+            except BaseException:
+                failure = traceback.format_exc()
         if environment is not None:
             try:
                 environment.close()
@@ -152,10 +153,13 @@ class DreamerEpisodeRunner:
         self._finished_workers = set()
         self._started = False
         self._closed = False
+        self._episode_directory = None
+        self._temporary_episode_directory = None
 
+    # Startet Worker-Prozesse, die zusammen total_episodes Episoden sammeln; jeder Worker nutzt eine eigene Kopie der Netzgewichte.
     def start(
         self, policy_state, version=0, *, total_episodes: int,
-        episode_seeds=None, deterministic=False,
+        episode_seeds=None, deterministic=False, episode_directory=None,
     ):
         if self._started or self._closed:
             raise RuntimeError("Dieser Episoden-Runner kann nur einmal gestartet werden.")
@@ -173,12 +177,18 @@ class DreamerEpisodeRunner:
             ):
                 raise ValueError("Dreamer-Episoden-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
             episode_seeds = tuple(int(value) for value in episode_seeds)
+        
+        
         self._started = True
         self._worker_count = min(len(self.factories), total_episodes)
         try:
             import torch as th
 
-            # Den festen Netzstand nur einmal serialisieren, nicht nach jeder Episode.
+            if episode_directory is None:
+                self._temporary_episode_directory = TemporaryDirectory(prefix="spineml-dreamer-")
+                episode_directory = self._temporary_episode_directory.name
+            self._episode_directory = Path(episode_directory).resolve()
+            self._episode_directory.mkdir(parents=True, exist_ok=True)
             with BytesIO() as stream:
                 th.save(policy_state, stream)
                 saved_parameters = stream.getvalue()
@@ -191,7 +201,7 @@ class DreamerEpisodeRunner:
                         worker_id, self.factories[worker_id], self.observation_space,
                         self.action_space, self.policy_kwargs, self.seed, saved_parameters, int(version),
                         self._results, self._abort, self._remaining_episodes,
-                        total_episodes, episode_seeds, deterministic,
+                        total_episodes, episode_seeds, deterministic, str(self._episode_directory),
                     ),
                 )
                 process.start()
@@ -235,7 +245,14 @@ class DreamerEpisodeRunner:
                         f"Dreamer-Worker {normally_finished[0]} endete ohne Endmeldung."
                     ) from None
             if kind == "episode":
-                return episode
+                if (not isinstance(episode, dict) or set(episode) != {"episode_file"}
+                        or not isinstance(episode["episode_file"], str)
+                        or re.fullmatch(r"rollout_[0-9a-f]{32}\.episode", episode["episode_file"]) is None):
+                    raise ValueError("Dreamer-Worker lieferte keinen gültigen Episodendateinamen.")
+                path = self._episode_directory / episode["episode_file"]
+                if path.resolve().parent != self._episode_directory or path.is_symlink():
+                    raise ValueError("Die Episodendatei verlässt den vorgesehenen Datenordner.")
+                return open_episode(path)
             if kind == "error":
                 raise RuntimeError(f"Dreamer-Worker {worker_id} ist fehlgeschlagen:\n{episode}")
             self._finished_workers.add(worker_id)
@@ -259,4 +276,7 @@ class DreamerEpisodeRunner:
         if self._results is not None:
             self._results.cancel_join_thread()
             self._results.close()
+        if self._temporary_episode_directory is not None:
+            self._temporary_episode_directory.cleanup()
+            self._temporary_episode_directory = None
 

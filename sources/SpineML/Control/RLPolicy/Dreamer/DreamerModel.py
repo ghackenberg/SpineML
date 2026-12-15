@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections import deque
+from copy import deepcopy
 import math
 from numbers import Integral
 from pathlib import Path
 import pickle
+import re
 import sys
 from time import perf_counter, time_ns
 
@@ -20,8 +22,10 @@ from .EpisodeReplayBuffer import positive_integer
 from .DreamerEpisodeRunner import DreamerEpisodeRunner
 from .DreamerNetworks import DreamerPolicy
 from .EpisodeFileDataset import EpisodeFileDataset
+from .EpisodeStorage import DiskEpisode, open_episode
 from .EpisodeReplayBuffer import EpisodeReplayBuffer
 from .EpisodeWindowSampling import episode_window
+from ..Shared.TrainingCheckpoint import atomic_write, capture_random_state, restore_random_state
 
 
 class DreamerModel(BaseAlgorithm):
@@ -36,6 +40,7 @@ class DreamerModel(BaseAlgorithm):
         learning_rate=0.0003,
         batch_size=8,
         sequence_length=32,
+        # Anzahl vorgestellter Schritte pro Startzustand: hier 15 Actor-Aktionen mit 15 vorhergesagten Folgezuständen und Belohnungen, ohne Salabim.
         imagination_horizon=15,
         gamma=1.0,
         policy_kwargs=None,
@@ -100,6 +105,10 @@ class DreamerModel(BaseAlgorithm):
         self.round_history = []
         self.validation_episodes_collected = 0
         self.real_policy_evaluation = {}
+        self._checkpoint_boundary = False
+        self._resume_checkpoint = None
+        self._training_configuration = None
+        self._validation_files = []
         # Beim Laden muss diese Version aus der gespeicherten Datei stammen.
         self.input_schema_version = 6 if _init_setup_model else None
         if _init_setup_model:
@@ -131,8 +140,109 @@ class DreamerModel(BaseAlgorithm):
         excluded.extend((
             "environment_creators", "_episode_runner", "replay_buffer",
             "replay_episodes", "replay_transitions",  # Alte gespeicherte Einstellungen nicht erneut schreiben.
+            "_training_checkpoint_state", "_resume_checkpoint",
         ))
         return excluded
+
+    def save_training_checkpoint(self, path):
+        """Sichert Netze, Adam und den Dateiverlauf nur zwischen vollständig gelernten Runden."""
+        if not getattr(self, "_checkpoint_boundary", False) or self._episode_runner is not None:
+            raise RuntimeError("Ein Dreamer-Zwischenstand ist nur an einer abgeschlossenen Rundengrenze sicher.")
+        if self._training_configuration is None:
+            raise RuntimeError("Die Dreamer-Trainingsvorbereitung ist noch nicht abgeschlossen.")
+        if not isinstance(self.replay_buffer, EpisodeFileDataset):
+            raise RuntimeError("Zum Fortsetzen wird der gespeicherte Dreamer-Dateiverlauf benötigt.")
+        try:
+            directory = self.replay_buffer.directory.relative_to(Path(path).resolve().parent)
+        except ValueError as error:
+            raise ValueError("Lern-Episoden und Dreamer-Checkpoint müssen im selben Trainingsordner liegen.") from error
+        self._training_checkpoint_state = {
+            "version": 1,
+            "configuration": deepcopy(self._training_configuration),
+            "total_episodes": self.total_episodes,
+            "data_directory": directory.as_posix(),
+            "replay": self.replay_buffer.state_dict(),
+            "validation_files": deepcopy(self._validation_files),
+            "random_state": capture_random_state(),
+            "replay_random_state": deepcopy(self._replay_rng.bit_generator.state),
+        }
+        try:
+            self.save(path, include=["_training_checkpoint_state"])
+        finally:
+            del self._training_checkpoint_state
+
+    @classmethod
+    def load_training_checkpoint(cls, path, *, environment_creators=(), device="cuda"):
+        """Lädt nur eigene, vertrauenswürdige Trainingsstände samt referenzierter Episodendateien."""
+        model = cls.load(path, device=device)
+        state = getattr(model, "_training_checkpoint_state", None)
+        if not isinstance(state, dict) or state.get("version") != 1:
+            raise ValueError("Diese Datei enthält keinen fortsetzbaren Dreamer-Trainingsstand.")
+        relative = state.get("data_directory")
+        if not isinstance(relative, str) or Path(relative).is_absolute() or ".." in Path(relative).parts:
+            raise ValueError("Ungültiger Lern-Datenpfad im Dreamer-Checkpoint.")
+        parent = Path(path).resolve().parent
+        directory = (parent / relative).resolve()
+        if directory != parent and parent not in directory.parents:
+            raise ValueError("Der Lern-Datenpfad verlässt den Trainingsordner.")
+        model.replay_buffer = EpisodeFileDataset.from_state(directory, state.get("replay"))
+        if len(model.replay_buffer) != model.episodes_collected:
+            raise ValueError("Episodenzähler und Dateiverlauf des Dreamer-Checkpoints stimmen nicht überein.")
+        if model.policy_version != model.rounds_completed or len(model.round_history) != model.rounds_completed:
+            raise ValueError("Der Dreamer-Checkpoint enthält keine abgeschlossene Lerngrenze.")
+        model._training_configuration = deepcopy(state["configuration"])
+        model._validation_files = deepcopy(state.get("validation_files", []))
+        model._load_validation_replay()
+        model._replay_rng.bit_generator.state = deepcopy(state["replay_random_state"])
+        model.environment_creators = tuple(environment_creators)
+        model._episode_runner = None
+        model._checkpoint_boundary = True
+        model._resume_checkpoint = state
+        del model._training_checkpoint_state
+        restore_random_state(state["random_state"])
+        return model
+
+    def _load_validation_replay(self):
+        """Öffnet dieselben Prüfepisoden; zusätzliche Dateien werden nicht als Lerndaten übernommen."""
+        files = self._validation_files
+        expected = set(self._training_configuration["validation_seeds"])
+        if not isinstance(files, list) or len(files) != len(expected):
+            raise ValueError("Der Dreamer-Checkpoint enthält keinen vollständigen festen Prüfkorpus.")
+        replay = EpisodeReplayBuffer(len(expected), sys.maxsize)
+        seen = set()
+        for entry in files:
+            if not isinstance(entry, dict):
+                raise ValueError("Ungültiger Prüfdateieintrag im Dreamer-Checkpoint.")
+            name, seed, steps, size = (entry.get(key) for key in ("file", "seed", "steps", "bytes"))
+            if (not isinstance(name, str)
+                    or re.fullmatch(r"(?:validation_[0-9]{6,}\.pkl|rollout_[0-9a-f]{32}\.episode)", name) is None
+                    or isinstance(seed, bool) or not isinstance(seed, int) or seed not in expected or seed in seen
+                    or isinstance(steps, bool) or not isinstance(steps, int) or steps < 1
+                    or isinstance(size, bool) or not isinstance(size, int) or size < 1):
+                raise ValueError("Ungültige Prüfdatei oder Prüf-Seed im Dreamer-Checkpoint.")
+            path = self.replay_buffer.directory / name
+            if (not path.is_file() or path.is_symlink() or path.resolve().parent != self.replay_buffer.directory
+                    or path.stat().st_size != size):
+                raise ValueError(f"Gespeicherte Prüfepisode fehlt oder wurde verändert: {name}.")
+            if path.suffix == ".episode":
+                episode = open_episode(path)
+            else:
+                # Kompatibilität mit bereits vorhandenen eigenen Trainingsständen.
+                with path.open("rb") as stream:
+                    episode = pickle.load(stream)
+            if episode.get("seed") != seed or len(episode.get("actions", ())) != steps:
+                raise ValueError("Prüfepisode und Dreamer-Checkpoint stimmen nicht überein.")
+            replay.add(episode)
+            seen.add(seed)
+        return replay
+
+    def _prepare_resumed_training(self, total_episodes, callback):
+        self.total_episodes = total_episodes
+        self.start_time = time_ns()
+        self._num_timesteps_at_start = self.num_timesteps
+        if not self._custom_logger:
+            self._logger = configure_logger(self.verbose, self.tensorboard_log, "DreamerModel", False)
+        return self._init_callback(callback)
 
     def save_replay_buffer(self, path):
         """Speichert den Sequenzspeicher separat; nur eigenen Pickle-Dateien vertrauen."""
@@ -165,6 +275,10 @@ class DreamerModel(BaseAlgorithm):
         self.ep_success_buffer = deque(maxlen=self._stats_window_size)
         if not self._custom_logger:
             self._logger = configure_logger(self.verbose, self.tensorboard_log, "DreamerModel", True)
+
+
+        # Bereitet das Callback-Objekt vor, verknüpft es mit diesem Modell und gibt es an learn() zurück.
+        # Der Callback dient als Hook (wie ein "Spion"): Wir rufen seine Methoden z. B. beim Trainingsstart und am Episodenende auf.
         return self._init_callback(callback)
 
     def _record_episode(self, episode, callback):
@@ -192,6 +306,7 @@ class DreamerModel(BaseAlgorithm):
         callback.update_locals({"infos": [info], "dones": dones})
         return callback.on_step()
 
+    # Speichert Phase und Fortschritt (z. B. 2 von 4 Episoden fertig) und meldet sie samt Messwerten an phase_callback, falls vorhanden.
     def _report_phase(self, phase, completed, total, phase_callback, metrics=None):
         self.training_phase = phase
         self.phase_progress = {"completed": completed, "total": total}
@@ -246,6 +361,7 @@ class DreamerModel(BaseAlgorithm):
         self, total_episodes, callback=None, *, data_directory,
         train_seeds, validation_seeds, evaluation_seeds, episodes_per_round=None,
         world_model_updates=10, imagination_updates=10, phase_callback=None,
+        resume=False, checkpoint_callback=None,
     ):
         """Wechselt echte Datensammlung und Lernen ab; prüft Modell und Policy auf getrennten Seeds."""
         total_episodes = positive_integer("total_episodes", total_episodes)
@@ -253,9 +369,13 @@ class DreamerModel(BaseAlgorithm):
             raise ValueError("Dreamer benötigt mindestens zwei Lern-Episoden für wiederholte Sammel-/Lernrunden.")
         if data_directory is None:
             raise ValueError("data_directory muss einen Ordner für die Lern-Episoden angeben.")
+        # Simulations-Seeds für Lern-Episoden des Weltmodells.
         train_seeds = self._checked_seeds("train_seeds", train_seeds)
+        # Mindestens zwei Simulations-Seeds zur Prüfung der Weltmodellvorhersagen, ohne Lernen.
         validation_seeds = self._checked_seeds("validation_seeds", validation_seeds, 2)
+        # Mindestens zwei Simulations-Seeds zum Salabim-Vergleich von Anfangs- und End-Actor.
         evaluation_seeds = self._checked_seeds("evaluation_seeds", evaluation_seeds, 2)
+        
         if (set(train_seeds) & set(validation_seeds) or set(train_seeds) & set(evaluation_seeds)
                 or set(validation_seeds) & set(evaluation_seeds)):
             raise ValueError("Lern-, Weltmodell-Prüf- und abschließende Test-Seeds müssen getrennt sein.")
@@ -268,19 +388,67 @@ class DreamerModel(BaseAlgorithm):
         episodes_per_round = positive_integer("episodes_per_round", episodes_per_round)
         if episodes_per_round >= total_episodes:
             raise ValueError("episodes_per_round muss für mindestens zwei Lernrunden kleiner als total_episodes sein.")
-        # Einmal anlegen; alle folgenden Runden ergänzen denselben Dateispeicher.
-        self.replay_buffer = EpisodeFileDataset(data_directory)
-        callback = self._prepare_training(total_episodes, callback)
+        if not isinstance(resume, bool):
+            raise ValueError("resume muss True oder False sein.")
+        if checkpoint_callback is not None and not callable(checkpoint_callback):
+            raise TypeError("checkpoint_callback muss aufrufbar sein.")
+        configuration = {
+            "train_seeds": list(train_seeds), "validation_seeds": list(validation_seeds),
+            "evaluation_seeds": list(evaluation_seeds), "episodes_per_round": episodes_per_round,
+            "world_model_updates": world_model_updates, "imagination_updates": imagination_updates,
+        }
+        
+        
+        if resume:
+            checkpoint = getattr(self, "_resume_checkpoint", None)
+            if not isinstance(checkpoint, dict):
+                raise ValueError("Fortsetzen benötigt load_training_checkpoint(), nicht das normale Laden zur Vorhersage.")
+            if configuration != checkpoint["configuration"]:
+                raise ValueError("Seeds, Rundengröße und Updatezahlen müssen zum Dreamer-Checkpoint passen.")
+            if total_episodes < checkpoint["total_episodes"] or total_episodes < self.episodes_collected:
+                raise ValueError("Das Gesamtbudget darf beim Fortsetzen nicht verkleinert werden.")
+            if "final" in self.real_policy_evaluation and total_episodes != checkpoint["total_episodes"]:
+                raise ValueError("Ein bereits abschließend getestetes Dreamer-Training darf nicht nachträglich erweitert werden.")
+            if self.replay_buffer.directory != Path(data_directory).resolve():
+                raise ValueError("Der Lern-Datenordner muss zum Dreamer-Checkpoint passen.")
+            callback = self._prepare_resumed_training(total_episodes, callback)
+            validation_replay = self._load_validation_replay()
+            validation_before = dict(self.last_validation_metrics)
+        else:
+            self._checkpoint_boundary = False
+            self._resume_checkpoint = None
+            self._training_configuration = configuration
+            self._validation_files = []
+            self.replay_buffer = EpisodeFileDataset(data_directory)
+            callback = self._prepare_training(total_episodes, callback)
+
+        # Gibt dem Callback Einblick in die lokalen Variablen von learn() und die globalen Namen dieser Python-Datei.
         callback.on_training_start(locals(), globals())
         try:
-            validation_replay = self._collect_validation_episodes(validation_seeds, phase_callback)
-            validation_before = self._validate_world_model(validation_replay, phase_callback)
-            # Test-Seeds beeinflussen weder Gradienten noch Rundenzahl oder Checkpointwahl.
-            self.real_policy_evaluation["initial"] = self._evaluate_policy(
-                evaluation_seeds, "initial", phase_callback,
-            )
+            if resume:
+                self._replay_rng.bit_generator.state = deepcopy(checkpoint["replay_random_state"])
+                restore_random_state(checkpoint["random_state"])
+                self._resume_checkpoint = None
+            else:
+                # Sammelt vor dem Lernen eine echte Salabim-Prüfepisode pro Seed aus validation_seeds.
+                validation_replay = self._collect_validation_episodes(validation_seeds, phase_callback)
+                # Misst mit diesen Prüfepisoden die Weltmodellfehler vor dem ersten Gewichtsupdate.
+                validation_before = self._validate_world_model(validation_replay, phase_callback)
+                # Testet den Actor vor dem Training in Salabim und speichert die Ergebnisse.
+                # Späterer Vergleich: derselbe Actor nach dem Lernen im Weltmodell, erneut in Salabim mit denselben evaluation_seeds.
+                self.real_policy_evaluation["initial"] = self._evaluate_policy(
+                    evaluation_seeds, "initial", phase_callback,
+                )
+                self._checkpoint_boundary = True
+                if checkpoint_callback is not None:
+                    checkpoint_callback(self)
+
+
             total_rounds = math.ceil(total_episodes / episodes_per_round)
+            
+            
             while self.episodes_collected < total_episodes:
+                self._checkpoint_boundary = False
                 count = min(episodes_per_round, total_episodes - self.episodes_collected)
                 offset = self.episodes_collected
                 seeds = tuple(train_seeds[(offset + index) % len(train_seeds)] for index in range(count))
@@ -307,13 +475,23 @@ class DreamerModel(BaseAlgorithm):
                     "validation_delta": changes,
                 })
                 validation_before = validation_after
-            self.real_policy_evaluation["final"] = self._evaluate_policy(
-                evaluation_seeds, "final", phase_callback,
-            )
+                self._checkpoint_boundary = True
+                if checkpoint_callback is not None:
+                    checkpoint_callback(self)
+            self._checkpoint_boundary = False
+            if "final" not in self.real_policy_evaluation:
+                self.real_policy_evaluation["final"] = self._evaluate_policy(
+                    evaluation_seeds, "final", phase_callback,
+                )
+            # Vergleicht die Salabim-Ergebnisse: initial (Actor vor dem Training) gegen final (Actor nach dem Training).
+            # Beide Tests verwenden dieselben evaluation_seeds; verglichen werden nicht Salabim und Weltmodell.
             self.real_policy_evaluation["comparison"] = self._compare_policy_runs(
                 self.real_policy_evaluation["initial"], self.real_policy_evaluation["final"],
             )
             self._report_phase("finished", 1, 1, phase_callback)
+            self._checkpoint_boundary = True
+            if checkpoint_callback is not None:
+                checkpoint_callback(self)
         finally:
             callback.on_training_end()
         return self
@@ -321,8 +499,10 @@ class DreamerModel(BaseAlgorithm):
     def _run_episodes(self, episode_seeds, phase, on_episode, phase_callback, *, deterministic=False):
         """Startet frische Worker mit dem aktuellen Netzstand und schließt sie vor jedem Lernen."""
         episode_seeds = tuple(episode_seeds)
+        
         started_at = perf_counter()
         self._report_phase(phase, 0, len(episode_seeds), phase_callback)
+        
         self._episode_runner = DreamerEpisodeRunner(
             self.environment_creators, self.observation_space, self.action_space,
             self.policy.inference_kwargs(), (self.seed or 0) + self.episodes_collected,
@@ -332,6 +512,7 @@ class DreamerModel(BaseAlgorithm):
             self._episode_runner.start(
                 self.policy.inference_state_dict(), self.policy_version, total_episodes=len(episode_seeds),
                 episode_seeds=episode_seeds, deterministic=deterministic,
+                episode_directory=self.replay_buffer.directory,
             )
             while not self._episode_runner.finished:
                 episode = self._episode_runner.get_completed()
@@ -366,15 +547,36 @@ class DreamerModel(BaseAlgorithm):
             callback.on_rollout_end()
 
     def _collect_validation_episodes(self, seeds, phase_callback):
-        """Hält mehrere feste Prüfläufe von sämtlichen Lernrunden getrennt."""
-        validation_replay = EpisodeReplayBuffer(len(seeds), sys.maxsize)
 
+
+        # Hält nur die Dateiverweise und kleinen Metadaten der Prüfepisoden im RAM.
+        # Beobachtungen bleiben auf Festplatte; eine Episode pro validation_seed, nicht evaluation_seed.
+        validation_replay = EpisodeReplayBuffer(len(seeds), sys.maxsize)
+        self._validation_files = []
+
+        # Registriert jede fertige Prüfdatei getrennt von den Lern-Episoden.
         def receive(episode):
             validation_replay.add(episode)
             self.validation_episodes_collected += 1
-            path = self.replay_buffer.directory / f"validation_{episode['collection_ticket']:06d}.pkl"
-            with path.open("xb") as stream:
-                pickle.dump(episode, stream, protocol=pickle.HIGHEST_PROTOCOL)
+            if isinstance(episode, DiskEpisode):
+                path = episode.path
+                if path.parent != self.replay_buffer.directory or path.is_symlink():
+                    raise ValueError("Die Prüfdatei muss im eigenen Episodenordner liegen.")
+            else:
+                # Unterstützt ältere Aufrufer mit bereits vorhandenen RAM-Episoden.
+                path = self.replay_buffer.directory / f"validation_{episode['collection_ticket']:06d}.pkl"
+                if path.exists() or path.is_symlink():
+                    raise FileExistsError(f"Die Prüfdatei ist bereits vorhanden: {path}.")
+
+                def write(temporary):
+                    with temporary.open("wb") as stream:
+                        pickle.dump(episode, stream, protocol=pickle.HIGHEST_PROTOCOL)
+
+                atomic_write(path, write)
+            self._validation_files.append({
+                "file": path.name, "seed": episode["seed"], "steps": len(episode["actions"]),
+                "bytes": path.stat().st_size,
+            })
 
         self._run_episodes(seeds, "validation_collection", receive, phase_callback, deterministic=True)
         return validation_replay

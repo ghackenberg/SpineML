@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from tools.monte_carlo_reports import MonteCarloReports, write_manifest
+from tools.training_checkpoints import (
+    checkpoint_callback, checkpoint_path, read_resume_manifest, validate_resumed_model,
+)
 
 
 def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: float) -> None:
@@ -27,32 +30,57 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
 
     # Erstellt eine Hilfsumgebung, um Beobachtungsraum, Aktionsraum und Tabellenverknüpfungen auszulesen; startet keine Episode.
     environment = environment_creators[0]()
+    resuming = getattr(args, "resume", None) is not None
+    manifest = read_resume_manifest(args.resume) if resuming else None
     try:
         # Erstellt das MonteCarloModel mit einem dazu passenden, noch untrainierten Actor-Netz; das Lernen beginnt erst bei model.learn(...).
-        model = MonteCarloModel(
-            environment.observation_space, environment.action_space,
-            network_schema=environment.unwrapped.encoder.network_schema,
-            environment_creators=environment_creators,
-            learning_rate=args.learning_rate,
-            batch_size=args.batch_size,
-            episodes_per_update=args.episodes_per_update,
-            device=args.device,
-            seed=args.seed,
-        )
+        if resuming:
+            model = MonteCarloModel.load_training_checkpoint(
+                checkpoint_path(args.output, manifest),
+                environment_creators=environment_creators, device=args.device,
+            )
+            validate_resumed_model(
+                model, manifest, environment.observation_space, environment.action_space,
+                environment.unwrapped.encoder.network_schema,
+            )
+        else:
+            model = MonteCarloModel(
+                environment.observation_space, environment.action_space,
+                network_schema=environment.unwrapped.encoder.network_schema,
+                environment_creators=environment_creators,
+                learning_rate=args.learning_rate,
+                batch_size=args.batch_size,
+                episodes_per_update=args.episodes_per_update,
+                device=args.device,
+                seed=args.seed,
+            )
     finally:
         environment.close()
 
-    runtime = write_manifest(args, context, baseline_report, model, active_workers)
+    if resuming:
+        import torch
+
+        runtime = dict(manifest["runtime"])
+        runtime.update({
+            "actual_device": str(model.device), "torch_version": torch.__version__,
+            "torch_cuda_version": torch.version.cuda,
+            "cuda_available": bool(torch.cuda.is_available()),
+            "gpu_name": torch.cuda.get_device_name(model.device),
+        })
+    else:
+        runtime, manifest = write_manifest(args, context, baseline_report, model, active_workers)
+    model.training_run_id = manifest["training_run_id"]
+    save_checkpoint = checkpoint_callback(args, manifest)
     reports = MonteCarloReports(args, runtime, baseline_report, started_at)
 
-    print(f"Tianshou REINFORCE: {args.episodes} neue Episoden mit bis zu {active_workers} "
+    print(f"Tianshou REINFORCE: Ziel {args.episodes} Episoden, davon {model.episodes_collected} gelernt; bis zu {active_workers} "
           f"Simulationsprozessen; nach jeweils höchstens {args.episodes_per_update} "
           "Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.", flush=True)
     print(f"Netzberechnungen auf {model.device}; PyTorch {runtime['torch_version']}.", flush=True)
     interrupted = False
     try:
         try:
-            model.learn(args.episodes)
+            model.learn(args.episodes, resume=resuming, checkpoint_callback=save_checkpoint)
         except KeyboardInterrupt:
             interrupted = True
             print("Training unterbrochen; aktuellen Netzstand speichern ...", flush=True)

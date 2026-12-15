@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import importlib
+from pathlib import Path
+import pickle
+import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -55,9 +58,15 @@ class DreamerRunnerTests(unittest.TestCase):
 
     def _run_worker(
         self, *, worker_id=0, remaining=2, total=2,
-        seeds=(100, 101), deterministic=True, wrong_seed=False, omit_seed=False,
+        seeds=(100, 101), deterministic=True, wrong_seed=False, omit_seed=False, step_error=False,
+        cancel_after_first_step=False,
     ):
         environment = _Environment(wrong_seed=wrong_seed, omit_seed=omit_seed)
+        if step_error:
+            environment.step = Mock(side_effect=RuntimeError("simulation failed"))
+        temporary = tempfile.TemporaryDirectory(prefix="dreamer-stream-runner-test-")
+        self.addCleanup(temporary.cleanup)
+        self.episode_directory = Path(temporary.name)
         policy = Mock()
         policy.to.return_value = policy
         policy.predict.side_effect = lambda observation, state, deterministic: (np.asarray(0), ("memory",))
@@ -68,7 +77,7 @@ class DreamerRunnerTests(unittest.TestCase):
         torch_module.manual_seed = Mock()
         torch_module.load = Mock(return_value={})
         abort = Mock()
-        abort.is_set.return_value = False
+        abort.is_set.side_effect = lambda: cancel_after_first_step and getattr(environment, "steps", 0) >= 1
         sent = []
         with (
             patch.dict("sys.modules", {
@@ -80,9 +89,13 @@ class DreamerRunnerTests(unittest.TestCase):
             self.runner_module._run_dreamer_worker(
                 worker_id, lambda: environment, object(), SimpleNamespace(n=1), {},
                 5, b"parameters", 9, Mock(), abort, _RemainingEpisodes(remaining),
-                total, seeds, deterministic,
+                total, seeds, deterministic, temporary.name,
             )
         return environment, policy, torch_module, sent
+
+    def _episodes(self, sent):
+        return [self.runner_module.open_episode(self.episode_directory / message[2]["episode_file"])
+                for message in sent if message[0] == "episode"]
 
     def test_worker_uses_ticket_seeds_and_resets_memory_between_episodes(self):
         environment, policy, torch_module, sent = self._run_worker(worker_id=7)
@@ -91,7 +104,7 @@ class DreamerRunnerTests(unittest.TestCase):
         self.assertEqual([call.kwargs["state"] for call in calls], [None, ("memory",), None, ("memory",)])
         self.assertTrue(all(call.kwargs["deterministic"] for call in calls))
         self.assertEqual([call.args[0] for call in torch_module.manual_seed.call_args_list][-2:], [5, 6])
-        episodes = [message[2] for message in sent if message[0] == "episode"]
+        episodes = self._episodes(sent)
         self.assertEqual([episode["seed"] for episode in episodes], [100, 101])
         self.assertEqual([episode["collection_ticket"] for episode in episodes], [2, 1])
         self.assertTrue(environment.closed)
@@ -105,13 +118,13 @@ class DreamerRunnerTests(unittest.TestCase):
                 )
                 environment.reset.assert_called_once_with(seed=30)
                 self.assertEqual(torch_module.manual_seed.call_args.args, (7,))
-                self.assertEqual(next(message[2]["seed"] for message in sent if message[0] == "episode"), 30)
+                self.assertEqual(self._episodes(sent)[0]["seed"], 30)
 
     def test_no_seed_schedule_keeps_environment_reset_default(self):
         environment, policy, _, sent = self._run_worker(remaining=1, total=1, seeds=None, deterministic=False)
         environment.reset.assert_called_once_with()
         self.assertFalse(any(call.kwargs["deterministic"] for call in policy.predict.call_args_list))
-        self.assertEqual(next(message[2]["seed"] for message in sent if message[0] == "episode"), 99)
+        self.assertEqual(self._episodes(sent)[0]["seed"], 99)
 
     def test_wrong_reported_seed_is_an_error_and_closes_the_environment(self):
         environment, policy, _, sent = self._run_worker(wrong_seed=True)
@@ -122,7 +135,35 @@ class DreamerRunnerTests(unittest.TestCase):
 
     def test_seed_schedule_is_recorded_when_environment_has_no_seed_metadata(self):
         _, _, _, sent = self._run_worker(remaining=1, total=1, seeds=(123,), omit_seed=True)
-        self.assertEqual(next(message[2]["seed"] for message in sent if message[0] == "episode"), 123)
+        self.assertEqual(self._episodes(sent)[0]["seed"], 123)
+
+    def test_worker_sends_only_a_small_descriptor_and_preserves_every_transition(self):
+        _, _, _, sent = self._run_worker(remaining=1, total=1, seeds=(123,))
+        message = next(message for message in sent if message[0] == "episode")
+        self.assertEqual(set(message[2]), {"episode_file"})
+        self.assertLess(len(pickle.dumps(message)), 200)
+        episode = self._episodes(sent)[0]
+        self.assertEqual(list(episode["actions"]), [0, 0])
+        self.assertEqual(list(episode["rewards"]), [0.0, 0.0])
+        self.assertEqual(list(episode["terminals"]), [False, True])
+        self.assertEqual(len(episode["observations"]), 3)
+        self.assertEqual(episode["policy_version"], 9)
+        for observation in episode["observations"]:
+            np.testing.assert_array_equal(observation["candidates"]["mask"], np.ones(1, dtype=np.int8))
+
+    def test_failed_simulation_removes_its_incomplete_file(self):
+        environment, _, _, sent = self._run_worker(step_error=True)
+        self.assertEqual([message[0] for message in sent], ["error", "done"])
+        self.assertIn("simulation failed", sent[0][2])
+        self.assertEqual(list(self.episode_directory.iterdir()), [])
+        self.assertTrue(environment.closed)
+
+    def test_cancellation_removes_its_incomplete_file(self):
+        environment, policy, _, sent = self._run_worker(cancel_after_first_step=True)
+        policy.predict.assert_called_once()
+        self.assertEqual([message[0] for message in sent], ["done"])
+        self.assertEqual(list(self.episode_directory.iterdir()), [])
+        self.assertTrue(environment.closed)
 
     def test_start_rejects_bad_seed_schedule_before_process_creation(self):
         for seeds in ((1,), (1, -2), (1, True), (1, 2**64), (1, 1.5)):
@@ -141,13 +182,43 @@ class DreamerRunnerTests(unittest.TestCase):
         runner._context = context
         torch_module = ModuleType("torch")
         torch_module.save = Mock()
+        temporary = tempfile.TemporaryDirectory(prefix="dreamer-runner-start-test-")
+        self.addCleanup(temporary.cleanup)
         with patch.dict("sys.modules", {"torch": torch_module}):
-            runner.start({}, total_episodes=2, episode_seeds=(np.int64(11), np.int64(12)), deterministic=True)
+            runner.start({}, total_episodes=2, episode_seeds=(np.int64(11), np.int64(12)), deterministic=True,
+                         episode_directory=temporary.name)
         self.assertEqual(context.Process.call_count, 2)
         for call in context.Process.call_args_list:
-            self.assertEqual(call.kwargs["args"][-3:], (2, (11, 12), True))
-            self.assertTrue(all(type(seed) is int for seed in call.kwargs["args"][-2]))
+            self.assertEqual(call.kwargs["args"][-4:], (2, (11, 12), True, str(Path(temporary.name).resolve())))
+            self.assertTrue(all(type(seed) is int for seed in call.kwargs["args"][-3]))
         self.assertEqual(len(runner._processes), 2)
+
+    def test_parent_rejects_non_descriptor_and_escaping_paths(self):
+        with tempfile.TemporaryDirectory(prefix="dreamer-runner-descriptor-test-") as temporary:
+            runner = self.runner_module.DreamerEpisodeRunner((Mock(),), object(), object(), {})
+            runner._started = True
+            runner._worker_count = 1
+            runner._episode_directory = Path(temporary).resolve()
+            runner._results = Mock()
+            for descriptor in ({"observations": []}, {"episode_file": "../file.episode"},
+                               {"episode_file": "C:\\file.episode"}, {"episode_file": 1},
+                               {"episode_file": "rollout_" + "0" * 32 + ".episode", "extra": []}):
+                runner._results.get.return_value = ("episode", 0, descriptor)
+                with self.subTest(descriptor=descriptor), self.assertRaises(ValueError):
+                    runner.get_completed()
+
+    def test_parent_opens_the_published_file_lazily(self):
+        _, _, _, sent = self._run_worker(remaining=1, total=1, seeds=(123,))
+        runner = self.runner_module.DreamerEpisodeRunner((Mock(),), object(), object(), {})
+        runner._started = True
+        runner._worker_count = 1
+        runner._episode_directory = self.episode_directory.resolve()
+        runner._results = Mock()
+        runner._results.get.return_value = next(message for message in sent if message[0] == "episode")
+        episode = runner.get_completed()
+        self.assertEqual(episode["seed"], 123)
+        self.assertTrue(episode.path.is_file())
+        self.assertNotIsInstance(episode["observations"], list)
 
 
 class EpisodeSeedWrapperTests(unittest.TestCase):

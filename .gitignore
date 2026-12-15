@@ -8,6 +8,7 @@ __pycache__
 .venv/
 .venv-gpu/
 .venv-reinforce/
+.venv-dreamer/
 __pycache__/
 *.pyc
 sources/SpineML.egg-info/
@@ -16,3 +17,8 @@ image/overview.png
 
 # Lokale RL-Checkpoints, Trainingsprotokolle und Auswertungen
 rl_runs/
+
+# Private lokale Arbeitsdokumente; nicht veröffentlichen.
+/masterarbeit.docx
+/Werkzeugtypen_Beurteilung.docx
+/Code_Attribute_Umbenennungen.docx

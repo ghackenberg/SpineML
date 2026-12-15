@@ -40,7 +40,8 @@ class _CompletedEpisodeRunner:
         self.closed = False
         self.start = Mock(side_effect=self._start)
 
-    def _start(self, parameters, version=0, *, total_episodes, episode_seeds, deterministic=False):
+    def _start(self, parameters, version=0, *, total_episodes, episode_seeds, deterministic=False,
+               episode_directory=None):
         for episode in self.episodes:
             episode["collection_ticket"] = total_episodes - tuple(episode_seeds).index(episode["seed"])
 
@@ -94,6 +95,9 @@ class DreamerStorageTests(unittest.TestCase):
         model.validation_episodes_collected = 0
         model.evaluation_episodes_collected = 0
         model._update_info_buffer = Mock()
+        temporary = tempfile.TemporaryDirectory(prefix="dreamer-worker-files-")
+        self.addCleanup(temporary.cleanup)
+        model.replay_buffer = self.file_store_class(temporary.name)
         return model
 
     @staticmethod

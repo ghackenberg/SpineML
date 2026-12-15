@@ -68,7 +68,8 @@ class _Runner:
         self.episodes = []
         self.index = 0
 
-    def start(self, parameters, version=0, *, total_episodes, episode_seeds, deterministic=False):
+    def start(self, parameters, version=0, *, total_episodes, episode_seeds, deterministic=False,
+              episode_directory=None):
         self.parameters = deepcopy(parameters)
         self.version = version
         self.seeds = tuple(episode_seeds)

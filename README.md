@@ -84,6 +84,7 @@ sources/
             │   ├── DreamerInference.py
             │   ├── DreamerNetworks.py
             │   ├── EpisodeFileDataset.py
+            │   ├── EpisodeStorage.py
             │   ├── EpisodeWindowSampling.py
             │   ├── EpisodeReplayBuffer.py
             │   └── SequenceReplay.py  # Lade-Kompatibilität für alte Episodenpuffer
@@ -2930,7 +2931,8 @@ Schema-6-Kodierung müssen neu trainiert werden.
 | [DreamerNetworks.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerNetworks.py) | Enthält Weltmodell, Actor und Critic für Dreamer. |
 | [DreamerInference.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerInference.py) | Enthält die gemeinsame Vorhersage und das schlanke Worker-Netz zur Aktionsauswahl, ohne Critic, Decoder und Optimierer. |
 | [DreamerEpisodeRunner.py](sources/SpineML/Control/RLPolicy/Dreamer/DreamerEpisodeRunner.py) | Sammelt echte Episoden in getrennten Simulationsprozessen. Die Worker wählen Aktionen mit dem schlanken Vorhersagenetz auf CUDA. |
-| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Alle Lern-Episoden rundenübergreifend auf Festplatte speichern bzw. mehrere feste Prüfepisoden getrennt im RAM halten. |
+| [EpisodeStorage.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeStorage.py) | Beobachtungen schon während der Simulation einzeln und verlustfrei auf Festplatte schreiben; später einzeln zurücklesen. |
+| [EpisodeFileDataset.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeFileDataset.py) und [EpisodeReplayBuffer.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeReplayBuffer.py) | Lern-Dateien rundenübergreifend registrieren bzw. die Verweise auf feste Prüfepisoden getrennt halten. Die großen Beobachtungsfolgen bleiben bei neuen Läufen in beiden Fällen auf Festplatte. |
 | [EpisodeWindowSampling.py](sources/SpineML/Control/RLPolicy/Dreamer/EpisodeWindowSampling.py) | Gemeinsame Auswahl der Lernfenster für beide Speicherarten. Der Episodenanfang bleibt zur Rekonstruktion des Gedächtnisses erhalten. |
 | [train_rl_policy.py](sources/tools/train_rl_policy.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
 | [monte_carlo_training.py](sources/tools/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
@@ -3364,6 +3366,11 @@ Verbesserung.
 
 ### Training starten
 
+Für einen anderen Windows-PC mit NVIDIA-GPU gibt es eine kompakte
+[Installations- und Übergabeanleitung](docs/training/NEW_PC_SETUP.md).
+Sie beschreibt den aktuellen Branch `Foroogh`, den getesteten Paketstand,
+GPU-Prüfung und kleine Funktionstests vor einem längeren Lauf.
+
 Tianshou `2.0.1` benötigt Python ab `3.11`. Dafür wird hier ausdrücklich
 das installierte Python `3.12` in einer eigenen Umgebung verwendet.
 Die vorhandene `.venv` mit Python `3.10` bleibt unverändert.
@@ -3408,6 +3415,7 @@ für Monte Carlo werden nicht wieder eingeführt.
 | `--seed` | `0` | Zufall des Lernverfahrens. |
 | `--max-simulation-time` | `10000.0` | Grenze der simulierten Stunden je Episode. |
 | `--device` | `cuda` | Netztraining und Vorhersagen verwenden ausschließlich CUDA. Kein CPU-Fallback. |
+| `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen bzw. Dreamer-Runden den vollständigen Trainingsstand sichern. |
 
 Aktiv sind `min(workers, episodes, episodes_per_update)` getrennte
 CPU-Prozesse über Tianshous
@@ -3497,34 +3505,108 @@ Für Monte Carlo werden diese Dateien geschrieben:
 | --- | --- |
 | `manifest.json` | Zum Laden benötigte Konfiguration: Fabrikdatei mit SHA-256-Prüfsumme, Beobachtungsschema, Bewertung, Seed-Listen, Hyperparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. |
 | `model.pt` | Actor-Gewichte sowie Eingabegrößen und Netzbreiten; kein Optimizerzustand oder vollständiger Zustand zum Fortsetzen eines Trainings. |
+| `training_checkpoint.pt` | Letzte sichere Monte-Carlo-Lerngrenze: Actor, Adam, Hyperparameter, Episoden-/Updatezähler, Worker-Seed-Fortschritt und Zufallszustände. |
 | `training_report.json` | Abschlussstatus, angeforderte und erfasste Episoden, regulär beendete und durch Limits abgebrochene Episoden, Entscheidungen, Optimizer-Schritte, letzter Loss, mittlere globale Kosten der regulär beendeten Episoden, Worker-Prozess-IDs und Rechenzeiten. |
 
-Während des Trainings werden keine Episoden- oder Lernphasenprotokolle und
-keine periodischen Netzstände geschrieben. Die Abschlusskennzahlen werden
-intern gezählt und am Ende zusammengefasst; die Prüfung vollständiger Episoden
-vor dem Lernen bleibt erhalten.
-`Strg+C` während des Trainings speichert den aktuellen Actor; ein CLI-Befehl
-zum Fortsetzen ist nicht vorhanden.
+Standardmäßig wird nach jeder vollständig gelernten Sammlung ein Trainingsstand
+gesichert; `--checkpoint-every` kann den Abstand in ganzen Sammlungen vergrößern.
+Die Sicherung wird zunächst in eine Hilfsdatei geschrieben und ersetzt erst danach
+den bisherigen Stand. Ein Fehler während des Schreibens lässt die vorherige
+vollständige Sicherung bestehen. Es werden keine alten On-Policy-Einträge
+wiederverwendet: Beim Fortsetzen beginnt eine neue Sammlung mit den gesicherten
+Gewichten und dem gesicherten Adam-Zustand.
 
 Fabrikmodell und Netz sind verschieden: Die Python-Fabrikdatei beschreibt
 Layout und Aufträge, `model.pt` enthält die gelernten Netzgewichte.
 Beim Laden werden Prüfsumme, Beobachtungsschema und Ein-/Ausgabegrößen geprüft.
-`--model` darf eine identische Fabrikdatei an einem anderen Ort angeben,
-aber kein anderes Fabrikmodell. Nur eigene oder vertrauenswürdige Netzdateien laden.
+Beim Laden zur Vorhersage darf `--model` eine identische Fabrikdatei an einem
+anderen Ort angeben, aber kein anderes Fabrikmodell. Für das Fortsetzen per
+Trainings-CLI gelten die zusätzlichen Pfadbedingungen im folgenden Abschnitt.
+Nur eigene oder vertrauenswürdige Netzdateien laden.
 
 Dreamer speichert dagegen `model.zip`: den SB3-Checkpoint mit Weltmodell,
 Actor, Critic und den zum Laden benötigten Netzparametern. Dazu kommen
-`manifest.json`, `training_report.json` und der Ordner `world_model_data`.
-Darin liegen die echten Lernfolgen als `episode_000001.pkl` usw. und die
-festen Prüfepisoden separat als `validation_*.pkl`. Die Dateiliste des
-Lern-Datasets enthält nur `episode_*.pkl`, keine Prüfdaten.
+`training_checkpoint.zip` zum Fortsetzen, `manifest.json`, `training_report.json`
+und der Ordner `world_model_data`.
+Darin liegen neue Verläufe als `rollout_<uuid>.episode`; `<uuid>` ist eine
+eindeutige Dateikennung. Die erste Beobachtung und jede Folgebeobachtung
+werden bereits während der Simulation einzeln und verlustfrei komprimiert
+geschrieben. Erst die vollständig abgeschlossene Datei wird als fertige
+Episode veröffentlicht.
+
+Lern-Episoden, feste Prüfepisoden und Actor-Testepisoden haben getrennte
+Aufgaben, auch wenn ihre Dateien im selben Ordner liegen. Nur die Lern-Dateien
+stehen im Index des `EpisodeFileDataset`; Prüfdateien werden separat im
+Trainingscheckpoint verzeichnet. Actor-Testdateien bleiben zur Nachprüfung
+erhalten, gelangen aber weder ins Lern-Dataset noch in die Weltmodellprüfung.
+
+Im RAM bleiben kleine Übergangsspalten, Metadaten und Dateipositionen;
+beim Lesen werden je geöffneter Episode höchstens zwei Beobachtungen
+zwischengespeichert. Der RAM-Verbrauch ist deshalb nicht vollkommen konstant,
+wächst aber nicht mehr mit einer vollständigen Liste großer Beobachtungsarrays.
+Ältere `episode_*.pkl`- und `validation_*.pkl`-Dateien bleiben lesbar;
+dieser alte Speicherweg lädt weiterhin eine ganze Episode in den RAM.
 `training_report.json` enthält außerdem `round_history` mit festen
 Weltmodell-Prüfwerten vor/nach jeder Runde und deren Deltas sowie
 `real_policy_evaluation` mit den gepaarten Anfangs-/Endergebnissen pro Test-Seed.
-ZIP- und Pickle-Dateien ebenfalls nur aus vertrauenswürdiger eigener Quelle
-laden. Alte Dreamer-Dateien vor Schema 6 sind nicht kompatibel.
+Auch `.episode` enthält intern Pickle-Daten. ZIP-, Pickle- und Episodendateien
+nur aus vertrauenswürdiger eigener Quelle laden. Alte Dreamer-Dateien vor
+Schema 6 sind nicht kompatibel.
 Das Dateiformat ist eine Speicherentscheidung: `.pt` macht Monte Carlo
 nicht modellbasiert, und `.zip` macht Dreamer nicht zu einem anderen Lernverfahren.
+
+#### Ein abgebrochenes Training fortsetzen
+
+Mit dem ursprünglichen Trainingsordner starten; Verfahren und Einstellungen
+werden aus seinem Manifest übernommen:
+
+```console
+.\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --resume rl_runs/reinforce
+```
+
+Für Dreamer entsprechend dessen Python-Umgebung und Trainingsordner verwenden:
+
+```console
+.\.venv-dreamer\Scripts\python.exe sources/tools/train_rl_policy.py --resume rl_runs/dreamer
+```
+
+`--resume` berechnet keine neuen Baselines. Fabrikdatei und Prüfsumme, Schema,
+Seeds, Workerzahl, Hyperparameter und gesamtes Episodenziel müssen zum
+ursprünglichen Lauf passen. Die bereits gelernten Episoden zählen weiterhin
+zum ursprünglichen Ziel, nicht zusätzlich dazu. Das normale `model.pt` bzw.
+`model.zip` ist der Export für Vorhersagen; zum Fortsetzen verwendet der Befehl
+ausschließlich `training_checkpoint.pt` bzw. `training_checkpoint.zip`.
+
+Bei Dreamer wird nach der Vorbereitung und nach jeder vollständig gelernten Runde
+gesichert. Der Checkpoint enthält den bestätigten Index der Lern-Episoden,
+die Verweise auf unveränderte Prüfepisoden, Optimierer-/Zufallszustände und den bisherigen
+Anfangstest. Die Episodendaten selbst bleiben in `world_model_data`; deshalb
+immer den vollständigen Trainingsordner behalten. Nach einem Absturz zusätzlich
+vorhandene Episodendateien gehören nicht automatisch zum bestätigten Lernstand
+und werden beim Fortsetzen weder eingelernt noch überschrieben.
+
+Eine unterbrochene Sammlung oder Runde wird ab dem letzten sicheren Stand
+wiederholt; der laufende Salabim-Thread wird nicht eingefroren und fortgesetzt.
+Die Sicherung erfolgt **nicht nach einer festen Anzahl realer Minuten**. Bei einer
+sehr langen Sammlung kann entsprechend mehr ungesicherte Rechenzeit verloren
+gehen. `Strg+C` versucht außerdem, den aktuellen Vorhersageexport zu speichern;
+auch danach ist für die Wiederaufnahme der letzte sichere Trainingscheckpoint
+maßgeblich. Nach einem Windows-Neustart muss der Resume-Befehl erneut ausgeführt
+werden. Ein Hardwarewechsel garantiert keine bitweise identischen Ergebnisse.
+Derzeit muss auch die Anzahl der für PyTorch sichtbaren CUDA-GPUs gleich bleiben.
+Die Trainings-CLI verlangt beim Fortsetzen außerdem den ursprünglichen absoluten
+Pfad der Fabrikdatei. Ein Wechsel zu einem anderen Benutzer- oder Projektpfad
+wird nicht automatisch umgeschrieben; ein neues Training ist davon nicht betroffen.
+Pro Trainingsordner ist nur ein schreibender Trainingsprozess erlaubt; eine
+Betriebssystem-Sperre verhindert gleichzeitige Starts im selben Ordner und wird
+auch beim Prozessabbruch freigegeben.
+
+Nur eigene oder vertrauenswürdige Trainingsordner laden. Ältere Läufe ohne
+vollständigen Trainingscheckpoint sind weiterhin für Vorhersagen nutzbar,
+aber nicht nachträglich zuverlässig fortsetzbar. Trainings- und Gesamtlaufzeit im
+Abschlussbericht beziehen sich auf den jeweiligen Programmaufruf
+(`timing_scope=current_invocation`); die Zeit der ursprünglichen, wiederverwendeten
+Baseline wird separat beibehalten.
 
 ### Auf getrennten Test-Seeds vergleichen
 
@@ -4208,10 +4290,10 @@ Dieses Diagramm beschreibt ausschließlich unseren Dreamer-Trainingsablauf
 mit Weltmodell, Actor und Critic: einmal vorbereiten, wiederholt sammeln und
 lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
 
-<!-- Bildquelle auf den Diagramm-Commit fixiert, um veraltete GitHub-Bildcaches zu umgehen. Nach SVG-Änderungen den Verweis aktualisieren. -->
-[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](https://raw.githubusercontent.com/ghackenberg/SpineML/e1fcdf9acd6d9f9080363e6f9d84a40dafafd5b4/docs/diagrams/dreamer-training.svg)](https://github.com/ghackenberg/SpineML/blob/e1fcdf9acd6d9f9080363e6f9d84a40dafafd5b4/docs/diagrams/dreamer-training.svg)
+<!-- Relative Bildquelle: README und Diagramm stammen aus demselben Branch. -->
+[![Dreamer: tatsächlicher Trainingsablauf mit Sammel-Workern, Weltmodell, Actor und Critic](docs/diagrams/dreamer-training.svg)](docs/diagrams/dreamer-training.svg)
 
-[Dreamer-Diagramm in Originalgröße öffnen](https://github.com/ghackenberg/SpineML/blob/e1fcdf9acd6d9f9080363e6f9d84a40dafafd5b4/docs/diagrams/dreamer-training.svg)
+[Dreamer-Diagramm in Originalgröße öffnen](docs/diagrams/dreamer-training.svg)
 
 **Parallelität im Sammelbereich:** Die vier getrennten Worker-Rahmen sind
 ein Beispiel; die tatsächliche Workerzahl ist konfigurierbar und durch das
@@ -4469,7 +4551,8 @@ Entscheidungsschritte, aus denen dieser Abschnitt lernt.
 **Vorlauf / Burn-in:** Frühere Schritte derselben Episode werden zusätzlich
 ab ihrem Anfang verarbeitet, damit das aktuelle Netz sein Gedächtnis für
 das Lernfenster aufbauen kann. In diesem Vorlauf werden keine Gradienten
-berechnet.
+berechnet. Neue Episodendateien werden dabei Beobachtung für Beobachtung
+gelesen; der gesamte Vorlauf wird nicht als große Beobachtungsliste in den RAM geladen.
 
 **Batch / Minibatch / Fensterbatch:** Mehrere Lernfenster für einen
 Gewichtsupdateschritt.
@@ -4599,9 +4682,10 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
 
 **Vor der ersten Lernrunde führt `DreamerModel.learn()` drei Schritte aus:**
 
-1. **Speicher anlegen.** Lern-Episoden werden auf der Festplatte in
-   `EpisodeFileDataset` gespeichert. Für die Weltmodellprüfung gibt es
-   einen getrennten RAM-Speicher (`validation_replay`).
+1. **Speicher anlegen.** `EpisodeFileDataset` führt die Dateiliste der
+   Lern-Episoden. `validation_replay` hält getrennt davon die Dateiverweise
+   und kleinen Metadaten der Prüfepisoden. Bei neuen Läufen bleiben die
+   großen Beobachtungsfolgen beider Gruppen auf der Festplatte.
 
 2. **Weltmodell prüfen.** Wir sammeln mit `validation_seeds` echte
    Salabim-Prüfepisoden. Dann vergleichen wir die Weltmodellvorhersagen
@@ -4643,7 +4727,8 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
      Dann ruft der Worker `environment.reset(seed=...)` auf. Der Seed-Wrapper
      reicht den Aufruf an `SpineRLEnv` weiter; diese startet einen neuen
      Salabim-Simulationsthread. Der Worker erhält die erste kodierte
-     Beobachtung mit `context`, `entities` und `candidates`.
+     Beobachtung mit `context`, `entities` und `candidates` und schreibt sie
+     mit `EpisodeWriter` sofort in seine eigene Episodendatei.
 
    - **3 · Das Netz einen Aktionskandidaten auswählen lassen.** Der Worker
      übergibt die aktuelle Beobachtung und das bisherige Netzgedächtnis an
@@ -4661,27 +4746,31 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
      Auswahl für die aktuelle Entscheidung. Der Worker wartet auf die
      nächste RL-Entscheidung oder das Episodenende. Zurück erhält er die
      nächste Beobachtung, Belohnung, die Endkennzeichnungen `terminated`
-     und `truncated` sowie Zusatzinformationen in `info`. Er speichert den
-     Aktionsindex, die Belohnung, die Endkennzeichnungen und die
-     Folgebeobachtung im bisherigen Verlauf. `step()` startet keine neue Episode.
+     und `truncated` sowie Zusatzinformationen in `info`. `EpisodeWriter`
+     schreibt die Folgebeobachtung sofort verlustfrei komprimiert auf
+     Festplatte. Die kleinen Aktionsindizes, Belohnungen, Endkennzeichnungen
+     und Dateipositionen werden zusätzlich für den Episodenindex gesammelt;
+     eine vollständige Beobachtungsliste im RAM entsteht nicht.
+     `step()` startet keine neue Episode.
      **Schritte 3 und 4 wiederholen sich, bis die Episode endet.**
 
-   - **5 · Die beendete Episode an den zentralen Trainingsprozess senden.**
-     Erst am Episodenende legt der Worker den gesammelten Verlauf als
-     Dictionary in die gemeinsame Ergebnisqueue. Bei `T` Schritten enthält
-     er `T` Aktionsindizes, Belohnungen und Endkennzeichnungen sowie `T+1`
-     Beobachtungen: die erste vor der ersten Aktion und danach jeweils die
-     Folgebeobachtung. `DreamerEpisodeRunner.get_completed()` liest die
-     nächste angekommene Episode; es wartet nicht auf eine feste
+   - **5 · Den Dateinamen der fertigen Episode an die Zentrale senden.**
+     Am Episodenende schließt der Worker seine Datei ab. Sie enthält bei
+     `T` Schritten `T` Aktionsindizes, Belohnungen und Endkennzeichnungen
+     sowie `T+1` Beobachtungen. In die Ergebnisqueue legt er aber nur
+     ihren Dateinamen, nicht diese großen Beobachtungsarrays.
+     `DreamerEpisodeRunner.get_completed()` öffnet die nächste gemeldete
+     Datei als Verweis mit einzeln lesbaren Beobachtungen; es wartet nicht auf eine feste
      Worker-Reihenfolge. Solange das gemeinsame Episodenbudget noch nicht
      vergeben ist, darf ein fertiger Worker bereits die nächste Episode
      starten, ohne auf die anderen Worker zu warten.
 
-   - **6 · Die empfangene Lern-Episode auf der Festplatte speichern.**
-     Der zentrale Trainingsprozess übernimmt die Episode über
-     `_record_episode(...)`. `EpisodeFileDataset.add(...)` speichert sie
-     als neue `episode_*.pkl`-Datei im Lern-Datenordner. Dieser Speicher wird
-     einmal vor den Lernrunden angelegt und danach nur ergänzt. Neue und
+   - **6 · Die fertige Datei als Lern-Episode registrieren.**
+     Der zentrale Trainingsprozess übernimmt den Dateiverweis über
+     `_record_episode(...)`. `EpisodeFileDataset.add(...)` ergänzt nur
+     den Index der bereits gespeicherten `rollout_<uuid>.episode`-Datei;
+     es kopiert oder lädt nicht noch einmal den gesamten Verlauf.
+     Das Dataset wird einmal vor den Lernrunden angelegt und danach ergänzt. Neue und
      ältere Lern-Episoden bleiben so für das spätere Lernen verfügbar.
      Die festen Prüfepisoden und die Actor-Testepisoden werden nicht als
      Lern-Episoden in dieses Dataset aufgenommen und nicht für die
@@ -4702,6 +4791,9 @@ Eine höhere Nummer bedeutet nicht automatisch bessere Entscheidungen.
    - Wählt zusammenhängende Abschnitte aus den gespeicherten Episoden aus.
      Diese **Lernfenster** können aus älteren oder gerade neu gesammelten
      Lern-Episoden stammen. Mehrere Fenster bilden einen Batch.
+     Die Fenster bleiben Dateiverweise. Der Vorlauf wird nacheinander
+     gelesen, und erst die Beobachtungen des eigentlichen Lernabschnitts
+     werden für seine Tensorberechnungen zusammengestellt.
    - Übergibt diesen Batch als `windows` an `policy.train_world_model(...)`.
      Das Weltmodell berechnet Vorhersagen für die ausgewählten Abschnitte.
    - Vergleicht die Vorhersagen mit den gespeicherten echten
@@ -4881,11 +4973,12 @@ von `DreamerPolicy` zusammengefasst.
 | Datei | Zuständigkeit |
 |---|---|
 | `DreamerModel.py` | Gesamtmodell und wiederholte Sammel-/Lernrunden verwalten; feste Weltmodellprüfung und echten Anfangs-/Endvergleich koordinieren. |
-| `DreamerEpisodeRunner.py` | Worker starten, vollständige reale Episoden einsammeln und die Worker schließen. |
+| `DreamerEpisodeRunner.py` | Worker starten, Beobachtungen während der Simulation schreiben lassen, Dateinamen fertiger Episoden empfangen und die Worker schließen. |
 | `DreamerInference.py` | Beobachtungen und rekurrentes Gedächtnis verarbeiten; reale Aktionen vorhersagen. |
 | `DreamerNetworks.py` | `DreamerPolicy` mit Weltmodell, Actor, Critic und deren Lernberechnungen bereitstellen. |
-| `EpisodeFileDataset.py` | Ganze Episoden auf der **Festplatte** speichern und Lernfenster daraus laden. |
-| `EpisodeReplayBuffer.py` | Mehrere feste Prüfepisoden getrennt im **RAM** halten und deren Weltmodellprüfung ermöglichen. |
+| `EpisodeStorage.py` | Jede Beobachtung einzeln und verlustfrei auf Festplatte schreiben; fertige Episoden mit einzeln lesbaren Beobachtungen öffnen. |
+| `EpisodeFileDataset.py` | Den Dateiindex der Lern-Episoden halten und Lernfenster ohne vollständiges Laden der Beobachtungsfolgen auswählen. |
+| `EpisodeReplayBuffer.py` | Feste Prüfepisoden getrennt halten: bei neuen Läufen nur Dateiverweise, Übergangsskalare und kleine Metadaten statt aller Beobachtungsarrays. |
 | `EpisodeWindowSampling.py` | Episoden prüfen und Lernfenster einschließlich des benötigten Vorlaufs auswählen. |
 
 `SequenceReplay.py` bleibt ausschließlich als kleiner Verweis auf

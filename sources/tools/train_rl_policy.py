@@ -13,6 +13,8 @@ SOURCES_DIRECTORY = Path(__file__).resolve().parents[1]
 if sys.path[:1] != [str(SOURCES_DIRECTORY)]:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
+from tools.training_checkpoints import has_run_data, read_resume_manifest, training_run_lock, training_settings
+
 
 def positive_int(value: str) -> int:
     number = int(value)
@@ -39,13 +41,29 @@ def parse_arguments():
     # Zuerst nur das Verfahren lesen, damit seine Parameter eine eigene Hilfe bekommen.
     selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     selector.add_argument(
-        "--algorithm", choices=("monte-carlo", "dreamer"), default="monte-carlo",
+        "--algorithm", choices=("monte-carlo", "dreamer"), default=None,
         help="Lernverfahren auswählen. Standard: monte-carlo.",
     )
+    selector.add_argument(
+        "--resume", type=Path,
+        help="Eigenen Trainingsordner ab letzter sicherer Sammlung/Runde fortsetzen; Einstellungen bleiben unverändert.",
+    )
     selection, _ = selector.parse_known_args()
+    resume_manifest = None
+    if selection.resume is not None:
+        try:
+            resume_manifest = read_resume_manifest(selection.resume)
+        except ValueError as error:
+            selector.error(str(error))
+        stored_algorithm = resume_manifest["training_settings"]["algorithm"]
+        if selection.algorithm is not None and selection.algorithm != stored_algorithm:
+            selector.error("--algorithm muss zum fortzusetzenden Training passen.")
+        selection.algorithm = stored_algorithm
+    selection.algorithm = selection.algorithm or "monte-carlo"
     parser = argparse.ArgumentParser(
         description=__doc__, allow_abbrev=False, parents=[selector],
     )
+    parser.set_defaults(algorithm=selection.algorithm)
 
     # #################### GEMEINSAME PARAMETER ####################
     common = parser.add_argument_group("Gemeinsame Parameter")
@@ -101,6 +119,11 @@ def parse_arguments():
         "--seed", type=nonnegative_int, default=0,
         help="Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen beziehungsweise Ziehen "
              "von Lerndaten; nicht der Zufallsstartwert der Simulation. Standard: 0.",
+    )
+    common.add_argument(
+        "--checkpoint-every", type=positive_int, default=1,
+        help="Nach so vielen vollständig gelernten Sammlungen (Monte Carlo) bzw. Runden (Dreamer) "
+             "den Trainingszustand sichern. Keine feste Zeitspanne. Standard: 1.",
     )
 
     common.add_argument(
@@ -188,8 +211,23 @@ def parse_arguments():
                  "Während dieser Updates bleibt das Weltmodell fest. Standard: 10 Updates pro Runde.",
         )
 
+    if resume_manifest is not None:
+        parser.set_defaults(**resume_manifest["training_settings"])
+        parser.set_defaults(
+            output=selection.resume.resolve(),
+            model=Path(resume_manifest["artifact_context"]["model_file"]),
+        )
+
     # Liest alle Argumente ein und speichert ihre Werte in args.
     args = parser.parse_args()
+    if resume_manifest is not None:
+        expected = resume_manifest["training_settings"]
+        if training_settings(args) != expected:
+            parser.error("Beim Fortsetzen bleiben Episodenziel, Seeds und Trainingsparameter unverändert; bitte nur --resume verwenden.")
+        if args.output.resolve() != args.resume.resolve():
+            parser.error("--output muss beim Fortsetzen der vorhandene Trainingsordner sein.")
+        if args.model.resolve() != Path(resume_manifest["artifact_context"]["model_file"]).resolve():
+            parser.error("Beim Fortsetzen wird dieselbe Fabrikdatei wie im ursprünglichen Lauf verwendet.")
     # Bricht ab, wenn Monte Carlo gewählt wurde, aber Python älter als Version 3.11 ist.
     if args.algorithm == "monte-carlo" and sys.version_info < (3, 11):
         parser.error("Tianshou 2 benötigt Python ab 3.11. Bitte die .venv-reinforce mit Python 3.12 verwenden.")
@@ -215,7 +253,7 @@ def parse_arguments():
     args.output = args.output.resolve()
     # exists(): Ziel vorhanden; not is_dir(): Das Ziel ist kein Ordner.
     # any(iterdir()): Der Ordner enthält mindestens einen Eintrag. Solche Ziele werden nicht überschrieben.
-    if args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
+    if args.resume is None and args.output.exists() and (not args.output.is_dir() or has_run_data(args.output)):
         parser.error("Der Ausgabeordner muss neu oder leer sein; vorhandene Modelle werden nicht überschrieben.")
     # Gibt den Parser und die eingelesenen, geprüften Einstellungen zurück.
     return parser, args
@@ -265,6 +303,17 @@ def main() -> None:
     # args enthält die eingelesenen Werte, z. B. args.algorithm="monte-carlo" und args.episodes=100.
     parser, args = parse_arguments()
 
+    try:
+        with training_run_lock(args.output):
+            if args.resume is None and has_run_data(args.output):
+                parser.error("Der Ausgabeordner enthält bereits Trainingsdaten.")
+            _run_training(parser, args)
+    except ValueError as error:
+        parser.error(str(error))
+
+
+def _run_training(parser, args):
+
 
 
 
@@ -285,7 +334,7 @@ def main() -> None:
         
         
         from SpineML.Control.RLPolicy.Shared.TrainingSetup import (
-            build_training_context, calibrate_references, load_app_configuration,
+            build_training_context, calibrate_references, load_app_configuration, validate_training_context,
         )
         
         
@@ -316,7 +365,7 @@ def main() -> None:
     
     # Begrenzt einzelne PyTorch-CPU-Berechnungen auf einen Thread, um CPU-Konkurrenz mit den Simulations-Workern zu verringern.
     torch.set_num_threads(1)
-    configuration = load_app_configuration()
+    configuration = load_app_configuration() if args.resume is None else {}
     
     
     # train_seeds: Simulations-Zufallsstartwerte für die Episoden, aus denen das Netz lernt.
@@ -330,6 +379,16 @@ def main() -> None:
     started_at = perf_counter()
     model_file = args.model or configuration["model_file"]
     print(trainer_name, flush=True)
+    if args.resume is not None:
+        manifest = read_resume_manifest(args.resume)
+        context = manifest["artifact_context"]
+        # Beim Neustart dieselbe Fabrik, Bewertung und Zeitreferenzen verwenden.
+        validate_training_context(context, model_file=args.model)
+        baseline_report = manifest["baseline"]
+        print("Vorhandenen Trainingsstand fortsetzen; keine neuen Baseline-Läufe.", flush=True)
+        train(args, context, baseline_report, started_at)
+        return
+
     print("Referenzen aus vollständigen Standardheuristik-Läufen berechnen ...", flush=True)
     
     

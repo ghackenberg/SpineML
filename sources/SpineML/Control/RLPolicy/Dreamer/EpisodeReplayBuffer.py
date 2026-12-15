@@ -1,4 +1,9 @@
-"""Speichert ganze Episoden im RAM und liefert Lernfenster mit unverfälschtem Vorlauf."""
+"""Hält Episoden bzw. Dateiverweise und liefert Lernfenster mit unverfälschtem Vorlauf.
+
+Dreamer legt hier nur die Verweise auf seine Prüfdateien ab; deren große
+Beobachtungsarrays bleiben auf Festplatte. Ältere RAM-Episoden werden weiterhin
+unterstützt.
+"""
 
 from collections import deque
 from numbers import Integral

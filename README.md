@@ -4,6 +4,12 @@ SpineML modelliert und simuliert Fabriken mit einem zentralen Transportkorridor
 und Seitenkorridoren. Roboter transportieren Jobs zwischen Lagern, Puffern und
 Maschinen. Diese README beschreibt den Zweig `Foroogh`.
 
+**Gespeicherte Testgewichte:** Monte Carlo und Dreamer sind separat als
+[GitHub-Release-Downloads](https://github.com/ghackenberg/SpineML/releases/tag/rl-test-weights-2026-12-15)
+verfügbar. Sie liegen nicht im normalen Quellcode-ZIP. Die
+[Ladeanleitung und Grenzen](docs/training/TEST_WEIGHTS.md) erklären die Pakete;
+es handelt sich nicht um als produktionsreif bestätigte Policies.
+
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
   wählt Aktionen; die Simulation führt diese aus.

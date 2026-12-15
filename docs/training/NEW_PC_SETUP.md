@@ -23,6 +23,10 @@ Das Repository enthält Code, Fabrikbeispiele, Dokumentation und Tests. Lokale
 Python-Umgebungen, private Word-Dokumente und der Ordner `rl_runs` mit unseren
 bisherigen Netzgewichten und Episodendaten werden nicht mitgeliefert.
 Für neues Training werden diese alten Ergebnisse nicht benötigt.
+Wer die bereits gespeicherten Testgewichte laden möchte, kann sie separat aus
+dem [GitHub-Release herunterladen](https://github.com/ghackenberg/SpineML/releases/tag/rl-test-weights-2026-12-15).
+Die [Ladeanleitung](TEST_WEIGHTS.md) erklärt diese optionalen Vorhersagepakete;
+vollständige alte Trainingsordner zum Fortsetzen sind darin nicht enthalten.
 
 ## 2. Voraussetzungen
 
@@ -185,7 +189,8 @@ Netzdatei portabel; Manifeste nicht manuell umschreiben.
 
 Das sind Funktions- und Ressourcenprüfungen, keine Zusicherung einer guten
 Produktionssteuerung, höherer Geschwindigkeit oder stabilen Betriebs mit jedem
-Lernbudget. Die alten Trainingsdateien sind nicht Bestandteil dieses Repositorys.
+Lernbudget. Die vollständigen alten Trainingsordner sind nicht im Quellcode-
+Download enthalten; ausgewählte Testgewichte gibt es separat im genannten Release.
 Aktuell wird FP32 verwendet; eine gezielte TF32-/Mixed-Precision-Optimierung
 wurde noch nicht eingebaut oder vermessen.
 

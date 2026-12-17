@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from copy import deepcopy
 
 import numpy as np
@@ -24,6 +25,7 @@ from torchrl.objectives import DreamerV3ActorLoss, DreamerV3ModelLoss, DreamerV3
 from torchrl.objectives.utils import ValueEstimators
 from .DreamerInference import DreamerPolicyBase, score_candidates
 from .EpisodeReplayBuffer import positive_integer
+from .DreamerStateAdapter import DreamerStateAdapter, InvalidImaginedState
 
 
 def _features(state, belief):
@@ -39,17 +41,77 @@ class _LatentHead(nn.Module):
         return self.network(_features(state, belief))
 
 
+class _CandidateSource:
+    """Exakte CPU-Aktionsgenerierung aus dekodierten Zuständen, ohne Kandidatennetz."""
+
+    def __init__(self, decoder, observation_fields, observation_slices, observation_size,
+                 action_count, candidate_size):
+        self.decoder = decoder
+        self.layout = [
+            (path, tuple(space.shape), observation_slices[".".join(path)])
+            for path, space in observation_fields
+        ]
+        self.observation_size = observation_size
+        self.action_count = action_count
+        self.candidate_size = candidate_size
+        self.adapter = None
+
+    @contextmanager
+    def using(self, metadata):
+        if metadata is None:
+            raise ValueError(
+                "Dreamer-Lerndaten enthalten keinen state_adapter_context. "
+                "Für die neue Weltmodellarchitektur müssen echte Episoden neu gesammelt werden."
+            )
+        previous = self.adapter
+        self.adapter = DreamerStateAdapter(metadata)
+        try:
+            yield
+        finally:
+            self.adapter = previous
+
+    def generate(self, state, belief):
+        if self.adapter is None:
+            raise RuntimeError("Vorgestellte Aktionen benötigen den Snapshot-Kontext der Episode.")
+        with torch.no_grad():
+            decoded = self.decoder(state, belief)
+            batch_shape = tuple(decoded.shape[:-1])
+            values = decoded.detach().cpu().numpy().reshape(-1, self.observation_size)
+            features, masks = [], []
+            for row in values:
+                observation = {"entities": {}}
+                for path, shape, section in self.layout:
+                    value = row[section].reshape(shape)
+                    if path[0] == "context":
+                        observation["context"] = value
+                    else:
+                        observation["entities"][path[1]] = value
+                generated = self.adapter.generate(observation)
+                candidate_rows = np.asarray(generated["features"], dtype=np.float32)
+                mask = np.asarray(generated["mask"])
+                if (candidate_rows.shape != (self.action_count, self.candidate_size)
+                        or mask.shape != (self.action_count,)
+                        or not np.isfinite(candidate_rows).all()
+                        or not np.isin(mask, (0, 1)).all() or not mask.any()):
+                    raise InvalidImaginedState("Der Generator lieferte kein gültiges Kandidatenangebot.")
+                features.append(candidate_rows)
+                masks.append(mask)
+            return (
+                torch.as_tensor(np.stack(features), dtype=state.dtype, device=state.device).reshape(
+                    *batch_shape, self.action_count, self.candidate_size,
+                ),
+                torch.as_tensor(np.stack(masks), dtype=torch.bool, device=state.device).reshape(
+                    *batch_shape, self.action_count,
+                ),
+            )
+
+
 class _CandidateActor(nn.Module):
     """Bewertet Kandidaten mit demselben Kopf, unabhängig von ihrer Zeilennummer."""
 
-    def __init__(self, decoder, mask_head, candidate_slice, action_count, candidate_size,
-                 feature_size, hidden_dim):
+    def __init__(self, candidate_source, candidate_size, feature_size, hidden_dim):
         super().__init__()
-        self.decoder = decoder
-        self.mask_head = mask_head
-        self.candidate_slice = candidate_slice
-        self.action_count = action_count
-        self.candidate_size = candidate_size
+        self.candidate_source = candidate_source
         self.scorer = DreamerV3MLP(
             feature_size + candidate_size, 1, depth=2, num_cells=hidden_dim,
         )
@@ -58,35 +120,20 @@ class _CandidateActor(nn.Module):
         return score_candidates(self.scorer, state, belief, candidates)
 
     def forward(self, state, belief):
-        # Die vorgestellten Kandidaten ändern sich mit jedem vorgestellten Zustand.
-        # Actor-Gradienten dürfen den Decoder nicht zu leichteren Kandidaten verbiegen.
-        with torch.no_grad():
-            decoded = self.decoder(state, belief)
-            candidates = decoded[..., self.candidate_slice].reshape(
-                *decoded.shape[:-1], self.action_count, self.candidate_size,
-            )
-            mask_logits = self.mask_head(state, belief)
-            mask = mask_logits > 0
-            # Nur im ungenauen Weltmodell: wenigstens den wahrscheinlichsten Platz zulassen.
-            fallback = F.one_hot(mask_logits.argmax(-1), self.action_count).bool()
-            mask = torch.where(mask.any(-1, keepdim=True), mask, fallback)
+        candidates, mask = self.candidate_source.generate(state, belief)
         return self.score(state, belief, candidates), mask
 
 
 class _ImaginedTransition(nn.Module):
-    def __init__(self, prior, decoder, candidate_slice, action_count, candidate_size):
+    def __init__(self, prior, candidate_source):
         super().__init__()
         self.prior = prior
-        self.decoder = decoder
-        self.candidate_slice = candidate_slice
-        self.action_count = action_count
-        self.candidate_size = candidate_size
+        self.candidate_source = candidate_source
 
     def forward(self, state, belief, action):
-        decoded = self.decoder(state, belief)
-        candidates = decoded[..., self.candidate_slice].reshape(
-            *decoded.shape[:-1], self.action_count, self.candidate_size,
-        )
+        candidates, mask = self.candidate_source.generate(state, belief)
+        if bool(((action.detach() > 0) & ~mask).any()):
+            raise InvalidImaginedState("Eine vorgestellte Aktion ist im erzeugten Angebot ungültig.")
         selected_features = (candidates * action.unsqueeze(-1)).sum(-2)
         # Eine Zeilennummer hat im nächsten Zustand eine andere Bedeutung.
         # Deshalb lernt die Dynamik mit den Merkmalen der ausgewählten Aktion.
@@ -124,11 +171,13 @@ class DreamerPolicy(DreamerPolicyBase):
         self.decoder = _LatentHead(feature_size, self.observation_size, hidden_dim)
         self.reward_head = _LatentHead(feature_size, 1, hidden_dim)
         self.continue_head = _LatentHead(feature_size, 1, hidden_dim)
-        self.mask_head = _LatentHead(feature_size, self.action_count, hidden_dim)
+        self.candidate_source = _CandidateSource(
+            self.decoder, self.observation_fields, self.observation_slices,
+            self.observation_size, self.action_count, self.candidate_size,
+        )
         # Actor: jedem angebotenen Kandidaten einen Auswahlwert geben.
         self.actor_network = _CandidateActor(
-            self.decoder, self.mask_head, self.observation_slices["candidates"],
-            self.action_count, self.candidate_size, feature_size, hidden_dim,
+            self.candidate_source, self.candidate_size, feature_size, hidden_dim,
         )
         self.actor = ProbabilisticTensorDictSequential(
             TensorDictModule(
@@ -158,7 +207,6 @@ class DreamerPolicy(DreamerPolicyBase):
             TensorDictModule(self.decoder, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "reco_pixels")]),
             TensorDictModule(self.reward_head, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "reward")]),
             TensorDictModule(self.continue_head, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "continue_pred")]),
-            TensorDictModule(self.mask_head, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "mask_logits")]),
         )
         self.model_loss = DreamerV3ModelLoss(
             world_model, kl_mode="separate", lambda_dynamic=1.0,
@@ -169,8 +217,7 @@ class DreamerPolicy(DreamerPolicyBase):
         self.model_loss.set_keys(pixels="observation")
         imagination = WorldModelWrapper(
             TensorDictModule(
-                _ImaginedTransition(self.prior, self.decoder, self.observation_slices["candidates"],
-                                    self.action_count, self.candidate_size),
+                _ImaginedTransition(self.prior, self.candidate_source),
                 in_keys=["state", "belief", "action"], out_keys=["state", "belief"],
             ),
             TensorDictModule(self.reward_head, in_keys=["state", "belief"], out_keys=["reward"]),
@@ -222,7 +269,6 @@ class DreamerPolicy(DreamerPolicyBase):
         selected_features = []
         rewards = []
         terminals = []
-        next_masks = []
         for index in range(start, len(actions)):
             mask = np.asarray(observations[index]["candidates"]["mask"], dtype=bool)
             if not mask[actions[index]]:
@@ -231,7 +277,6 @@ class DreamerPolicy(DreamerPolicyBase):
             selected_features.append(torch.as_tensor(observations[index]["candidates"]["features"][actions[index]], dtype=torch.float32, device=self.device))
             rewards.append(float(window["rewards"][index]))
             terminals.append(bool(window["terminated"][index] or window["truncated"][index]))
-            next_masks.append(torch.as_tensor(observations[index + 1]["candidates"]["mask"], dtype=torch.float32, device=self.device))
         return TensorDict({
             "state": latent.detach().unsqueeze(1).expand(1, length, self.state_size),
             "belief": belief.detach().unsqueeze(1).expand(1, length, self.hidden_dim),
@@ -241,7 +286,6 @@ class DreamerPolicy(DreamerPolicyBase):
                 "reward": torch.tensor(rewards, dtype=torch.float32, device=self.device).reshape(1, length, 1),
                 "terminated": torch.tensor(terminals, dtype=torch.bool, device=self.device).reshape(1, length, 1),
                 "done": torch.tensor(terminals, dtype=torch.bool, device=self.device).reshape(1, length, 1),
-                "action_mask": torch.stack(next_masks).unsqueeze(0),
             },
         }, batch_size=[1, length], device=self.device)
 
@@ -254,25 +298,15 @@ class DreamerPolicy(DreamerPolicyBase):
         return self._train_sequences(episode_windows, "imagination")
 
     def _world_model_losses(self, sample):
-        losses, posterior = self.model_loss(sample)
-        mask_logits = posterior["next", "mask_logits"]
-        masks = sample["next", "action_mask"]
-        mask_errors = F.binary_cross_entropy_with_logits(mask_logits, masks, reduction="none")
-        # Belegte und leere Plätze zählen getrennt, damit leere Plätze nicht gewinnen.
-        positives = masks.sum().clamp_min(1)
-        negatives = (1 - masks).sum().clamp_min(1)
-        losses["loss_model_mask"] = 0.5 * (
-            (mask_errors * masks).sum() / positives
-            + (mask_errors * (1 - masks)).sum() / negatives
-        )
-        return losses, posterior
+        return self.model_loss(sample)
 
-    def _imagination_losses(self, posterior):
+    def _imagination_losses(self, posterior, adapter_context):
         # Zustände vor echten Aktionen, nicht nach dem Episodenende.
         latent = posterior["state"].detach().reshape(-1, self.state_size)
         belief = posterior["belief"].detach().reshape(-1, self.hidden_dim)
         actor_input = TensorDict({"state": latent, "belief": belief}, [latent.shape[0]], device=self.device)
-        losses, imagined = self.actor_loss(actor_input)
+        with self.candidate_source.using(adapter_context):
+            losses, imagined = self.actor_loss(actor_input)
         value_losses, _ = self.value_loss(imagined.detach())
         losses.update(value_losses)
         return losses
@@ -300,6 +334,9 @@ class DreamerPolicy(DreamerPolicyBase):
         try:
             self.optimizer.zero_grad(set_to_none=True)
             metrics = {}
+            valid_windows = 0
+            invalid_windows = 0
+            self.last_imagination_rejections = []
             for window in episode_windows:
                 sample = self._window_tensordict(window)
                 losses = {}
@@ -311,20 +348,49 @@ class DreamerPolicy(DreamerPolicyBase):
                     world_losses, posterior = self._world_model_losses(sample)
                     losses.update(world_losses)
                 if phase == "imagination":
-                    losses.update(self._imagination_losses(posterior))
+                    try:
+                        losses.update(self._imagination_losses(
+                            posterior, window.get("state_adapter_context"),
+                        ))
+                    except InvalidImaginedState as error:
+                        invalid_windows += 1
+                        if len(self.last_imagination_rejections) < 8:
+                            self.last_imagination_rejections.append(str(error))
+                        continue
                 total = torch.zeros((), device=self.device)
                 for name, value in losses.items():
                     if name.startswith("loss_"):
                         total = total + value.mean()
                     if isinstance(value, torch.Tensor) and value.numel() == 1:
-                        metrics[name] = metrics.get(name, 0.0) + float(value.detach().item()) / len(episode_windows)
+                        metrics[name] = metrics.get(name, 0.0) + float(value.detach().item())
                 if not bool(torch.isfinite(total)):
                     raise FloatingPointError("Dreamer hat einen nicht endlichen Lernfehler erzeugt.")
-                metrics["loss"] = metrics.get("loss", 0.0) + float(total.detach().item()) / len(episode_windows)
-                (total / len(episode_windows)).backward()
+                metrics["loss"] = metrics.get("loss", 0.0) + float(total.detach().item())
+                total.backward()
+                valid_windows += 1
+            if valid_windows == 0:
+                # Ein untrainiertes Weltmodell darf weitere echte Sammel- und
+                # Weltmodellrunden erreichen. Keine Ersatzaktion und kein scheinbar
+                # erfolgreicher Null-Loss: dieser Optimierungsschritt fand nicht statt.
+                return {
+                    "optimizer_step_performed": 0.0,
+                    "imagination_update_skipped": 1.0,
+                    "valid_imagination_windows": 0,
+                    "invalid_imagination_windows": invalid_windows,
+                }
+            for name in metrics:
+                metrics[name] /= valid_windows
+            for parameter in parameters:
+                if parameter.grad is not None:
+                    parameter.grad.div_(valid_windows)
             gradient_norm = torch.nn.utils.clip_grad_norm_(parameters, 100.0, error_if_nonfinite=True)
             self.optimizer.step()
             metrics["gradient_norm"] = float(gradient_norm)
+            if phase == "imagination":
+                metrics["optimizer_step_performed"] = 1.0
+                metrics["imagination_update_skipped"] = 0.0
+                metrics["valid_imagination_windows"] = valid_windows
+                metrics["invalid_imagination_windows"] = invalid_windows
             return metrics
         finally:
             # Auch bei einem Fehler die ursprünglichen Freigaben der Parameter wiederherstellen.
@@ -356,10 +422,8 @@ class DreamerPolicy(DreamerPolicyBase):
         for name in ("one_step", "open_loop"):
             totals[name] = {
                 "observation_error": 0.0, "observation_values": 0,
-                "candidate_error": 0.0, "candidate_values": 0,
                 "reward_error": 0.0, "terminal_reward_error": 0.0,
                 "continuation_error": 0.0, "terminal_continuation_error": 0.0,
-                "true_positive": 0, "predicted_positive": 0, "actual_positive": 0,
             }
         transition_count = 0
         terminal_count = 0
@@ -422,11 +486,8 @@ class DreamerPolicy(DreamerPolicyBase):
         }
         for name, values in totals.items():
             metrics[f"{name}_observation_mse"] = values["observation_error"] / max(values["observation_values"], 1)
-            metrics[f"{name}_offered_candidate_mse"] = values["candidate_error"] / max(values["candidate_values"], 1)
             metrics[f"{name}_reward_mae"] = values["reward_error"] / transition_count
             metrics[f"{name}_continuation_mae"] = values["continuation_error"] / transition_count
-            metrics[f"{name}_mask_precision"] = values["true_positive"] / max(values["predicted_positive"], 1)
-            metrics[f"{name}_mask_recall"] = values["true_positive"] / max(values["actual_positive"], 1)
             if terminal_count:
                 metrics[f"{name}_terminal_reward_mae"] = values["terminal_reward_error"] / terminal_count
                 metrics[f"{name}_terminal_continuation_mae"] = values["terminal_continuation_error"] / terminal_count
@@ -440,16 +501,6 @@ class DreamerPolicy(DreamerPolicyBase):
         prediction = self.decoder(latent, belief).reshape(-1)
         totals["observation_error"] += float((prediction - target).square().sum())
         totals["observation_values"] += target.numel()
-        actual_mask = torch.as_tensor(observation["candidates"]["mask"], dtype=torch.bool, device=self.device)
-        predicted_mask = self.mask_head(latent, belief).reshape(-1) > 0
-        totals["true_positive"] += int((actual_mask & predicted_mask).sum())
-        totals["predicted_positive"] += int(predicted_mask.sum())
-        totals["actual_positive"] += int(actual_mask.sum())
-        candidate_slice = self.observation_slices["candidates"]
-        candidate_errors = (prediction[candidate_slice] - target[candidate_slice]).square()
-        candidate_errors = candidate_errors.reshape(self.action_count, self.candidate_size)
-        totals["candidate_error"] += float(candidate_errors[actual_mask].sum())
-        totals["candidate_values"] += int(actual_mask.sum()) * self.candidate_size
         reward_error = abs(float(self.reward_head(latent, belief).item()) - float(reward))
         continuation_target = 1.0
         if terminal:

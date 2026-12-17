@@ -59,9 +59,14 @@ class DreamerRunnerTests(unittest.TestCase):
     def _run_worker(
         self, *, worker_id=0, remaining=2, total=2,
         seeds=(100, 101), deterministic=True, wrong_seed=False, omit_seed=False, step_error=False,
-        cancel_after_first_step=False,
+        cancel_after_first_step=False, state_adapter_context=None, missing_start_snapshot=False,
+        capture_error=False,
     ):
         environment = _Environment(wrong_seed=wrong_seed, omit_seed=omit_seed)
+        if state_adapter_context is not None or missing_start_snapshot:
+            environment.unwrapped = SimpleNamespace(
+                encoder=object(), _request=None if missing_start_snapshot else object(),
+            )
         if step_error:
             environment.step = Mock(side_effect=RuntimeError("simulation failed"))
         temporary = tempfile.TemporaryDirectory(prefix="dreamer-stream-runner-test-")
@@ -72,6 +77,11 @@ class DreamerRunnerTests(unittest.TestCase):
         policy.predict.side_effect = lambda observation, state, deterministic: (np.asarray(0), ("memory",))
         inference_module = ModuleType(f"{_PACKAGE}.Dreamer.DreamerInference")
         inference_module.DreamerInferencePolicy = Mock(return_value=policy)
+        adapter_module = ModuleType(f"{_PACKAGE}.Dreamer.DreamerStateAdapter")
+        self.capture = Mock(return_value=state_adapter_context)
+        if capture_error:
+            self.capture.side_effect = ValueError("invalid state adapter context")
+        adapter_module.DreamerStateAdapter = SimpleNamespace(capture=self.capture)
         torch_module = ModuleType("torch")
         torch_module.set_num_threads = Mock()
         torch_module.manual_seed = Mock()
@@ -83,6 +93,7 @@ class DreamerRunnerTests(unittest.TestCase):
             patch.dict("sys.modules", {
                 "torch": torch_module,
                 inference_module.__name__: inference_module,
+                adapter_module.__name__: adapter_module,
             }),
             patch.object(self.runner_module, "_send_result", side_effect=lambda results, message, event: sent.append(message)),
         ):
@@ -150,6 +161,35 @@ class DreamerRunnerTests(unittest.TestCase):
         self.assertEqual(episode["policy_version"], 9)
         for observation in episode["observations"]:
             np.testing.assert_array_equal(observation["candidates"]["mask"], np.ones(1, dtype=np.int8))
+
+    def test_worker_captures_static_state_metadata_once_per_episode(self):
+        context = {"version": 2, "registry_ids": {"objects": ["job-1"]}}
+        environment, _, _, sent = self._run_worker(state_adapter_context=context)
+        self.assertEqual(self.capture.call_count, 2)
+        self.capture.assert_called_with(environment.unwrapped.encoder, environment.unwrapped._request)
+        episodes = self._episodes(sent)
+        self.assertEqual(len(episodes), 2)
+        for episode in episodes:
+            self.assertEqual(episode["state_adapter_context"], context)
+
+    def test_incomplete_real_start_snapshot_is_not_silently_ignored(self):
+        environment, policy, _, sent = self._run_worker(missing_start_snapshot=True)
+        self.assertEqual([message[0] for message in sent], ["error", "done"])
+        self.assertIn("Start-Snapshot", sent[0][2])
+        self.capture.assert_not_called()
+        policy.predict.assert_not_called()
+        self.assertEqual(list(self.episode_directory.iterdir()), [])
+        self.assertTrue(environment.closed)
+
+    def test_state_capture_failure_stops_worker_before_a_partial_file_is_created(self):
+        environment, policy, _, sent = self._run_worker(
+            state_adapter_context={"version": 2}, capture_error=True,
+        )
+        self.assertEqual([message[0] for message in sent], ["error", "done"])
+        self.assertIn("invalid state adapter context", sent[0][2])
+        policy.predict.assert_not_called()
+        self.assertEqual(list(self.episode_directory.iterdir()), [])
+        self.assertTrue(environment.closed)
 
     def test_failed_simulation_removes_its_incomplete_file(self):
         environment, _, _, sent = self._run_worker(step_error=True)

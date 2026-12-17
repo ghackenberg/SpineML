@@ -47,7 +47,7 @@ def sample_window_positions(lengths, batch_size, sequence_length, rng, terminal_
 def episode_window(episode, start, stop):
     # Der Vorlauf ab Reset bleibt erhalten, damit das Netz sein Gedächtnis
     # mit den aktuellen Gewichten rekonstruiert. Gelernt wird erst ab train_start.
-    return {
+    window = {
         "observations": episode["observations"][:stop + 1],
         "actions": episode["actions"][:stop],
         "rewards": episode["rewards"][:stop],
@@ -55,3 +55,7 @@ def episode_window(episode, start, stop):
         "truncated": episode["truncations"][:stop],
         "train_start": start,
     }
+    if "state_adapter_context" in episode:
+        # Kleine Metadaten/ID-Verzeichnisse, keine Kandidatenlisten als Weltmodellziel.
+        window["state_adapter_context"] = episode["state_adapter_context"]
+    return window

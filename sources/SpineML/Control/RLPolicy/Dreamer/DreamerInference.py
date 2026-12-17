@@ -59,13 +59,16 @@ class DreamerPolicyBase(BasePolicy):
         self.state_size = self.stochastic_variables * self.stochastic_classes
         self.action_count = action_space.n
         self.candidate_size = observation_space["candidates"]["features"].shape[-1]
-        self.observation_fields = _observation_fields(observation_space)
+        # Kandidaten sind ein externes Aktionsangebot, kein Teil des gelernten Zustands.
+        # Der Actor liest sie weiterhin separat aus der unveränderten RL-Beobachtung.
+        self.observation_fields = [
+            (path, field_space) for path, field_space in _observation_fields(observation_space)
+            if path[0] in ("context", "entities")
+        ]
         self.observation_slices = {}
         self.observation_size = 0
         for path, field_space in self.observation_fields:
             name = ".".join(path)
-            if path == ("candidates", "features"):
-                name = "candidates"
             size = math.prod(field_space.shape)
             self.observation_slices[name] = slice(self.observation_size, self.observation_size + size)
             self.observation_size += size
@@ -90,7 +93,7 @@ class DreamerPolicyBase(BasePolicy):
         )
 
     def _flat_observation(self, observation, batch_size=None):
-        # Alle Schemafelder verwenden; keine fachlichen Merkmale auswählen oder weglassen.
+        # Nur Zustandsfelder; weder Kandidatenmerkmale noch Kandidatenmaske kodieren.
         values = []
         for path, field_space in self.observation_fields:
             value = torch.as_tensor(_field(observation, path), dtype=torch.float32, device=self.device)
@@ -107,6 +110,22 @@ class DreamerPolicyBase(BasePolicy):
         if not bool(torch.isfinite(flat).all()):
             raise ValueError("Dreamer-Beobachtungsfelder müssen endlich sein.")
         return flat
+
+    def _state_observation(self, flat):
+        """Ordnet einen einzelnen dekodierten Zustandsvektor seinen Schemafeldern zu."""
+        import numpy as np
+
+        values = np.asarray(flat, dtype=np.float32)
+        if values.shape != (self.observation_size,) or not np.isfinite(values).all():
+            raise ValueError("Die Weltmodellvorhersage hat keine gültige Zustandsform.")
+        result = {"entities": {}}
+        for path, field_space in self.observation_fields:
+            value = values[self.observation_slices[".".join(path)]].reshape(field_space.shape)
+            if path[0] == "context":
+                result["context"] = value
+            else:
+                result["entities"][path[1]] = value
+        return result
 
     def _observe(self, flat_observation, previous_state, previous_belief, previous_action, deterministic=False):
         _, _, belief = self.prior(previous_state, previous_belief, previous_action)

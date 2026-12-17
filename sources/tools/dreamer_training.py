@@ -9,6 +9,9 @@ from tools.monte_carlo_reports import write_json
 from tools.training_checkpoints import (
     checkpoint_callback, checkpoint_manifest, checkpoint_path, read_resume_manifest, validate_resumed_model,
 )
+from SpineML.Control.RLPolicy.Dreamer.DreamerArchitecture import (
+    DREAMER_ARCHITECTURE_VERSION, IMAGINATION_CANDIDATE_SOURCE, WORLD_MODEL_INPUT_GROUPS,
+)
 
 
 def train_dreamer(args, context: dict, baseline_report: dict, started_at: float) -> None:
@@ -65,6 +68,15 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
     }
     manifest = {
         "algorithm": "Dreamer",
+        "dreamer_architecture_version": DREAMER_ARCHITECTURE_VERSION,
+        "world_model": {
+            "input_groups": list(WORLD_MODEL_INPUT_GROUPS),
+            "predicts_candidates": False,
+            "predicts_candidate_mask": False,
+            "imagination_candidate_source": IMAGINATION_CANDIDATE_SOURCE,
+            "candidate_generation_device": "cpu",
+            "state_adapter_context": "per_episode",
+        },
         "policy_class": "DreamerPolicy",
         "checkpoint_file": "model.zip",
         "artifact_context": context,
@@ -113,7 +125,10 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
     print("Nach jeder Sammlung werden die Worker geschlossen, zentral gelernt und neue Worker mit aktualisierten Gewichten gestartet.", flush=True)
 
     def report_phase(phase, completed, total, metrics):
-        print(f"Dreamer {phase}: {completed}/{total}", flush=True)
+        suffix = ""
+        if phase == "imagination" and metrics.get("imagination_update_skipped"):
+            suffix = " – Actor-/Critic-Update übersprungen: keine gültigen vorgestellten Zustände."
+        print(f"Dreamer {phase}: {completed}/{total}{suffix}", flush=True)
 
     training_started_at = perf_counter()
     status = "failed"
@@ -134,6 +149,8 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
                 checkpoint_callback=save_checkpoint,
             )
             status = "cancelled" if model.training_phase == "cancelled" else "finished"
+            if status == "finished" and model.imagination_updates_completed == 0:
+                status = "finished_with_no_actor_updates"
         except KeyboardInterrupt:
             status = "interrupted"
             print("Dreamer unterbrochen; aktuellen Netzstand speichern ...", flush=True)
@@ -143,9 +160,17 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
         error_message = f"{type(error).__name__}: {error}"
         raise
     finally:
+        actor_training_warning = None
+        if model.imagination_updates_completed == 0:
+            actor_training_warning = (
+                "Kein Actor-/Critic-Gewichtsupdate durchgeführt. Das Modell ist kein fertig "
+                "trainierter Actor; Weltmodellvorhersagen und übersprungene Imagination prüfen."
+            )
         report = {
             "status": status,
             "algorithm": "Dreamer",
+            "dreamer_architecture_version": manifest.get("dreamer_architecture_version"),
+            "world_model": manifest.get("world_model"),
             "error": error_message,
             "requested_episodes": args.episodes,
             "episode_budget": manifest["episode_budget"],
@@ -159,6 +184,11 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "worker_pids": model.worker_pids,
             "world_model_updates": model.world_model_updates_completed,
             "imagination_updates": model.imagination_updates_completed,
+            "imagination_update_attempts": getattr(model, "imagination_update_attempts", model.imagination_updates_completed),
+            "imagination_updates_skipped": getattr(model, "imagination_updates_skipped", 0),
+            "actor_training_status": "updated" if model.imagination_updates_completed else "no_actor_updates",
+            "actor_training_warning": actor_training_warning,
+            "last_imagination_rejections": list(getattr(getattr(model, "policy", None), "last_imagination_rejections", [])),
             "last_train_metrics": model.last_train_metrics,
             "world_model_validation": model.last_validation_metrics,
             "rounds_completed": model.rounds_completed,
@@ -176,5 +206,7 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "timing_scope": "current_invocation",
         }
         write_json(args.output / "training_report.json", report)
-    print(f"Dreamer-Netz und Abschlussbericht gespeichert: {args.output}", flush=True)
+    if actor_training_warning is not None:
+        print("WARNUNG: " + actor_training_warning, flush=True)
+    print(f"Dreamer-Modellstand und Abschlussbericht gespeichert: {args.output}", flush=True)
     print(f'Prüfen: python sources/tools/evaluate_rl_policy.py --run-dir "{args.output}"', flush=True)

@@ -207,8 +207,8 @@ def parse_arguments():
         )
         dreamer.add_argument(
             "--imagination-updates", type=positive_int, default=10,
-            help="Gemeinsame Gewichtsupdates von Actor und Critic pro Runde anhand gedachter Abläufe. "
-                 "Während dieser Updates bleibt das Weltmodell fest. Standard: 10 Updates pro Runde.",
+            help="Actor-/Critic-Updateversuche pro Runde anhand vorgestellter Abläufe; das Weltmodell bleibt fest. "
+                 "Ungültige vorhergesagte Zustände führen zu gezählten Auslassungen ohne Gewichtsupdate. Standard: 10 Versuche pro Runde.",
         )
 
     if resume_manifest is not None:

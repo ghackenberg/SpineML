@@ -3,7 +3,18 @@
 Die Gewichte beider Verfahren gibt es im
 [Release `rl-test-weights-2026-12-15`](https://github.com/ghackenberg/SpineML/releases/tag/rl-test-weights-2026-12-15).
 Sie sind separate Release-Anhänge, nicht Bestandteil von **Code → Download ZIP**.
-Der passende Quellcode liegt auf dem Branch `Foroogh`, mindestens Commit `e52a591`.
+Monte-Carlo-Gewichte können mit dem aktuellen Branch `Foroogh` verwendet werden.
+
+**Achtung bei Dreamer:** Das veröffentlichte Paket vom 15. Dezember 2026
+verwendet die alte Architektur mit Kandidaten- und Maskenvorhersage. Es ist
+**nicht mit der neuen kandidatenfreien Dreamer-Architekturversion 2
+kompatibel** und wird dort nicht stillschweigend geladen oder fortgesetzt.
+Zum Auswerten dieser historischen Gewichte den dazu passenden
+[Quellstand `5ab24d6`](https://github.com/ghackenberg/SpineML/tree/5ab24d65faff6a505d547c84a8491461f7c12be8)
+in einem getrennten Projektordner verwenden. Die unten gezeigten
+Dreamer-Ladebefehle gelten für diesen historischen Stand, nicht für das neue
+Weltmodell. Für Architekturversion 2 ist ein neues passendes Training nötig.
+Die Download-Dateien und Release-Anhänge bleiben unverändert erhalten.
 
 ## Downloads und bisheriger Lernumfang
 
@@ -64,6 +75,8 @@ automatische reale 30-Minuten-Grenze.
 ```powershell
 .\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/downloaded_weights/monte-carlo-testgewichte-20261215 --model sources/examples/normal/example-5.py --seeds 51 52 --skip-comparisons
 ```
+
+Nur mit dem oben genannten historischen Dreamer-Quellstand:
 
 ```powershell
 .\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/downloaded_weights/dreamer-testgewichte-20261215 --model sources/examples/normal/example-5.py --seeds 51 52 --skip-comparisons

@@ -115,7 +115,7 @@ class DreamerCliTests(unittest.TestCase):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             self._parse("--validation-seeds", "20", "21", algorithm="monte-carlo")
 
-    def _training_report(self, training_phase="finished"):
+    def _training_report(self, training_phase="finished", actor_updates=12):
         args = SimpleNamespace(
             workers=2, episodes=5, episodes_per_round=2,
             train_seeds=[1, 2], validation_seeds=[10, 11], evaluation_seeds=[20, 21],
@@ -133,7 +133,9 @@ class DreamerCliTests(unittest.TestCase):
             device="cuda", policy_kwargs={}, learn=Mock(), save=Mock(),
             episodes_collected=5, completed_episodes=5, truncated_episodes=0,
             num_timesteps=50, worker_pids=[123], world_model_updates_completed=9,
-            imagination_updates_completed=12, last_train_metrics={"loss": 0.1},
+            imagination_updates_completed=actor_updates,
+            imagination_update_attempts=12, imagination_updates_skipped=12 - actor_updates,
+            last_train_metrics={"loss": 0.1},
             last_validation_metrics={"error": 0.2}, rounds_completed=3,
             round_history=[{"round": 1}], validation_episodes_collected=2,
             real_policy_evaluation={"initial": [], "final": [], "comparison": {}},
@@ -172,9 +174,15 @@ class DreamerCliTests(unittest.TestCase):
         self.assertEqual(arguments["validation_seeds"], [10, 11])
         self.assertEqual(arguments["evaluation_seeds"], [20, 21])
         manifest = writes["manifest.json"]
+        self.assertEqual(manifest["dreamer_architecture_version"], 2)
+        self.assertEqual(manifest["world_model"]["input_groups"], ["context", "entities"])
+        self.assertFalse(manifest["world_model"]["predicts_candidates"])
+        self.assertFalse(manifest["world_model"]["predicts_candidate_mask"])
+        self.assertEqual(manifest["world_model"]["imagination_candidate_source"], "SpineActionGenerator")
         self.assertEqual(manifest["episode_budget"]["total_without_baseline"], 11)
         self.assertTrue(manifest["hyperparameters"]["updates_are_per_round"])
         report = writes["training_report.json"]
+        self.assertEqual(report["world_model"], manifest["world_model"])
         self.assertEqual(report["status"], "finished")
         self.assertEqual(report["round_history"], model.round_history)
         self.assertEqual(report["real_policy_evaluation"], model.real_policy_evaluation)
@@ -186,6 +194,16 @@ class DreamerCliTests(unittest.TestCase):
         self.assertEqual(report["status"], "cancelled")
         self.assertEqual(report["training_phase"], "cancelled")
         model.save.assert_called_once_with(self.output / "model.zip")
+
+    def test_no_actor_updates_are_explicitly_reported_instead_of_trained_success(self):
+        _, _, _, writes = self._training_report(actor_updates=0)
+        report = writes["training_report.json"]
+        self.assertEqual(report["status"], "finished_with_no_actor_updates")
+        self.assertEqual(report["actor_training_status"], "no_actor_updates")
+        self.assertIn("Kein Actor-/Critic-Gewichtsupdate", report["actor_training_warning"])
+        self.assertEqual(report["imagination_updates"], 0)
+        self.assertEqual(report["imagination_update_attempts"], 12)
+        self.assertEqual(report["imagination_updates_skipped"], 12)
 
 
 if __name__ == "__main__":

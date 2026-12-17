@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="4020" viewBox="0 0 1480 4020" role="img" aria-labelledby="title description">
   <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
-  <desc id="description">DreamerModel.learn hält getrennte Dateiindizes für Lern- und Prüfepisoden. Jeder Worker schreibt Beobachtungen während der Simulation einzeln und verlustfrei auf Festplatte. Erst am Episodenende sendet er den Dateinamen durch die Ergebnisqueue; die Zentrale lädt keine vollständige Beobachtungsfolge. Metadaten, Übergangsskalare und Dateipositionen bleiben im RAM, beim Lesen höchstens zwei Beobachtungen pro geöffneter Episode im Cache. Nach der einmaligen Weltmodellprüfung und dem Anfangstest wiederholen sich Sammel- und Lernrunden. Vier beispielhafte parallele Worker besitzen eigene CUDA-Vorhersagenetze und CPU-RL-Umgebungen mit Salabim-Episodenthreads. Die Aufrufnummern 1 bis 6 gelten je Worker, nicht als Reihenfolge zwischen den Workern. Nach ihrem Schließen lernt das Weltmodell aus alten und neuen Lern-Dateien. Lernfenster bleiben Dateiverweise; der Vorlauf wird Beobachtung für Beobachtung gelesen. Dieselben festen Prüffenster erlauben einen Vorher-Nachher-Vergleich ohne Lernen oder Qualitätsgarantie. Actor und Critic lernen danach im vorübergehend eingefrorenen Weltmodell. Weitere Sammelrunden verwenden aktualisierte Gewichte; Netze und Optimierer bleiben bestehen. Abschließend wird der finale Actor auf denselben Test-Seeds wie der Anfangs-Actor in Salabim geprüft. Prüf- und Testdateien bleiben vom Lernindex ausgeschlossen. Danach werden Modell und Bericht gespeichert.</desc>
+  <desc id="description">DreamerModel.learn hält getrennte Dateiindizes für Lern- und Prüfepisoden. Jeder Worker schreibt Beobachtungen während der Simulation einzeln und verlustfrei auf Festplatte und sendet am Ende nur den Dateinamen durch die Ergebnisqueue. Vier beispielhafte parallele Worker besitzen eigene CUDA-Vorhersagenetze und CPU-RL-Umgebungen mit Salabim-Episodenthreads. Die Aufrufnummern 1 bis 6 gelten je Worker. Nach dem Schließen der Worker lernt das Weltmodell aus alten und neuen Lern-Dateien nur Zustandsfelder aus context und entities sowie Belohnung und Fortsetzung, keine Kandidaten oder Kandidatenmaske. Die Merkmale der ausgewählten Aktion bleiben Dynamikeingabe. Feste Prüffenster erlauben einen Vorher-Nachher-Vergleich ohne Lernen oder Qualitätsgarantie. Actor und Critic lernen im vorübergehend eingefrorenen Weltmodell; Snapshot-Rekonstruktion, Zustandsprüfung und der bestehende Aktionsgenerator laufen dabei auf der CPU. Bekannte IDs und statische Konfiguration stammen aus echten Episodenmetadaten. Ungültige Zustände verwerfen ein vorgestelltes Fenster mit Diagnose, ohne erfundene Aktionen. Ohne gültige Fenster wird der Update-Versuch übersprungen; weitere Sammel- und Weltmodellrunden laufen weiter. Versuche, ausgeführte Updates und übersprungene Versuche werden getrennt gezählt. Abschließend wird der finale Actor auf denselben Test-Seeds wie der Anfangs-Actor in Salabim geprüft. Prüf- und Testdateien bleiben vom Lernindex ausgeschlossen. Ohne tatsächliches Actor-Update meldet der Abschlussbericht eine Warnung statt eines normalen Trainingsstatus. Danach werden Netzstand und Bericht gespeichert.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
@@ -28,7 +28,7 @@
 
   <rect width="1480" height="4020" fill="#fff"/>
   <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
-  <text class="small" x="40" y="77">DreamerModel.learn() steuert den Ablauf; TorchRL liefert fertige Netz- und Lernbausteine.</text>
+  <text class="small" x="40" y="77">DreamerModel.learn(): kandidatenfreies Weltmodell auf CUDA; bestehender Aktionsgenerator auf der CPU.</text>
   <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
   <text class="mono" x="44" y="132">Einmal vorbereiten → Sammeln / Weltmodell / Prüfung / Actor-Critic wiederholen → real testen → speichern</text>
   <path class="wire" d="M640 154V180"/>
@@ -212,8 +212,8 @@
 
   <rect class="library" x="44" y="1032" width="250" height="106" rx="7"/>
   <text class="heading center" x="169" y="1059">Gelernter MLP-Encoder</text>
-  <text class="small center" x="169" y="1084">Alle Zahlenfelder einschließlich</text>
-  <text class="small center" x="169" y="1107">Kandidaten und Masken</text>
+  <text class="small center" x="169" y="1084">Nur context und entities</text>
+  <text class="small center" x="169" y="1107">Keine Kandidaten / Aktionsmaske</text>
   <text class="small center" x="169" y="1128">→ Beobachtungseinbettung</text>
   <rect class="library" x="334" y="1032" width="370" height="106" rx="7"/>
   <text class="heading center" x="519" y="1059">RSSM · Prior + Posterior</text>
@@ -222,16 +222,16 @@
   <text class="small center" x="519" y="1128">→ interner state und belief</text>
   <rect class="library" x="744" y="1032" width="492" height="106" rx="7"/>
   <text class="heading center" x="990" y="1059">Vorhersageköpfe des Weltmodells</text>
-  <text class="small center" x="990" y="1084">Decoder: Beobachtung einschließlich Kandidaten</text>
-  <text class="small center" x="990" y="1107">reward_head · continue_head · mask_head</text>
-  <text class="small center" x="990" y="1128">Belohnung · Fortsetzung · Kandidatenmaske</text>
+  <text class="small center" x="990" y="1084">Decoder: Zustandsfelder context + entities</text>
+  <text class="small center" x="990" y="1107">reward_head · continue_head</text>
+  <text class="small center" x="990" y="1128">Keine Kandidaten- oder Maskenvorhersage</text>
   <path class="wire" d="M294 1087H334"/>
   <path class="wire" d="M704 1087H744"/>
 
   <rect class="library" x="44" y="1170" width="855" height="85" rx="7"/>
-  <text class="heading" x="64" y="1198">DreamerV3ModelLoss + eigener Maskenfehler</text>
-  <text class="small" x="64" y="1225">Rekonstruktion + KL-Abgleich + Belohnung + Fortsetzung + Maske</text>
-  <text class="small" x="64" y="1247">Vergleich mit den echten gespeicherten Beobachtungen und Ergebnissen.</text>
+  <text class="heading" x="64" y="1198">DreamerV3ModelLoss · kein Masken-Loss</text>
+  <text class="small" x="64" y="1225">Zustandsrekonstruktion + KL-Abgleich + Belohnung + Fortsetzung</text>
+  <text class="small" x="64" y="1247">Lernziele: echte Zustandsfelder und Ergebnisse; keine Kandidatenlisten.</text>
   <rect class="own" x="934" y="1170" width="302" height="85" rx="7"/>
   <text class="heading center" x="1085" y="1198">Nur Weltmodell trainierbar</text>
   <text class="small center" x="1085" y="1225">Gemeinsamer Adam</text>
@@ -255,7 +255,7 @@
   <path class="wire" d="M640 1488V1514"/>
 
   <rect class="frame" x="20" y="1514" width="1240" height="605" rx="14"/>
-  <text class="title" x="44" y="1549">Phase 4 je Runde · Actor und Critic im Weltmodell weitertrainieren: CUDA</text>
+  <text class="title" x="44" y="1549">Phase 4 je Runde · Actor/Critic: GPU-Netze und CPU-Aktionsgenerator</text>
   <text class="mono" x="44" y="1577">_learn_offline_updates("imagination", ...) → policy.train_imagination(windows)</text>
   <rect class="own" x="44" y="1598" width="1192" height="70" rx="7"/>
   <text class="heading" x="64" y="1626">Startzustände aus Lern-Episoden im EpisodeFileDataset rekonstruieren</text>
@@ -263,30 +263,30 @@
 
   <rect class="library" x="44" y="1706" width="350" height="170" rx="7"/>
   <text class="heading center" x="219" y="1735">Actor · Kandidaten-Scorer</text>
-  <text class="small center" x="219" y="1764">Interner Zustand + vorhergesagte</text>
-  <text class="small center" x="219" y="1787">Kandidaten und Kandidatenmaske</text>
+  <text class="small center" x="219" y="1764">Interner Zustand + Kandidaten</text>
+  <text class="small center" x="219" y="1787">aus dem bestehenden Generator</text>
   <text class="mono center" x="219" y="1816">MaskedOneHotCategorical</text>
   <text class="small center" x="219" y="1844">→ One-Hot-Auswahl eines Kandidaten</text>
-  <text class="small center" x="219" y="1866">Maske stammt aus dem Weltmodell</text>
+  <text class="small center" x="219" y="1866">Maske kennzeichnet erzeugte Kandidaten</text>
   <rect class="library" x="454" y="1706" width="352" height="170" rx="7"/>
   <text class="heading center" x="630" y="1735">Gelernte Dynamik · RSSM-Prior</text>
   <text class="small center" x="630" y="1764">Auswahl → gewählte Aktionsmerkmale</text>
   <text class="small center" x="630" y="1793">Prior(state, belief, Aktionsmerkmale)</text>
   <text class="small center" x="630" y="1822">→ nächster state und belief</text>
   <text class="small center" x="630" y="1851">Keine echte Folgebeobachtung.</text>
-  <rect class="library" x="866" y="1706" width="370" height="170" rx="7"/>
-  <text class="heading center" x="1051" y="1735">Feste Vorhersageköpfe</text>
-  <text class="small center" x="1051" y="1764">Belohnung + Fortsetzung</text>
-  <text class="small center" x="1051" y="1793">Decoder + mask_head liefern</text>
-  <text class="small center" x="1051" y="1822">Kandidaten und Maske für</text>
-  <text class="small center" x="1051" y="1851">den nächsten vorgestellten Zustand.</text>
+  <rect class="own" x="866" y="1706" width="370" height="170" rx="7"/>
+  <text class="heading center" x="1051" y="1735">Decoder + externer Generator</text>
+  <text class="small center" x="1051" y="1764">GPU: Zustand, Reward, Fortsetzung</text>
+  <text class="small center" x="1051" y="1793">CPU: Snapshot rekonstruieren + prüfen</text>
+  <text class="small center" x="1051" y="1822">SpineActionGenerator → Kandidaten</text>
+  <text class="small center" x="1051" y="1851">Bekannte IDs / Konfiguration erhalten.</text>
   <path class="wire" d="M180 1668V1706"/>
   <path class="wire" d="M394 1792H454"/>
   <path class="wire" d="M806 1792H866"/>
   <path class="wire" d="M1051 1706V1688H219V1706"/>
   <path class="wire" d="M630 1876V1894H219V1960"/>
   <text class="small" x="240" y="1919">state + belief</text>
-  <text class="small center" x="760" y="1935">Schleife: H = imagination_horizon; keine Salabim-Schritte.</text>
+  <text class="small center" x="760" y="1935">Bis H = imagination_horizon; kein Salabim, aber CPU-Generator und Transfers.</text>
 
   <rect class="library" x="44" y="1960" width="350" height="68" rx="7"/>
   <text class="heading center" x="219" y="1987">Critic · value_head</text>
@@ -296,14 +296,15 @@
   <text class="small" x="474" y="2013">Actor: REINFORCE mit Critic-Baseline; Ziele mit TD-λ (λ=0.95, γ=1).</text>
   <path class="wire" d="M394 1994H454"/>
   <path class="wire" d="M1236 1822H1247V1994H1236"/>
-  <text class="small" x="44" y="2063">imagination_updates Updates PRO RUNDE. Nur Actor-Scorer und Critic trainierbar; Weltmodell nur hier fest.</text>
+  <text class="small" x="44" y="2063">imagination_updates Update-VERSUCHE pro Runde; echte und übersprungene Updates getrennt zählen.</text>
   <text class="small" x="44" y="2088">Fortsetzungswahrscheinlichkeiten gewichten den Ertrag; sie beenden die H-Schritt-Kette nicht vorzeitig.</text>
+  <text class="small" x="44" y="2110">Ohne gültige Fenster: Versuch überspringen, Diagnose zählen; weitere Sammel-/Weltmodellrunden laufen weiter.</text>
 
   <rect class="own" x="20" y="2145" width="1240" height="122" rx="10"/>
   <text class="heading" x="44" y="2176">Ein gemeinsamer Adam für Phase 2 und 4 · _train_sequences(windows, phase)</text>
   <text class="small" x="44" y="2201">Quellen: Phase 2 → Weltmodell-Loss; Phase 4 → Actor-Loss + Critic-Loss.</text>
-  <text class="mono" x="44" y="2227">zero_grad → je Fenster (Loss / Batchgröße).backward() → clip_grad_norm_(100) → Adam.step()</text>
-  <text class="small" x="44" y="2253">Genau ein Adam-Schritt pro Batch von Lernfenstern, nicht pro Fenster. Die Phase bestimmt die trainierbaren Parameter.</text>
+  <text class="mono" x="44" y="2227">zero_grad → je gültigem Fenster backward → Gradienten mitteln → clip_grad_norm_(100) → Adam.step()</text>
+  <text class="small" x="44" y="2253">Ein Adam-Schritt pro gültigem Fensterbatch. Übersprungene Versuche sind kein Update und kein Loss von null.</text>
 
   <path class="wire" d="M640 2267V2283"/>
   <rect class="own" x="20" y="2283" width="1240" height="46" rx="8"/>
@@ -325,7 +326,7 @@
   <text class="small" x="44" y="3828">Deterministische Aktionswahl; echte Folgezustände und Belohnungen kommen von Salabim, nicht vom Weltmodell.</text>
   <text class="small" x="44" y="3854">Pro Seed und insgesamt: Reward, globale Kosten und erfolgreiche Abschlüsse vergleichen.</text>
   <text class="small" x="44" y="3880">Nach diesen Tests kein Lernen und keine Auswahl eines Modellstands anhand der Testergebnisse.</text>
-  <text class="small" x="44" y="3906">training_report.json: round_history, Weltmodellfehler vorher/nachher/Deltas und real_policy_evaluation.</text>
+  <text class="small" x="44" y="3906">training_report.json: Weltmodellfehler, Actor-Tests sowie versuchte, ausgeführte und übersprungene Updates.</text>
   <text class="small" x="44" y="3932">Actor-Testdateien bleiben zur Nachprüfung erhalten, nie im Lernindex. train_dreamer() speichert model.zip und Berichte.</text>
-  <text class="small" x="44" y="3958">Optional danach: evaluate_rl_policy.py für zusätzliche Vergleiche mit Zufall und Heuristik.</text>
+  <text class="small" x="44" y="3958">0 Actor-Updates → finished_with_no_actor_updates; Warnung no_actor_updates. Keine normale Trainingsfreigabe.</text>
 </svg>

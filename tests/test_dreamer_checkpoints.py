@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from copy import deepcopy
 import importlib
+from io import BytesIO
+import json
 from pathlib import Path
 import pickle
 import random
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 import numpy as np
 import torch
@@ -18,6 +21,9 @@ from stable_baselines3.common.save_util import load_from_zip_file
 
 from SpineML.Control.RLPolicy.Dreamer.EpisodeFileDataset import EpisodeFileDataset
 from SpineML.Control.RLPolicy.Dreamer.EpisodeStorage import DiskEpisode, EpisodeWriter, open_episode
+from SpineML.Control.RLPolicy.Dreamer.DreamerArchitecture import (
+    DREAMER_ARCHITECTURE_VERSION, DREAMER_TRAINING_CHECKPOINT_VERSION,
+)
 from SpineML.Control.RLPolicy.Shared.TrainingCheckpoint import atomic_write
 
 
@@ -212,6 +218,7 @@ class DreamerResumeTests(unittest.TestCase):
         model.last_loss = None
         model.training_run_id = "test-dreamer-run"
         model.network_schema = {}
+        model.dreamer_architecture_version = DREAMER_ARCHITECTURE_VERSION
         return model
 
     @staticmethod
@@ -241,6 +248,146 @@ class DreamerResumeTests(unittest.TestCase):
         with patch.object(self.model_class, "load", side_effect=self._fake_load):
             return self.model_class.load_training_checkpoint(path, environment_creators=(object(),), device="cuda")
 
+    def test_old_architecture_is_rejected_before_network_construction(self):
+        for version in (None, 0, 1, DREAMER_ARCHITECTURE_VERSION + 1):
+            model = object.__new__(self.model_class)
+            model.dreamer_architecture_version = version
+            model._setup_lr_schedule = Mock()
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "ohne Aktionskandidaten"):
+                model._setup_model()
+            model._setup_lr_schedule.assert_not_called()
+
+    def test_archive_without_architecture_metadata_cannot_be_resumed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            model = self._model()
+            del model.dreamer_architecture_version
+            path = Path(temporary) / "legacy.zip"
+            model.save(path)
+            with self.assertRaisesRegex(ValueError, "ohne Aktionskandidaten"):
+                self._load(path)
+
+    def test_legacy_archive_rejected_before_torch_tensors_are_deserialized(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "legacy.zip"
+            with ZipFile(path, "w") as archive:
+                archive.writestr("data", json.dumps({"input_schema_version": 6}))
+                archive.writestr("policy.pth", b"not a tensor archive; must never be loaded")
+            with patch.object(self.module.BaseAlgorithm, "load") as load:
+                # The project's CUDA-only constructor must not run for this archive.
+                with self.assertRaisesRegex(ValueError, "ohne Aktionskandidaten"):
+                    self.model_class.load(path.with_suffix(""), device="cuda")
+                load.assert_not_called()
+
+    def test_version_preflight_preserves_a_caller_owned_stream(self):
+        stream = BytesIO()
+        with ZipFile(stream, "w") as archive:
+            archive.writestr("data", json.dumps({"dreamer_architecture_version": 1}))
+        stream.seek(3)
+        with self.assertRaisesRegex(ValueError, "ohne Aktionskandidaten"):
+            self.model_class.load(stream, device="cuda")
+        self.assertFalse(stream.closed)
+        self.assertEqual(stream.tell(), 3)
+
+    def test_old_or_mismatched_training_format_cannot_be_resumed(self):
+        for version, architecture in ((1, DREAMER_ARCHITECTURE_VERSION),
+                                      (DREAMER_TRAINING_CHECKPOINT_VERSION, 1)):
+            with self.subTest(version=version, architecture=architecture), tempfile.TemporaryDirectory() as temporary:
+                model = self._model()
+                model._training_checkpoint_state = {
+                    "version": version, "dreamer_architecture_version": architecture,
+                }
+                path = Path(temporary) / "legacy-training.zip"
+                model.save(path, include=["_training_checkpoint_state"])
+                with self.assertRaises(ValueError):
+                    self._load(path)
+
+    @staticmethod
+    def _skipped_metrics():
+        return {"optimizer_step_performed": 0, "imagination_update_skipped": 1,
+                "valid_imagination_windows": 0, "invalid_imagination_windows": 1}
+
+    def test_skipped_imagination_does_not_prevent_later_world_model_rounds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            model = self._model()
+            train = model.policy.train_imagination
+            reports = Mock()
+            calls = 0
+
+            def skip_first(windows):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    return self._skipped_metrics()
+                return {**train(windows), "optimizer_step_performed": 1, "imagination_update_skipped": 0}
+
+            with patch.object(model.policy, "train_imagination", side_effect=skip_first):
+                model.learn(5, phase_callback=reports, **self._options(Path(temporary) / "data"))
+            self.assertEqual(model.training_phase, "finished")
+            self.assertEqual(model.rounds_completed, 3)
+            self.assertEqual(model.world_model_updates_completed, 3)
+            self.assertEqual(model.imagination_update_attempts, 3)
+            self.assertEqual(model.imagination_updates_completed, 2)
+            self.assertEqual(model.imagination_updates_skipped, 1)
+            self.assertEqual(model.completed_batches, 5)
+            self.assertEqual(model._n_updates, 5)
+            self.assertEqual([entry["imagination_updates"] for entry in model.round_history], [0, 1, 1])
+            self.assertEqual([entry["imagination_update_attempts"] for entry in model.round_history], [1, 1, 1])
+            self.assertEqual([entry["imagination_updates_skipped"] for entry in model.round_history], [1, 0, 0])
+            imagination_reports = [call.args[3] for call in reports.call_args_list
+                                   if call.args[0] == "imagination" and call.args[1] > 0]
+            self.assertEqual(imagination_reports[0]["optimizer_step_performed"], 0)
+            self.assertNotIn("loss", imagination_reports[0])
+
+    def test_all_skipped_imagination_leaves_actor_unchanged_but_world_keeps_learning(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            model = self._model()
+            actor = model.policy.actor.detach().clone()
+            with patch.object(model.policy, "train_imagination", return_value=self._skipped_metrics()):
+                model.learn(2, **{**self._options(Path(temporary) / "data"), "episodes_per_round": 1})
+            torch.testing.assert_close(model.policy.actor, actor, rtol=0, atol=0)
+            self.assertNotEqual(model.policy.world.item(), 0)
+            self.assertEqual(model.world_model_updates_completed, 2)
+            self.assertEqual(model.imagination_update_attempts, 2)
+            self.assertEqual(model.imagination_updates_completed, 0)
+            self.assertEqual(model.imagination_updates_skipped, 2)
+            self.assertEqual(model.completed_batches, 2)
+            self.assertEqual(model._n_updates, 2)
+            self.assertIsNone(model.last_loss)
+
+    def test_resume_preserves_skipped_attempts_and_counts_only_actual_later_updates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model = self._model()
+            path = root / "checkpoint.zip"
+
+            def save_first_round(current):
+                atomic_write(path, current.save_training_checkpoint)
+                if current.rounds_completed == 1:
+                    raise KeyboardInterrupt
+
+            with patch.object(model.policy, "train_imagination", return_value=self._skipped_metrics()):
+                with self.assertRaises(KeyboardInterrupt):
+                    model.learn(5, checkpoint_callback=save_first_round, **self._options(root / "data"))
+            restored = self._load(path)
+            self.assertEqual(restored.imagination_update_attempts, 1)
+            self.assertEqual(restored.imagination_updates_completed, 0)
+            self.assertEqual(restored.imagination_updates_skipped, 1)
+            restored.learn(5, resume=True, **self._options(root / "data"))
+            self.assertEqual(restored.imagination_update_attempts, 3)
+            self.assertEqual(restored.imagination_updates_completed, 2)
+            self.assertEqual(restored.imagination_updates_skipped, 1)
+            self.assertEqual(restored.completed_batches, 5)
+
+    def test_inconsistent_imagination_checkpoint_counters_are_rejected(self):
+        model = self._model()
+        for attempts, completed, skipped in ((1, 1, 1), (-1, 0, 0), (True, 1, 0)):
+            model.imagination_update_attempts = attempts
+            model.imagination_updates_completed = completed
+            model.imagination_updates_skipped = skipped
+            with self.subTest(attempts=attempts, completed=completed, skipped=skipped):
+                with self.assertRaisesRegex(ValueError, "inkonsistent"):
+                    model._validate_imagination_counters()
+
     def test_resume_matches_uninterrupted_weights_adam_rng_and_seed_progress(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -266,6 +413,9 @@ class DreamerResumeTests(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 interrupted.learn(5, checkpoint_callback=save_and_stop, **self._options(root / "data"))
             self.assertEqual(checkpoint_counts, [0, 2])
+            data, _, _ = load_from_zip_file(checkpoint, device="cpu")
+            self.assertEqual(data["dreamer_architecture_version"], DREAMER_ARCHITECTURE_VERSION)
+            self.assertEqual(data["_training_checkpoint_state"]["version"], DREAMER_TRAINING_CHECKPOINT_VERSION)
             self.assertTrue(all(runner.closed for runner in _Runner.instances))
             # A crash may leave an entire extra episode on disk. It is not part of the checkpoint.
             interrupted.replay_buffer.add(_episode(999))

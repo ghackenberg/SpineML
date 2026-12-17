@@ -73,6 +73,18 @@ def _run_dreamer_worker(
                 observation, reset_info = environment.reset(seed=episode_seed)
                 if "episode_seed" in reset_info and reset_info["episode_seed"] != episode_seed:
                     raise ValueError("Die Dreamer-Umgebung hat den vorgegebenen Episoden-Seed nicht verwendet.")
+            # Keep exact IDs/configuration once per episode, outside the learned state.
+            # Small synthetic runner tests do not expose a SpineRLEnv/encoder.
+            unwrapped = getattr(environment, "unwrapped", None)
+            encoder = getattr(unwrapped, "encoder", None)
+            request = getattr(unwrapped, "_request", None)
+            state_adapter_context = None
+            if encoder is not None or request is not None:
+                if encoder is None or request is None:
+                    raise ValueError("Die Dreamer-Umgebung liefert keinen vollständigen Start-Snapshot.")
+                from .DreamerStateAdapter import DreamerStateAdapter
+
+                state_adapter_context = DreamerStateAdapter.capture(encoder, request)
             # Jede Beobachtung sofort speichern; keine vollständige Episode im RAM sammeln.
             writer = EpisodeWriter(episode_directory)
             writer.start(observation)
@@ -107,6 +119,7 @@ def _run_dreamer_worker(
                 "episode_index": episode_index,
                 "collection_ticket": collection_ticket,
                 "elapsed_seconds": perf_counter() - started_at,
+                "state_adapter_context": state_adapter_context,
             })
             writer.close()
             writer = None

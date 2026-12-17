@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from copy import deepcopy
+import json
 import math
 from numbers import Integral
 from pathlib import Path
@@ -11,16 +12,19 @@ import pickle
 import re
 import sys
 from time import perf_counter, time_ns
+from zipfile import ZipFile
 
 import numpy as np
 import torch
 from gymnasium import spaces
 from stable_baselines3.common.base_class import BaseAlgorithm
+from stable_baselines3.common.save_util import open_path
 from stable_baselines3.common.utils import configure_logger
 
 from .EpisodeReplayBuffer import positive_integer
 from .DreamerEpisodeRunner import DreamerEpisodeRunner
 from .DreamerNetworks import DreamerPolicy
+from .DreamerArchitecture import DREAMER_ARCHITECTURE_VERSION, DREAMER_TRAINING_CHECKPOINT_VERSION
 from .EpisodeFileDataset import EpisodeFileDataset
 from .EpisodeStorage import DiskEpisode, open_episode
 from .EpisodeReplayBuffer import EpisodeReplayBuffer
@@ -101,6 +105,8 @@ class DreamerModel(BaseAlgorithm):
         self.phase_elapsed_seconds = {}
         self.world_model_updates_completed = 0
         self.imagination_updates_completed = 0
+        self.imagination_update_attempts = 0
+        self.imagination_updates_skipped = 0
         self.rounds_completed = 0
         self.round_history = []
         self.validation_episodes_collected = 0
@@ -111,10 +117,31 @@ class DreamerModel(BaseAlgorithm):
         self._validation_files = []
         # Beim Laden muss diese Version aus der gespeicherten Datei stammen.
         self.input_schema_version = 6 if _init_setup_model else None
+        self.dreamer_architecture_version = DREAMER_ARCHITECTURE_VERSION if _init_setup_model else None
         if _init_setup_model:
             self._setup_model()
 
+    @staticmethod
+    def _require_architecture_version(version):
+        if isinstance(version, bool) or not isinstance(version, int) or version != DREAMER_ARCHITECTURE_VERSION:
+            raise ValueError(
+                "Dieser Dreamer-Netzstand verwendet nicht die aktuelle Weltmodell-Architektur "
+                "ohne Aktionskandidaten. Ältere Netzstände bitte neu trainieren; "
+                "Encoder, Decoder und Kandidatengenerierung sind nicht unverändert kompatibel."
+            )
+
+    def _require_current_architecture(self):
+        self._require_architecture_version(getattr(self, "dreamer_architecture_version", None))
+
+    def _validate_imagination_counters(self):
+        names = ("imagination_update_attempts", "imagination_updates_completed", "imagination_updates_skipped")
+        values = [getattr(self, name, None) for name in names]
+        if (any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values)
+                or values[0] != values[1] + values[2]):
+            raise ValueError("Die Dreamer-Zähler für versuchte, ausgeführte und übersprungene Actor-Updates sind inkonsistent.")
+
     def _setup_model(self):
+        self._require_current_architecture()
         if self.input_schema_version != 6:
             raise ValueError("Dreamer benötigt Schema 6 mit Restanzahlen ausschließlich je Route. Ältere Netzstände bitte neu trainieren.")
         if self.network_schema is None:
@@ -133,6 +160,25 @@ class DreamerModel(BaseAlgorithm):
 
     @classmethod
     def load(cls, path, env=None, device="cuda", **kwargs):
+        # Reject old architectures before SB3 deserializes large CUDA tensors.
+        # Only the plain JSON integer is read here; policy classes are not unpickled.
+        stream = open_path(path, "r", suffix="zip")
+        owned_stream = isinstance(path, (str, Path))
+        position = None if owned_stream else stream.tell()
+        try:
+            with ZipFile(stream) as archive:
+                try:
+                    data = json.loads(archive.read("data"))
+                except (KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
+                    raise ValueError("Die Datei enthält keine gültigen Dreamer-Modellinformationen.") from error
+            if not isinstance(data, dict):
+                raise ValueError("Die Datei enthält keine gültigen Dreamer-Modellinformationen.")
+            cls._require_architecture_version(data.get("dreamer_architecture_version"))
+        finally:
+            if owned_stream:
+                stream.close()
+            else:
+                stream.seek(position)
         return super().load(path, env=env, device=device, **kwargs)
 
     def _excluded_save_params(self):
@@ -148,6 +194,8 @@ class DreamerModel(BaseAlgorithm):
         """Sichert Netze, Adam und den Dateiverlauf nur zwischen vollständig gelernten Runden."""
         if not getattr(self, "_checkpoint_boundary", False) or self._episode_runner is not None:
             raise RuntimeError("Ein Dreamer-Zwischenstand ist nur an einer abgeschlossenen Rundengrenze sicher.")
+        self._require_current_architecture()
+        self._validate_imagination_counters()
         if self._training_configuration is None:
             raise RuntimeError("Die Dreamer-Trainingsvorbereitung ist noch nicht abgeschlossen.")
         if not isinstance(self.replay_buffer, EpisodeFileDataset):
@@ -157,7 +205,8 @@ class DreamerModel(BaseAlgorithm):
         except ValueError as error:
             raise ValueError("Lern-Episoden und Dreamer-Checkpoint müssen im selben Trainingsordner liegen.") from error
         self._training_checkpoint_state = {
-            "version": 1,
+            "version": DREAMER_TRAINING_CHECKPOINT_VERSION,
+            "dreamer_architecture_version": self.dreamer_architecture_version,
             "configuration": deepcopy(self._training_configuration),
             "total_episodes": self.total_episodes,
             "data_directory": directory.as_posix(),
@@ -175,9 +224,13 @@ class DreamerModel(BaseAlgorithm):
     def load_training_checkpoint(cls, path, *, environment_creators=(), device="cuda"):
         """Lädt nur eigene, vertrauenswürdige Trainingsstände samt referenzierter Episodendateien."""
         model = cls.load(path, device=device)
+        model._require_current_architecture()
         state = getattr(model, "_training_checkpoint_state", None)
-        if not isinstance(state, dict) or state.get("version") != 1:
+        if not isinstance(state, dict) or state.get("version") != DREAMER_TRAINING_CHECKPOINT_VERSION:
             raise ValueError("Diese Datei enthält keinen fortsetzbaren Dreamer-Trainingsstand.")
+        if state.get("dreamer_architecture_version") != DREAMER_ARCHITECTURE_VERSION:
+            raise ValueError("Der Dreamer-Trainingsstand gehört zu einer älteren Weltmodell-Architektur.")
+        model._validate_imagination_counters()
         relative = state.get("data_directory")
         if not isinstance(relative, str) or Path(relative).is_absolute() or ".." in Path(relative).parts:
             raise ValueError("Ungültiger Lern-Datenpfad im Dreamer-Checkpoint.")
@@ -267,6 +320,8 @@ class DreamerModel(BaseAlgorithm):
         self.phase_elapsed_seconds = {}
         self.world_model_updates_completed = 0
         self.imagination_updates_completed = 0
+        self.imagination_update_attempts = 0
+        self.imagination_updates_skipped = 0
         self.rounds_completed = 0
         self.round_history = []
         self.validation_episodes_collected = 0
@@ -326,10 +381,9 @@ class DreamerModel(BaseAlgorithm):
                 )
                 if phase == "world_model":
                     metrics = self.policy.train_world_model(windows)
-                    self.world_model_updates_completed += 1
                 else:
+                    self.imagination_update_attempts += 1
                     metrics = self.policy.train_imagination(windows)
-                    self.imagination_updates_completed += 1
                 self.last_train_metrics = {}
                 for name, value in metrics.items():
                     value = float(value)
@@ -337,9 +391,29 @@ class DreamerModel(BaseAlgorithm):
                         raise ValueError(f"Dreamer lieferte eine nichtendliche Trainingskennzahl: {name}.")
                     self.last_train_metrics[name] = value
                     self.logger.record(f"{phase}/{name}", value)
+                # Older test policies without this flag still represent a real update.
+                performed = self.last_train_metrics.get("optimizer_step_performed", 1.0)
+                if performed not in (0.0, 1.0) or (phase == "world_model" and performed != 1.0):
+                    raise ValueError("Dreamer lieferte eine ungültige Optimiererschritt-Kennzeichnung.")
+                if phase == "imagination":
+                    skipped = self.last_train_metrics.get("imagination_update_skipped", 1.0 - performed)
+                    if skipped != 1.0 - performed:
+                        raise ValueError("Dreamer meldete widersprüchliche Actor-Updatezähler.")
+                    if performed:
+                        self.imagination_updates_completed += 1
+                    else:
+                        self.imagination_updates_skipped += 1
+                    self.last_train_metrics.update({
+                        "imagination_update_attempts": float(self.imagination_update_attempts),
+                        "imagination_updates_completed": float(self.imagination_updates_completed),
+                        "imagination_updates_skipped": float(self.imagination_updates_skipped),
+                    })
+                else:
+                    self.world_model_updates_completed += 1
                 self.last_loss = self.last_train_metrics.get("loss")
-                self._n_updates += 1
-                self.completed_batches += 1
+                if performed:
+                    self._n_updates += 1
+                    self.completed_batches += 1
                 self.logger.record(f"{phase}/updates", update + 1)
                 self.logger.dump(step=self._n_updates)
                 self._report_phase(phase, update + 1, updates, phase_callback, self.last_train_metrics)
@@ -456,6 +530,10 @@ class DreamerModel(BaseAlgorithm):
                 self._report_phase("round", self.rounds_completed + 1, total_rounds, phase_callback)
                 if not self._collect_episodes(seeds, callback, phase_callback):
                     return self
+                before_world = getattr(self, "world_model_updates_completed", 0)
+                before_attempts = getattr(self, "imagination_update_attempts", 0)
+                before_completed = getattr(self, "imagination_updates_completed", 0)
+                before_skipped = getattr(self, "imagination_updates_skipped", 0)
                 self._learn_offline_updates("world_model", world_model_updates, phase_callback)
                 validation_after = self._validate_world_model(validation_replay, phase_callback)
                 # Nur während dieser Actor-/Critic-Updates bleibt das Weltmodell fest.
@@ -473,6 +551,10 @@ class DreamerModel(BaseAlgorithm):
                     "policy_version_before": version_before, "policy_version_after": self.policy_version,
                     "validation_before": dict(validation_before), "validation_after": dict(validation_after),
                     "validation_delta": changes,
+                    "world_model_updates": getattr(self, "world_model_updates_completed", 0) - before_world,
+                    "imagination_update_attempts": getattr(self, "imagination_update_attempts", 0) - before_attempts,
+                    "imagination_updates": getattr(self, "imagination_updates_completed", 0) - before_completed,
+                    "imagination_updates_skipped": getattr(self, "imagination_updates_skipped", 0) - before_skipped,
                 })
                 validation_before = validation_after
                 self._checkpoint_boundary = True

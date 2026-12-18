@@ -7,13 +7,15 @@ Monte-Carlo-Gewichte können mit dem aktuellen Branch `Foroogh` verwendet werden
 
 **Achtung bei Dreamer:** Das veröffentlichte Paket vom 15. Dezember 2026
 verwendet die alte Architektur mit Kandidaten- und Maskenvorhersage. Es ist
-**nicht mit der neuen kandidatenfreien Dreamer-Architekturversion 2
+**nicht mit der neuen Dreamer-Architekturversion 3 mit fester `RLReward`
 kompatibel** und wird dort nicht stillschweigend geladen oder fortgesetzt.
 Zum Auswerten dieser historischen Gewichte den dazu passenden
 [Quellstand `5ab24d6`](https://github.com/ghackenberg/SpineML/tree/5ab24d65faff6a505d547c84a8491461f7c12be8)
 in einem getrennten Projektordner verwenden. Die unten gezeigten
 Dreamer-Ladebefehle gelten für diesen historischen Stand, nicht für das neue
-Weltmodell. Für Architekturversion 2 ist ein neues passendes Training nötig.
+Weltmodell. Für Architekturversion 3 ist ein neues passendes Training nötig.
+Auch Gewichte aus Architekturversion 2 mit gelerntem Belohnungs- und
+Fortsetzungskopf können nicht unverändert weiterverwendet werden.
 Die Download-Dateien und Release-Anhänge bleiben unverändert erhalten.
 
 ## Downloads und bisheriger Lernumfang

@@ -44,7 +44,7 @@ class DreamerModel(BaseAlgorithm):
         learning_rate=0.0003,
         batch_size=8,
         sequence_length=32,
-        # Anzahl vorgestellter Schritte pro Startzustand: hier 15 Actor-Aktionen mit 15 vorhergesagten Folgezuständen und Belohnungen, ohne Salabim.
+        # Anzahl vorgestellter Schritte pro Startzustand; das Weltmodell sagt Zustand/Zeitsummen voraus, RLReward bewertet sie ohne Salabim.
         imagination_horizon=15,
         gamma=1.0,
         policy_kwargs=None,
@@ -126,8 +126,9 @@ class DreamerModel(BaseAlgorithm):
         if isinstance(version, bool) or not isinstance(version, int) or version != DREAMER_ARCHITECTURE_VERSION:
             raise ValueError(
                 "Dieser Dreamer-Netzstand verwendet nicht die aktuelle Weltmodell-Architektur "
-                "ohne Aktionskandidaten. Ältere Netzstände bitte neu trainieren; "
-                "Encoder, Decoder und Kandidatengenerierung sind nicht unverändert kompatibel."
+                "ohne Aktionskandidaten und mit fester RLReward-Bewertung. "
+                "Ältere Netzstände bitte neu trainieren; gelernte Belohnungsköpfe, "
+                "Zeitkennzahlen und Episodenmetadaten sind nicht unverändert kompatibel."
             )
 
     def _require_current_architecture(self):
@@ -543,7 +544,8 @@ class DreamerModel(BaseAlgorithm):
                 changes = {
                     name: validation_after[name] - validation_before[name]
                     for name in validation_after
-                    if name.endswith(("_mse", "_mae", "_precision", "_recall"))
+                    if name in validation_before
+                    and name.endswith(("_mse", "_mae", "_precision", "_recall", "_coverage"))
                 }
                 self.round_history.append({
                     "round": self.rounds_completed, "learning_episodes": count,

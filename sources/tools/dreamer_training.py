@@ -10,7 +10,8 @@ from tools.training_checkpoints import (
     checkpoint_callback, checkpoint_manifest, checkpoint_path, read_resume_manifest, validate_resumed_model,
 )
 from SpineML.Control.RLPolicy.Dreamer.DreamerArchitecture import (
-    DREAMER_ARCHITECTURE_VERSION, IMAGINATION_CANDIDATE_SOURCE, WORLD_MODEL_INPUT_GROUPS,
+    DREAMER_ARCHITECTURE_VERSION, IMAGINATION_CANDIDATE_SOURCE,
+    IMAGINATION_REWARD_SOURCE, WORLD_MODEL_INPUT_GROUPS,
 )
 
 
@@ -73,6 +74,10 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "input_groups": list(WORLD_MODEL_INPUT_GROUPS),
             "predicts_candidates": False,
             "predicts_candidate_mask": False,
+            "predicts_reward": False,
+            "predicts_continuation": False,
+            "reward_source": IMAGINATION_REWARD_SOURCE,
+            "predicted_time_totals": ["total_transport_time", "tool_change_time"],
             "imagination_candidate_source": IMAGINATION_CANDIDATE_SOURCE,
             "candidate_generation_device": "cpu",
             "state_adapter_context": "per_episode",
@@ -191,6 +196,7 @@ def train_dreamer(args, context: dict, baseline_report: dict, started_at: float)
             "last_imagination_rejections": list(getattr(getattr(model, "policy", None), "last_imagination_rejections", [])),
             "last_train_metrics": model.last_train_metrics,
             "world_model_validation": model.last_validation_metrics,
+            "last_validation_rejections": list(getattr(getattr(model, "policy", None), "last_validation_rejections", [])),
             "rounds_completed": model.rounds_completed,
             "round_history": model.round_history,
             "validation_episodes_collected": model.validation_episodes_collected,

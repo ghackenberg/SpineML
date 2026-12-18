@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import asdict
 import importlib.util
 import math
 from numbers import Real
@@ -43,6 +44,11 @@ class DreamerStateAdapterTests(unittest.TestCase):
             observation, _ = environment.reset(seed=17)
             cls.cases = []
             metadata = DreamerStateAdapter.capture(environment.encoder, environment._request)
+            metadata["reward_context"] = {
+                "global_weights": asdict(evaluation.weights),
+                "reference_values": dict(evaluation.baseline_reference_values),
+                "max_simulation_time": environment.max_simulation_time,
+            }
             # Several requests share one snapshot and carry the already selected
             # actions; metadata must still be captured only once per episode.
             for _ in range(100):
@@ -205,10 +211,12 @@ class DreamerStateAdapterTests(unittest.TestCase):
         # Only the source view is fixed; the trainable world model remains intact
         # and must remain frozen during the actor/critic update.
         policy.candidate_source.decoder = FixedDecodedState(flat)
+        policy.candidate_source.time_head = FixedDecodedState(flat.new_zeros(2))
         window = {
             "observations": observations, "actions": [0, 0], "rewards": [0.0, 0.0],
             "terminated": [False, False], "truncated": [False, False], "train_start": 0,
             "state_adapter_context": self.metadata,
+            "reward_time_totals": [[0.0, 0.0]] * 3,
         }
         expected = self.adapter.generate(self.state)
         before_world = [parameter.detach().clone() for parameter in policy.model_loss.world_model.parameters()]

@@ -56,6 +56,8 @@ class _Episode:
     abort_reason: str = "closed"
     # reset() erstellt und startet pro Episode einen neuen Python-Thread, der ihre Salabim-Simulation ausführt.
     thread: threading.Thread | None = None
+    # Optional: echte kumulierte Zeiten am aktuellen Entscheidungspunkt, nur für Dreamer-Lerndaten.
+    reward_time_totals: dict[str, float] | None = None
 
 
 class SpineRLEnv(gym.Env):
@@ -87,6 +89,7 @@ class SpineRLEnv(gym.Env):
         max_simulation_time: float = 10_000.0,
         response_timeout: float = 120.0,
         include_debug_info: bool = True,
+        include_reward_metrics: bool = False,
     ):
 
 
@@ -95,6 +98,8 @@ class SpineRLEnv(gym.Env):
 
         if not isinstance(include_debug_info, bool):
             raise ValueError("include_debug_info muss True oder False sein.")
+        if not isinstance(include_reward_metrics, bool):
+            raise ValueError("include_reward_metrics muss True oder False sein.")
         
         for name, value in (
             ("max_simulation_time", max_simulation_time),
@@ -146,6 +151,9 @@ class SpineRLEnv(gym.Env):
         self.max_simulation_time = float(max_simulation_time)
         self.response_timeout = float(response_timeout)
         self.include_debug_info = include_debug_info
+        # Dreamer benötigt die tatsächlichen Zeitsummen und den vollständigen Endzustand.
+        # Standardmäßig bleiben Beobachtungen und Abschlussverhalten unverändert.
+        self.include_reward_metrics = include_reward_metrics
 
         self.action_space = spaces.Discrete(self.encoder.max_actions)
         self.observation_space = self.encoder.observation_space()
@@ -298,6 +306,10 @@ class SpineRLEnv(gym.Env):
                         "simulation_time": float(value.observation.simulation_configuration_snapshot["time"]),
                         "current_object_id": value.observation.current_object_id,
                     }
+                    if self.include_reward_metrics:
+                        if episode.reward_time_totals is None:
+                            raise RuntimeError("Die Simulation hat keine kumulierten Reward-Zeiten geliefert.")
+                        info["reward_time_totals"] = dict(episode.reward_time_totals)
                     # Training benötigt nur die Zahlenfelder, nicht nochmals den Roh-Snapshot.
                     
                     
@@ -325,7 +337,7 @@ class SpineRLEnv(gym.Env):
                     terminated = value["terminated"]
                     info = value["info"]
                     
-                    if terminated:
+                    if terminated and not self.include_reward_metrics:
                         self._observation = self.encoder.empty_observation()
                     
                     else:
@@ -377,6 +389,18 @@ class SpineRLEnv(gym.Env):
             def request_decision(request):
                 
                 check_cancelled()
+
+                if self.include_reward_metrics:
+                    # Salabim-Monitore erfassen auch Zustandswechsel zwischen zwei
+                    # Entscheidungen; aus den Entscheidungssnapshots allein wäre
+                    # diese Historie nicht exakt rekonstruierbar.
+                    decision_metrics = SimulationRunner(layout, scenario).collect_global_metrics(
+                        sim_layout, sim_scenario, env.now(),
+                    )
+                    episode.reward_time_totals = {
+                        "total_transport_time": float(decision_metrics.total_transport_time),
+                        "tool_change_time": float(decision_metrics.tool_change_time),
+                    }
 
 
                # Simulation → RL-Umgebung.  Entscheidungsanfrage mit Beobachtung und Kandidaten senden.
@@ -466,7 +490,7 @@ class SpineRLEnv(gym.Env):
             
             
             
-            if truncated:
+            if truncated or self.include_reward_metrics:
 
                 snapshot = bridge.build_policy_simulation_snapshot()
 
@@ -478,6 +502,11 @@ class SpineRLEnv(gym.Env):
     #            }
             
             info = dict(reward_info)
+            if self.include_reward_metrics:
+                info["reward_time_totals"] = {
+                    "total_transport_time": float(metrics.total_transport_time),
+                    "tool_change_time": float(metrics.tool_change_time),
+                }
             
             
             # Ergänzt die Abschlussinfos für Collector und Berichte, nicht die Eingabemerkmale des Netzes.

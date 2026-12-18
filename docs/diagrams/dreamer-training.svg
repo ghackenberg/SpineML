@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="4020" viewBox="0 0 1480 4020" role="img" aria-labelledby="title description">
   <title id="title">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</title>
-  <desc id="description">DreamerModel.learn hält getrennte Dateiindizes für Lern- und Prüfepisoden. Jeder Worker schreibt Beobachtungen während der Simulation einzeln und verlustfrei auf Festplatte und sendet am Ende nur den Dateinamen durch die Ergebnisqueue. Vier beispielhafte parallele Worker besitzen eigene CUDA-Vorhersagenetze und CPU-RL-Umgebungen mit Salabim-Episodenthreads. Die Aufrufnummern 1 bis 6 gelten je Worker. Nach dem Schließen der Worker lernt das Weltmodell aus alten und neuen Lern-Dateien nur Zustandsfelder aus context und entities sowie Belohnung und Fortsetzung, keine Kandidaten oder Kandidatenmaske. Die Merkmale der ausgewählten Aktion bleiben Dynamikeingabe. Feste Prüffenster erlauben einen Vorher-Nachher-Vergleich ohne Lernen oder Qualitätsgarantie. Actor und Critic lernen im vorübergehend eingefrorenen Weltmodell; Snapshot-Rekonstruktion, Zustandsprüfung und der bestehende Aktionsgenerator laufen dabei auf der CPU. Bekannte IDs und statische Konfiguration stammen aus echten Episodenmetadaten. Ungültige Zustände verwerfen ein vorgestelltes Fenster mit Diagnose, ohne erfundene Aktionen. Ohne gültige Fenster wird der Update-Versuch übersprungen; weitere Sammel- und Weltmodellrunden laufen weiter. Versuche, ausgeführte Updates und übersprungene Versuche werden getrennt gezählt. Abschließend wird der finale Actor auf denselben Test-Seeds wie der Anfangs-Actor in Salabim geprüft. Prüf- und Testdateien bleiben vom Lernindex ausgeschlossen. Ohne tatsächliches Actor-Update meldet der Abschlussbericht eine Warnung statt eines normalen Trainingsstatus. Danach werden Netzstand und Bericht gespeichert.</desc>
+  <desc id="description">DreamerModel.learn hält getrennte Dateiindizes für Lern- und Prüfepisoden. Jeder Worker schreibt Beobachtungen während der Simulation einzeln und verlustfrei auf Festplatte und sendet am Ende nur den Dateinamen durch die Ergebnisqueue. Vier beispielhafte parallele Worker besitzen eigene CUDA-Vorhersagenetze und CPU-RL-Umgebungen mit Salabim-Episodenthreads. Die Aufrufnummern 1 bis 6 gelten je Worker. Nach dem Schließen der Worker lernt das Weltmodell aus alten und neuen Lern-Dateien Zustandsfelder aus context und entities sowie die aufgelaufene Transport- und Werkzeugwechselzeit, aber keine Kandidaten, Kandidatenmaske, Belohnung oder Fortsetzung. Die Merkmale der ausgewählten Aktion bleiben Dynamikeingabe. Feste Prüffenster erlauben einen Vorher-Nachher-Vergleich ohne Lernen oder Qualitätsgarantie. Actor und Critic lernen im vorübergehend eingefrorenen Weltmodell; Snapshot-Rekonstruktion, Zustandsprüfung, der bestehende Aktionsgenerator und dieselbe feste RLReward wie bei Salabim laufen dabei auf der CPU. Der Zustandsadapter liefert null während der Episode und ruft RLReward erst am Episodenende auf: minus eins beim Zeitlimit-Abbruch und 1/(1+global_cost) beim vollständigen Abschluss. Das Ende des imagination_horizon ist kein Episodenende. Gültige vorhergesagte Endzustände bleiben danach absorbierend, ohne weitere Fabrikaktionen oder neue Belohnung. Bekannte IDs und statische Konfiguration stammen aus echten Episodenmetadaten. Ungültige Zustände verwerfen ein vorgestelltes Fenster mit Diagnose, ohne erfundene Aktionen. Ohne gültige Fenster wird der Update-Versuch übersprungen; weitere Sammel- und Weltmodellrunden laufen weiter. Versuche, ausgeführte Updates und übersprungene Versuche werden getrennt gezählt. Abschließend wird der finale Actor auf denselben Test-Seeds wie der Anfangs-Actor in Salabim geprüft. Prüf- und Testdateien bleiben vom Lernindex ausgeschlossen. Tatsächliche Endzustände und kumulierte Zeiten werden für Dreamer gespeichert; frühere Reward-Head-Checkpoints sind mit Architekturversion 3 nicht kompatibel. Ohne tatsächliches Actor-Update meldet der Abschlussbericht eine Warnung statt eines normalen Trainingsstatus. Danach werden Netzstand und Bericht gespeichert.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
@@ -28,7 +28,7 @@
 
   <rect width="1480" height="4020" fill="#fff"/>
   <text class="title" x="40" y="49">Dreamer: tatsächlicher Trainingsablauf mit Weltmodell, Actor und Critic</text>
-  <text class="small" x="40" y="77">DreamerModel.learn(): kandidatenfreies Weltmodell auf CUDA; bestehender Aktionsgenerator auf der CPU.</text>
+  <text class="small" x="40" y="77">Weltmodell auf CUDA; unveränderter Aktionsgenerator und feste RLReward-Bewertung auf der CPU.</text>
   <rect class="frame" x="20" y="99" width="1240" height="55" rx="8"/>
   <text class="mono" x="44" y="132">Einmal vorbereiten → Sammeln / Weltmodell / Prüfung / Actor-Critic wiederholen → real testen → speichern</text>
   <path class="wire" d="M640 154V180"/>
@@ -45,12 +45,14 @@
   <text class="mono" x="76" y="362">EpisodeReplayBuffer: Verweise + Metadaten</text>
   <text class="small" x="76" y="390">Weltmodellprüfung: Vorhersagen kontrollieren.</text>
   <text class="small" x="76" y="414">Kein Lernen, keine Gewichtsänderungen.</text>
+  <text class="small" x="76" y="439">Echte Endzustände + beide Zeitkennzahlen.</text>
   <rect class="own" x="604" y="282" width="616" height="176" rx="6"/>
   <text class="heading" x="620" y="309">EpisodeFileDataset · Lern-Dateien</text>
   <text class="mono" x="620" y="338">self.replay_buffer =</text>
   <text class="mono" x="620" y="362">EpisodeFileDataset(data_directory)</text>
   <text class="small" x="620" y="390">Daten für das Training des Weltmodells.</text>
   <text class="small" x="620" y="414">Actor und Critic lernen im Weltmodell.</text>
+  <text class="small" x="620" y="439">T+1 Zeitkennzahlenpaare je Episodendatei.</text>
   <text class="small" x="64" y="483">Beobachtungen werden pro Schritt verlustfrei gespeichert; Übergangsskalare und Dateipositionen bleiben im RAM.</text>
   <text class="small" x="64" y="507">Beim Lesen: je offener Episode höchstens zwei Beobachtungen im Cache, keine vollständige Beobachtungsliste.</text>
   <path class="wire" d="M640 518V540"/>
@@ -181,7 +183,7 @@
   <text class="heading" x="64" y="944">5 Dateiname → Ergebnisqueue → DreamerEpisodeRunner.get_completed()</text>
   <text class="small" x="64" y="971">Jeder Worker sendet unabhängig nur den Dateinamen. Die Zentrale öffnet einen Verweis, keine ganze Beobachtungsliste.</text>
   <text class="small" x="64" y="997">Es wird nicht gewartet, bis alle vier Worker eine Episode beendet haben; schnellere Worker dürfen früher weitermachen.</text>
-  <text class="small" x="64" y="1019">Die Datei enthält T Aktionen, Rewards und Endflags sowie T+1 Beobachtungen; diese Arrays gehen nicht durch die Queue.</text>
+  <text class="small" x="64" y="1019">Datei: T Aktionen/Rewards/Endflags, T+1 Beobachtungen und Zeitkennzahlenpaare. Queue: nur Dateiname.</text>
 
   <rect class="own" x="44" y="1092" width="1192" height="115" rx="7"/>
   <text class="heading" x="64" y="1120">6 EpisodeFileDataset · fertige Lern-Dateien registrieren</text>
@@ -221,17 +223,17 @@
   <text class="small center" x="519" y="1107">+ echte nächste Beobachtung</text>
   <text class="small center" x="519" y="1128">→ interner state und belief</text>
   <rect class="library" x="744" y="1032" width="492" height="106" rx="7"/>
-  <text class="heading center" x="990" y="1059">Vorhersageköpfe des Weltmodells</text>
+  <text class="heading center" x="990" y="1059">Decoder + Zeitkennzahlen</text>
   <text class="small center" x="990" y="1084">Decoder: Zustandsfelder context + entities</text>
-  <text class="small center" x="990" y="1107">reward_head · continue_head</text>
-  <text class="small center" x="990" y="1128">Keine Kandidaten- oder Maskenvorhersage</text>
+  <text class="small center" x="990" y="1107">Aufgelaufene Transport- und Werkzeugwechselzeit</text>
+  <text class="small center" x="990" y="1128">Kein Reward-/Fortsetzungskopf; keine Kandidaten</text>
   <path class="wire" d="M294 1087H334"/>
   <path class="wire" d="M704 1087H744"/>
 
   <rect class="library" x="44" y="1170" width="855" height="85" rx="7"/>
-  <text class="heading" x="64" y="1198">DreamerV3ModelLoss · kein Masken-Loss</text>
-  <text class="small" x="64" y="1225">Zustandsrekonstruktion + KL-Abgleich + Belohnung + Fortsetzung</text>
-  <text class="small" x="64" y="1247">Lernziele: echte Zustandsfelder und Ergebnisse; keine Kandidatenlisten.</text>
+  <text class="heading" x="64" y="1198">DreamerStateLoss · Zustand und Zeitkennzahlen</text>
+  <text class="small" x="64" y="1225">Zustandsrekonstruktion + KL-Abgleich + Fehler der beiden aufgelaufenen Zeiten</text>
+  <text class="small" x="64" y="1247">Kein Reward-, Fortsetzungs- oder Masken-Loss; RLReward wird nicht trainiert.</text>
   <rect class="own" x="934" y="1170" width="302" height="85" rx="7"/>
   <text class="heading center" x="1085" y="1198">Nur Weltmodell trainierbar</text>
   <text class="small center" x="1085" y="1225">Gemeinsamer Adam</text>
@@ -251,7 +253,7 @@
   <text class="heading" x="454" y="1422">Vorher / Nachher / Delta: one_step_* und open_loop_*</text>
   <text class="small" x="454" y="1447">Nur messen: keine Gewichtsänderung, Garantie, Qualitätsgrenze oder automatische Modellauswahl.</text>
   <path class="wire" d="M394 1429H434"/>
-  <text class="small" x="44" y="1480">Prüfcorpus aus Anfangspolicy-Verläufen; keine Garantie für alle später neu erreichten Zustände.</text>
+  <text class="small" x="44" y="1480">Rewardfehler nur bei gültigen Zuständen: Abdeckung mitberichten. Fester Prüfcorpus aus Anfangspolicy-Verläufen.</text>
   <path class="wire" d="M640 1488V1514"/>
 
   <rect class="frame" x="20" y="1514" width="1240" height="605" rx="14"/>
@@ -275,18 +277,19 @@
   <text class="small center" x="630" y="1822">→ nächster state und belief</text>
   <text class="small center" x="630" y="1851">Keine echte Folgebeobachtung.</text>
   <rect class="own" x="866" y="1706" width="370" height="170" rx="7"/>
-  <text class="heading center" x="1051" y="1735">Decoder + externer Generator</text>
-  <text class="small center" x="1051" y="1764">GPU: Zustand, Reward, Fortsetzung</text>
+  <text class="heading center" x="1051" y="1735">Zustand → feste Regeln</text>
+  <text class="small center" x="1051" y="1764">GPU: Decoder + Zeitkennzahlen</text>
   <text class="small center" x="1051" y="1793">CPU: Snapshot rekonstruieren + prüfen</text>
-  <text class="small center" x="1051" y="1822">SpineActionGenerator → Kandidaten</text>
-  <text class="small center" x="1051" y="1851">Bekannte IDs / Konfiguration erhalten.</text>
+  <text class="small center" x="1051" y="1822">Endregeln + feste RLReward-Bewertung</text>
+  <text class="small center" x="1051" y="1851">SpineActionGenerator → Kandidaten</text>
   <path class="wire" d="M180 1668V1706"/>
   <path class="wire" d="M394 1792H454"/>
   <path class="wire" d="M806 1792H866"/>
   <path class="wire" d="M1051 1706V1688H219V1706"/>
   <path class="wire" d="M630 1876V1894H219V1960"/>
+  <text class="small center" x="1051" y="1904">Bewertung: 0 / -1 / 1/(1+global_cost)</text>
   <text class="small" x="240" y="1919">state + belief</text>
-  <text class="small center" x="760" y="1935">Bis H = imagination_horizon; kein Salabim, aber CPU-Generator und Transfers.</text>
+  <text class="small center" x="760" y="1935">H = imagination_horizon: kein Salabim; CPU-Generator, feste Bewertung und Transfers.</text>
 
   <rect class="library" x="44" y="1960" width="350" height="68" rx="7"/>
   <text class="heading center" x="219" y="1987">Critic · value_head</text>
@@ -297,7 +300,7 @@
   <path class="wire" d="M394 1994H454"/>
   <path class="wire" d="M1236 1822H1247V1994H1236"/>
   <text class="small" x="44" y="2063">imagination_updates Update-VERSUCHE pro Runde; echte und übersprungene Updates getrennt zählen.</text>
-  <text class="small" x="44" y="2088">Fortsetzungswahrscheinlichkeiten gewichten den Ertrag; sie beenden die H-Schritt-Kette nicht vorzeitig.</text>
+  <text class="small" x="44" y="2088">Abschluss/Zeitlimit statt H als Endregel. Danach absorbierend: keine weiteren Aktionen oder Belohnungen.</text>
   <text class="small" x="44" y="2110">Ohne gültige Fenster: Versuch überspringen, Diagnose zählen; weitere Sammel-/Weltmodellrunden laufen weiter.</text>
 
   <rect class="own" x="20" y="2145" width="1240" height="122" rx="10"/>

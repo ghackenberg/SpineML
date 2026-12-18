@@ -231,6 +231,28 @@ class DreamerRoundTests(unittest.TestCase):
             self.assertGreater(record["validation_delta"]["one_step_observation_mse"], 0)
             self.assertGreater(record["validation_after"]["one_step_observation_mse"], record["validation_before"]["one_step_observation_mse"])
 
+    def test_reward_mae_appearing_after_first_valid_state_has_no_fake_delta(self):
+        model, _ = self._model_without_networks()
+
+        def validate(windows):
+            result = {
+                "one_step_observation_mse": 1.0 / (model.policy.world_revision + 1),
+                "one_step_reward_evaluation_coverage": float(model.policy.world_revision > 0),
+            }
+            if model.policy.world_revision > 0:
+                result["one_step_reward_mae"] = .2 / model.policy.world_revision
+            return result
+
+        model.policy.validate_sequences = Mock(side_effect=validate)
+        with tempfile.TemporaryDirectory(prefix="dreamer-new-validation-coverage-") as directory:
+            self._learn_with_fake_workers(model, directory)
+        first = model.round_history[0]
+        self.assertNotIn("one_step_reward_mae", first["validation_before"])
+        self.assertIn("one_step_reward_mae", first["validation_after"])
+        self.assertNotIn("one_step_reward_mae", first["validation_delta"])
+        self.assertEqual(first["validation_delta"]["one_step_reward_evaluation_coverage"], 1)
+        self.assertIn("one_step_reward_mae", model.round_history[1]["validation_delta"])
+
     def test_final_real_evaluation_reuses_initial_test_seeds_without_learning(self):
         model, _ = self._model_without_networks()
         with tempfile.TemporaryDirectory(prefix="dreamer-real-evaluation-") as directory:

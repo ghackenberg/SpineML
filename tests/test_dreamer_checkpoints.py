@@ -249,7 +249,7 @@ class DreamerResumeTests(unittest.TestCase):
             return self.model_class.load_training_checkpoint(path, environment_creators=(object(),), device="cuda")
 
     def test_old_architecture_is_rejected_before_network_construction(self):
-        for version in (None, 0, 1, DREAMER_ARCHITECTURE_VERSION + 1):
+        for version in (None, 0, 1, 2, DREAMER_ARCHITECTURE_VERSION + 1):
             model = object.__new__(self.model_class)
             model.dreamer_architecture_version = version
             model._setup_lr_schedule = Mock()
@@ -288,9 +288,24 @@ class DreamerResumeTests(unittest.TestCase):
         self.assertFalse(stream.closed)
         self.assertEqual(stream.tell(), 3)
 
+    def test_reward_head_archive_is_rejected_before_loading_weights(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "reward-head-version2.zip"
+            with ZipFile(path, "w") as archive:
+                archive.writestr("data", json.dumps({
+                    "input_schema_version": 6, "dreamer_architecture_version": 2,
+                }))
+                archive.writestr("policy.pth", b"old weights must not be deserialized")
+            with patch.object(self.module.BaseAlgorithm, "load") as load:
+                with self.assertRaisesRegex(ValueError, "RLReward"):
+                    self.model_class.load(path, device="cuda")
+                load.assert_not_called()
+
     def test_old_or_mismatched_training_format_cannot_be_resumed(self):
         for version, architecture in ((1, DREAMER_ARCHITECTURE_VERSION),
-                                      (DREAMER_TRAINING_CHECKPOINT_VERSION, 1)):
+                                      (2, DREAMER_ARCHITECTURE_VERSION),
+                                      (DREAMER_TRAINING_CHECKPOINT_VERSION, 1),
+                                      (DREAMER_TRAINING_CHECKPOINT_VERSION, 2)):
             with self.subTest(version=version, architecture=architecture), tempfile.TemporaryDirectory() as temporary:
                 model = self._model()
                 model._training_checkpoint_state = {

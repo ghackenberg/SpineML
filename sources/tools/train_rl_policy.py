@@ -197,8 +197,9 @@ def parse_arguments():
         )
         dreamer.add_argument(
             "--imagination-horizon", type=positive_int, default=15,
-            help="Training von Actor und Critic: Länge jeder gedachten Kette im bereits gelernten Weltmodell. "
-                 "Standard: 15-mal nacheinander: Actor wählt eine Aktion, Weltmodell sagt den nächsten Zustand und die Belohnung vorher. Ohne Salabim.",
+            help="Training von Actor und Critic: Anzahl vorgestellter Schritte pro Startzustand. "
+                 "Standard: 15. Der Actor wählt Aktionen; das Weltmodell sagt Folgezustände und Zeitkennzahlen voraus. "
+                 "Die feste RLReward berechnet die Belohnung, ohne Salabim. Das Horizontende ist kein Episodenende.",
         )
         dreamer.add_argument(
             "--world-model-updates", type=positive_int, default=10,

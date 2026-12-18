@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tools import dreamer_training, train_rl_policy
+from SpineML.Control.RLPolicy.Dreamer.DreamerArchitecture import DREAMER_ARCHITECTURE_VERSION
 
 
 class DreamerCliTests(unittest.TestCase):
@@ -174,10 +175,15 @@ class DreamerCliTests(unittest.TestCase):
         self.assertEqual(arguments["validation_seeds"], [10, 11])
         self.assertEqual(arguments["evaluation_seeds"], [20, 21])
         manifest = writes["manifest.json"]
-        self.assertEqual(manifest["dreamer_architecture_version"], 2)
+        self.assertEqual(manifest["dreamer_architecture_version"], DREAMER_ARCHITECTURE_VERSION)
         self.assertEqual(manifest["world_model"]["input_groups"], ["context", "entities"])
         self.assertFalse(manifest["world_model"]["predicts_candidates"])
         self.assertFalse(manifest["world_model"]["predicts_candidate_mask"])
+        self.assertFalse(manifest["world_model"]["predicts_reward"])
+        self.assertFalse(manifest["world_model"]["predicts_continuation"])
+        self.assertEqual(manifest["world_model"]["reward_source"], "RLReward")
+        self.assertEqual(manifest["world_model"]["predicted_time_totals"],
+                         ["total_transport_time", "tool_change_time"])
         self.assertEqual(manifest["world_model"]["imagination_candidate_source"], "SpineActionGenerator")
         self.assertEqual(manifest["episode_budget"]["total_without_baseline"], 11)
         self.assertTrue(manifest["hyperparameters"]["updates_are_per_round"])

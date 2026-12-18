@@ -14,6 +14,9 @@ import math
 
 import numpy as np
 
+from ....GlobalEvaluation.GlobalSimulationEvaluation import (
+    GlobalSimulationEvaluation, GlobalSimulationMetrics, GlobalSimulationWeights,
+)
 from ....SimulationInterface.InterfaceTypes import PolicyObservation
 from ...ActionGeneration.ActionGenerator import SpineActionGenerator
 from ..Shared.FieldEncoder import FieldEncoder, MISSING
@@ -22,6 +25,7 @@ from ..Shared.ObservationSchema import (
     OBJECT_FIELDS, OBJECT_FIELDS_BY_TYPE, SELECTED_ACTION_FIELDS, STORE_FIELDS,
 )
 from ..Shared.RLObservationEncoder import RLObservationEncoder
+from ..Shared.RLReward import RLReward
 
 
 class InvalidImaginedState(ValueError):
@@ -75,6 +79,8 @@ class DreamerStateAdapter:
         if metadata.get("format") != self.FORMAT or metadata.get("version") != self.VERSION:
             raise ValueError("Unsupported Dreamer state-adapter metadata format.")
         self.metadata = deepcopy(dict(metadata))
+        self._reward_model = None
+        self._max_simulation_time = None
         try:
             self.encoder = RLObservationEncoder(**self.metadata["capacities"])
             self.encoder.fields.registries = deepcopy(self.metadata["registries"])
@@ -352,8 +358,8 @@ class DreamerStateAdapter:
             result.append(action)
         return result, targets, picks
 
-    def decode(self, state_observation):
-        """Return a validated PolicyObservation and already selected actions."""
+    def decode(self, state_observation, *, require_decision=True):
+        """Return validated state data; reward evaluation also accepts final snapshots."""
         try:
             if not isinstance(state_observation, Mapping) or set(state_observation) != {"context", "entities"}:
                 self._invalid("state", "expected only context and entities, never learned candidates")
@@ -383,8 +389,10 @@ class DreamerStateAdapter:
                 key for key in self._templates
                 if objects[key]["is_waiting_for_action"] and key not in targets
             ]
-            if not waiting or current != waiting[0]:
+            if require_decision and (not waiting or current != waiting[0]):
                 self._invalid("context.current_object_id", "not the next unselected waiting object")
+            if current is not None and current not in objects:
+                self._invalid("context.current_object_id", "unknown requesting object")
             snapshot = {
                 "time": time, "state_version": 0,
                 "simulation_object_states_by_id": self._hydrate(objects, stores),
@@ -392,12 +400,131 @@ class DreamerStateAdapter:
                 "policy_trigger_event_ids": [],
                 "policy_trigger_sender_ids": context.get("policy_trigger_sender_ids", []),
             }
-            self.generator.prepare_remaining_routes(snapshot)
+            if require_decision:
+                self.generator.prepare_remaining_routes(snapshot)
             return PolicyObservation(snapshot, current), selected, picks
         except InvalidImaginedState:
             raise
         except (KeyError, TypeError, ValueError, OverflowError, IndexError, ZeroDivisionError) as error:
             raise InvalidImaginedState(f"Cannot reconstruct a valid imagined factory state: {error}") from error
+
+    def _reward_configuration(self):
+        """Load fixed real-environment scoring settings, never learned parameters."""
+        if self._reward_model is not None:
+            return self._reward_model, self._max_simulation_time
+        context = self.metadata.get("reward_context")
+        if not isinstance(context, Mapping):
+            raise ValueError("Dreamer episodes need reward_context; collect new real episodes.")
+        try:
+            limit = context["max_simulation_time"]
+            if isinstance(limit, (bool, np.bool_)):
+                raise ValueError("A boolean is not a simulation-time limit.")
+            limit = float(limit)
+            if not math.isfinite(limit) or limit <= 0:
+                raise ValueError("The simulation-time limit must be finite and positive.")
+            evaluation = GlobalSimulationEvaluation(
+                GlobalSimulationWeights(**context["global_weights"]),
+                baseline_reference_values=dict(context["reference_values"]),
+            )
+            reward_model = RLReward(evaluation)
+        except (KeyError, TypeError, ValueError, OverflowError) as error:
+            raise ValueError("Invalid fixed Dreamer reward_context.") from error
+        self._reward_model = reward_model
+        self._max_simulation_time = limit
+        return reward_model, limit
+
+    def evaluate_reward(self, state_observation, cumulative_times):
+        """Use the real RLReward on decoded state; metrics are GlobalSimulationMetrics.
+
+        The two raw-hour totals are predicted state quantities, not a learned
+        scalar reward. Only a genuine final snapshot can earn an end reward.
+        Neither a window boundary nor imagination_horizon ends an episode.
+        """
+        reward_model, time_limit = self._reward_configuration()
+        times = self._array(cumulative_times, (2,), "reward_time_totals")
+        if np.any(times < 0):
+            self._invalid("reward_time_totals", "cumulative times must be nonnegative")
+        observation, _, _ = self.decode(state_observation, require_decision=False)
+        snapshot = observation.simulation_configuration_snapshot
+        time = snapshot["time"]
+        # Compare at the actual codec resolution. The real run cannot produce
+        # states beyond its time limit; equal encoded values retain its exact
+        # same-time completion-versus-truncation priority.
+        normalized_time = np.float32(time / (1.0 + time))
+        normalized_limit = np.float32(time_limit / (1.0 + time_limit))
+        if normalized_time > normalized_limit:
+            self._invalid("context.time", "predicted time exceeds the configured simulation-time limit")
+        jobs = [state for state in snapshot["simulation_object_states_by_id"].values()
+                if state["object_type"] == "order_job"]
+        if not jobs:
+            self._invalid("objects", "a reward evaluation requires at least one job")
+        completed_times = []
+        total_tardiness = 0.0
+        unfinished_jobs = 0
+        rework_job_count = 0
+        scrap_job_count = 0
+        downgraded_job_count = 0
+        intact_jobs = 0
+        total_defect_count = 0
+        total_rework_count = 0
+        process_finished = True
+        for job in jobs:
+            total_defect_count += int(job["defect_count"])
+            total_rework_count += int(job["rework_count"])
+            completed = job["completed_time"]
+            if completed is None:
+                unfinished_jobs += 1
+                process_finished = False
+                if job["due_state"] is not None:
+                    self._invalid("jobs.due_state", "unfinished jobs cannot have a completion due-state")
+                continue
+            completed = float(completed)
+            if not math.isfinite(completed) or completed < 0 or completed > time + 1e-5 * max(time, 1.0):
+                self._invalid("jobs.completed_time", "completion time is negative, nonfinite, or in the future")
+            completed_times.append(completed)
+            # mark_finished records a completion before complete_job sets the
+            # due-state and ends the job process. Do not finish that pending step.
+            if job["due_state"] is None:
+                process_finished = False
+            final_state = job["general_state"]
+            if final_state == "intact":
+                if job["downgraded"]:
+                    downgraded_job_count += 1
+                else:
+                    intact_jobs += 1
+            elif final_state == "scrap":
+                scrap_job_count += 1
+            total_tardiness += max(0.0, completed - float(job["latest_end_time"]))
+            if job["rework_count"] > 0:
+                rework_job_count += 1
+        production_start_time = min(float(job["earliest_start_time"]) for job in jobs)
+        production_end_time = max(completed_times) if completed_times else time
+        metrics = GlobalSimulationMetrics(
+            makespan=max(0.0, production_end_time - production_start_time),
+            total_tardiness=total_tardiness,
+            total_transport_time=float(times[0]), tool_change_time=float(times[1]),
+            rework_job_count=rework_job_count, scrap_job_count=scrap_job_count,
+            unfinished_jobs=unfinished_jobs, total_jobs=len(jobs),
+            completed_jobs=len(completed_times), intact_jobs=intact_jobs,
+            total_defect_count=total_defect_count, total_rework_count=total_rework_count,
+            downgraded_job_count=downgraded_job_count,
+        )
+        # A requester denotes an actual decision, which still receives reward 0.
+        # Salabim's completion watcher can stop after the final job process ends.
+        final_snapshot = observation.current_object_id is None
+        terminated = bool(final_snapshot and process_finished)
+        # Comparison in the encoder's float32 representation accounts for its
+        # finite resolution at large time limits without inventing a new limit.
+        truncated = bool(final_snapshot and not terminated and normalized_time >= normalized_limit)
+        if terminated or truncated:
+            reward, info = reward_model.evaluate(metrics, terminated=terminated, truncated=truncated)
+        else:
+            reward, info = 0.0, {"reward_reason": "ongoing"}
+        return {
+            "reward": reward, "terminated": terminated, "truncated": truncated,
+            "continuation": 0.0 if terminated or truncated else 1.0,
+            "metrics": metrics, "info": info,
+        }
 
     def generate(self, state_observation):
         """Generate and encode exact rule-based candidates, or reject the prediction."""

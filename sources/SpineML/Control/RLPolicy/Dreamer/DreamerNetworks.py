@@ -21,11 +21,12 @@ from torchrl.modules import (
     DreamerV3MLP, MaskedOneHotCategorical,
     RSSMRolloutV3, WorldModelWrapper,
 )
-from torchrl.objectives import DreamerV3ActorLoss, DreamerV3ModelLoss, DreamerV3ValueLoss
+from torchrl.objectives import DreamerV3ActorLoss, DreamerV3ValueLoss
 from torchrl.objectives.utils import ValueEstimators
 from .DreamerInference import DreamerPolicyBase, score_candidates
 from .EpisodeReplayBuffer import positive_integer
 from .DreamerStateAdapter import DreamerStateAdapter, InvalidImaginedState
+from .DreamerStateLoss import DreamerStateLoss
 
 
 def _features(state, belief):
@@ -41,12 +42,20 @@ class _LatentHead(nn.Module):
         return self.network(_features(state, belief))
 
 
+class _CumulativeTimeHead(_LatentHead):
+    """Sagt Transport- und Werkzeugwechselzeit in Stunden voraus, keinen Reward."""
+
+    def forward(self, state, belief):
+        return F.softplus(super().forward(state, belief))
+
+
 class _CandidateSource:
     """Exakte CPU-Aktionsgenerierung aus dekodierten Zuständen, ohne Kandidatennetz."""
 
-    def __init__(self, decoder, observation_fields, observation_slices, observation_size,
-                 action_count, candidate_size):
+    def __init__(self, decoder, time_head, observation_fields, observation_slices,
+                 observation_size, action_count, candidate_size):
         self.decoder = decoder
+        self.time_head = time_head
         self.layout = [
             (path, tuple(space.shape), observation_slices[".".join(path)])
             for path, space in observation_fields
@@ -70,15 +79,16 @@ class _CandidateSource:
         finally:
             self.adapter = previous
 
-    def generate(self, state, belief):
+    def _factory_states(self, state, belief):
         if self.adapter is None:
             raise RuntimeError("Vorgestellte Aktionen benötigen den Snapshot-Kontext der Episode.")
         with torch.no_grad():
             decoded = self.decoder(state, belief)
             batch_shape = tuple(decoded.shape[:-1])
             values = decoded.detach().cpu().numpy().reshape(-1, self.observation_size)
-            features, masks = [], []
-            for row in values:
+            times = self.time_head(state, belief).detach().cpu().numpy().reshape(-1, 2)
+            observations, outcomes = [], []
+            for row, totals in zip(values, times):
                 observation = {"entities": {}}
                 for path, shape, section in self.layout:
                     value = row[section].reshape(shape)
@@ -86,6 +96,37 @@ class _CandidateSource:
                         observation["context"] = value
                     else:
                         observation["entities"][path[1]] = value
+                outcomes.append(self.adapter.evaluate_reward(observation, totals))
+                observations.append(observation)
+            return batch_shape, observations, outcomes, times
+
+    def evaluate(self, state, belief):
+        """Bewertet den dekodierten Zustand mit der festen RLReward-Funktion."""
+        batch_shape, _, outcomes, times = self._factory_states(state, belief)
+        result = {}
+        for name in ("reward", "continuation"):
+            result[name] = torch.tensor(
+                [outcome[name] for outcome in outcomes], dtype=state.dtype, device=state.device,
+            ).reshape(*batch_shape, 1)
+        result["ended"] = result["continuation"] == 0
+        result["time_totals"] = torch.as_tensor(
+            times, dtype=state.dtype, device=state.device,
+        ).reshape(*batch_shape, 2)
+        return result
+
+    def generate(self, state, belief):
+        with torch.no_grad():
+            batch_shape, observations, outcomes, _ = self._factory_states(state, belief)
+            features, masks = [], []
+            for observation, outcome in zip(observations, outcomes):
+                if outcome["terminated"] or outcome["truncated"]:
+                    # Nur ein bereits geprüftes Episodenende ist absorbierend.
+                    # Dies ist KEIN erfundener Fabrikkandidat für einen ungültigen Zustand.
+                    features.append(np.zeros((self.action_count, self.candidate_size), np.float32))
+                    mask = np.zeros(self.action_count, dtype=bool)
+                    mask[0] = True
+                    masks.append(mask)
+                    continue
                 generated = self.adapter.generate(observation)
                 candidate_rows = np.asarray(generated["features"], dtype=np.float32)
                 mask = np.asarray(generated["mask"])
@@ -131,6 +172,7 @@ class _ImaginedTransition(nn.Module):
         self.candidate_source = candidate_source
 
     def forward(self, state, belief, action):
+        before = self.candidate_source.evaluate(state, belief)
         candidates, mask = self.candidate_source.generate(state, belief)
         if bool(((action.detach() > 0) & ~mask).any()):
             raise InvalidImaginedState("Eine vorgestellte Aktion ist im erzeugten Angebot ungültig.")
@@ -138,16 +180,35 @@ class _ImaginedTransition(nn.Module):
         # Eine Zeilennummer hat im nächsten Zustand eine andere Bedeutung.
         # Deshalb lernt die Dynamik mit den Merkmalen der ausgewählten Aktion.
         _, next_state, next_belief = self.prior(state, belief, selected_features)
-        return next_state, next_belief
+        # Nach einem echten vorhergesagten Ende bleibt der Zustand stehen.
+        # Der TorchRL-Rollout darf seine feste Länge behalten, ohne neu zu starten.
+        next_state = torch.where(before["ended"], state, next_state)
+        next_belief = torch.where(before["ended"], belief, next_belief)
+        after = self.candidate_source.evaluate(next_state, next_belief)
+        backwards = after["time_totals"] + 1e-5 < before["time_totals"]
+        if bool((backwards & ~before["ended"]).any()):
+            raise InvalidImaginedState("Aufgelaufene Transport-/Werkzeugwechselzeiten dürfen nicht sinken.")
+        return next_state, next_belief, before["ended"]
+
+
+class _FixedReward(nn.Module):
+    def __init__(self, source):
+        super().__init__()
+        self.source = source
+
+    def forward(self, state, belief, was_terminal):
+        reward = self.source.evaluate(state, belief)["reward"]
+        # Endbelohnung genau einmal, nicht erneut in absorbierenden Folgeschritten.
+        return torch.where(was_terminal, torch.zeros_like(reward), reward)
 
 
 class _Continuation(nn.Module):
-    def __init__(self, head):
+    def __init__(self, source):
         super().__init__()
-        self.head = head
+        self.source = source
 
     def forward(self, state, belief):
-        return self.head(state, belief).sigmoid()
+        return self.source.evaluate(state, belief)["continuation"]
 
 
 class DreamerPolicy(DreamerPolicyBase):
@@ -169,10 +230,9 @@ class DreamerPolicy(DreamerPolicyBase):
         self.gamma = float(gamma)
         feature_size = self.state_size + hidden_dim
         self.decoder = _LatentHead(feature_size, self.observation_size, hidden_dim)
-        self.reward_head = _LatentHead(feature_size, 1, hidden_dim)
-        self.continue_head = _LatentHead(feature_size, 1, hidden_dim)
+        self.cumulative_time_head = _CumulativeTimeHead(feature_size, 2, hidden_dim)
         self.candidate_source = _CandidateSource(
-            self.decoder, self.observation_fields, self.observation_slices,
+            self.decoder, self.cumulative_time_head, self.observation_fields, self.observation_slices,
             self.observation_size, self.action_count, self.candidate_size,
         )
         # Actor: jedem angebotenen Kandidaten einen Auswahlwert geben.
@@ -205,22 +265,15 @@ class DreamerPolicy(DreamerPolicyBase):
             TensorDictModule(self.encoder, in_keys=[("next", "observation")], out_keys=[("next", "encoded_latents")]),
             RSSMRolloutV3(prior, posterior, reset_key=None, action_key="action_features"),
             TensorDictModule(self.decoder, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "reco_pixels")]),
-            TensorDictModule(self.reward_head, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "reward")]),
-            TensorDictModule(self.continue_head, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "continue_pred")]),
+            TensorDictModule(self.cumulative_time_head, in_keys=[("next", "state"), ("next", "belief")], out_keys=[("next", "predicted_time_totals")]),
         )
-        self.model_loss = DreamerV3ModelLoss(
-            world_model, kl_mode="separate", lambda_dynamic=1.0,
-            lambda_representation=0.1, free_bits=1.0, unimix=0.01,
-            reward_two_hot=False, lambda_continue=1.0, continue_target_scale=1.0,
-            global_average=True, detach_output=False,
-        )
-        self.model_loss.set_keys(pixels="observation")
+        self.model_loss = DreamerStateLoss(world_model)
         imagination = WorldModelWrapper(
             TensorDictModule(
                 _ImaginedTransition(self.prior, self.candidate_source),
-                in_keys=["state", "belief", "action"], out_keys=["state", "belief"],
+                in_keys=["state", "belief", "action"], out_keys=["state", "belief", "was_terminal"],
             ),
-            TensorDictModule(self.reward_head, in_keys=["state", "belief"], out_keys=["reward"]),
+            TensorDictModule(_FixedReward(self.candidate_source), in_keys=["state", "belief", "was_terminal"], out_keys=["reward"]),
         )
         self.imagination_env = DreamerEnv(
             imagination, prior_shape=(self.state_size,), belief_shape=(hidden_dim,),
@@ -232,7 +285,7 @@ class DreamerPolicy(DreamerPolicyBase):
         self.imagination_env.action_spec = OneHot(self.action_count, dtype=torch.float32)
         self.imagination_env.reward_spec = Unbounded((1,))
         continuation = TensorDictModule(
-            _Continuation(self.continue_head), in_keys=["state", "belief"], out_keys=["continuation"],
+            _Continuation(self.candidate_source), in_keys=["state", "belief"], out_keys=["continuation"],
         )
         self.actor_loss = DreamerV3ActorLoss(
             self.actor, value, self.imagination_env, continuation_model=continuation,
@@ -255,6 +308,7 @@ class DreamerPolicy(DreamerPolicyBase):
         length = len(actions) - start
         if length < 1 or len(observations) != len(actions) + 1:
             raise ValueError("Ein Dreamer-Lernfenster benötigt passende Zustände und mindestens eine Aktion.")
+        time_totals = self._time_targets(window)
         # Der Episodenanfang rekonstruiert das Gedächtnis mit dem aktuellen Netzstand.
         with torch.no_grad():
             latent = torch.zeros(1, self.state_size, device=self.device)
@@ -283,11 +337,26 @@ class DreamerPolicy(DreamerPolicyBase):
             "action_features": torch.stack(selected_features).unsqueeze(0),
             "next": {
                 "observation": torch.stack(next_observations).unsqueeze(0),
+                "time_totals": torch.as_tensor(
+                    time_totals[start + 1:], dtype=torch.float32, device=self.device,
+                ).unsqueeze(0),
                 "reward": torch.tensor(rewards, dtype=torch.float32, device=self.device).reshape(1, length, 1),
                 "terminated": torch.tensor(terminals, dtype=torch.bool, device=self.device).reshape(1, length, 1),
                 "done": torch.tensor(terminals, dtype=torch.bool, device=self.device).reshape(1, length, 1),
             },
         }, batch_size=[1, length], device=self.device)
+
+    @staticmethod
+    def _time_targets(window):
+        totals = np.asarray(window.get("reward_time_totals"), dtype=np.float64)
+        if (totals.shape != (len(window["actions"]) + 1, 2)
+                or not np.isfinite(totals).all() or np.any(totals < 0)
+                or np.any(np.diff(totals, axis=0) < -1e-8)):
+            raise ValueError(
+                "Dreamer benötigt T+1 gültige reward_time_totals; "
+                "für die feste RLReward-Berechnung müssen Episoden neu gesammelt werden."
+            )
+        return totals
 
     def train_world_model(self, episode_windows):
         """Lernt nur die Fabrikvorhersage aus gespeicherten Salabim-Verläufen."""
@@ -424,16 +493,20 @@ class DreamerPolicy(DreamerPolicyBase):
                 "observation_error": 0.0, "observation_values": 0,
                 "reward_error": 0.0, "terminal_reward_error": 0.0,
                 "continuation_error": 0.0, "terminal_continuation_error": 0.0,
+                "transport_time_error": 0.0, "tool_change_time_error": 0.0,
+                "valid_states": 0, "invalid_states": 0, "valid_terminal_targets": 0,
             }
         transition_count = 0
         terminal_count = 0
         max_open_loop_steps = 0
+        self.last_validation_rejections = []
         for window in episode_windows:
             observations = window["observations"]
             start = window["train_start"]
             steps = len(window["actions"])
             if not 0 <= start < steps or len(observations) != steps + 1:
                 raise ValueError("Ein Prüffenster benötigt T Aktionen, T+1 Zustände und einen gültigen Start.")
+            time_totals = self._time_targets(window)
             max_open_loop_steps = max(max_open_loop_steps, steps - start)
             latent = torch.zeros(1, self.state_size, device=self.device)
             belief = torch.zeros(1, self.hidden_dim, device=self.device)
@@ -442,42 +515,45 @@ class DreamerPolicy(DreamerPolicyBase):
                 self._flat_observation(observations[0]).unsqueeze(0),
                 latent, belief, previous_action, deterministic=True,
             )
-            for index, action in enumerate(window["actions"]):
-                action_features = torch.as_tensor(
-                    observations[index]["candidates"]["features"][action], dtype=torch.float32,
-                    device=self.device,
-                ).unsqueeze(0)
-                if index == start:
-                    imagined_latent = latent.clone()
-                    imagined_belief = belief.clone()
-                if index >= start:
-                    predicted_logits, _, predicted_belief = self.prior(latent, belief, action_features)
-                    predicted_latent = F.one_hot(
-                        predicted_logits.argmax(-1), self.stochastic_classes,
-                    ).float().flatten(-2)
-                    imagined_logits, _, imagined_belief = self.prior(
-                        imagined_latent, imagined_belief, action_features,
+            with self.candidate_source.using(window.get("state_adapter_context")):
+                for index, action in enumerate(window["actions"]):
+                    action_features = torch.as_tensor(
+                        observations[index]["candidates"]["features"][action], dtype=torch.float32,
+                        device=self.device,
+                    ).unsqueeze(0)
+                    if index == start:
+                        imagined_latent = latent.clone()
+                        imagined_belief = belief.clone()
+                    if index >= start:
+                        predicted_logits, _, predicted_belief = self.prior(latent, belief, action_features)
+                        predicted_latent = F.one_hot(
+                            predicted_logits.argmax(-1), self.stochastic_classes,
+                        ).float().flatten(-2)
+                        imagined_logits, _, imagined_belief = self.prior(
+                            imagined_latent, imagined_belief, action_features,
+                        )
+                        imagined_latent = F.one_hot(
+                            imagined_logits.argmax(-1), self.stochastic_classes,
+                        ).float().flatten(-2)
+                        terminal = bool(window["terminated"][index] or window["truncated"][index])
+                        self._add_prediction_errors(
+                            totals["one_step"], predicted_latent, predicted_belief,
+                            observations[index + 1], time_totals[index + 1],
+                            window["rewards"][index], terminal,
+                        )
+                        self._add_prediction_errors(
+                            totals["open_loop"], imagined_latent, imagined_belief,
+                            observations[index + 1], time_totals[index + 1],
+                            window["rewards"][index], terminal,
+                        )
+                        transition_count += 1
+                        if terminal:
+                            terminal_count += 1
+                    # Nur die Einschrittprüfung erhält danach die wirkliche Folgebeobachtung.
+                    latent, belief = self._observe(
+                        self._flat_observation(observations[index + 1]).unsqueeze(0),
+                        latent, belief, action_features, deterministic=True,
                     )
-                    imagined_latent = F.one_hot(
-                        imagined_logits.argmax(-1), self.stochastic_classes,
-                    ).float().flatten(-2)
-                    terminal = bool(window["terminated"][index] or window["truncated"][index])
-                    self._add_prediction_errors(
-                        totals["one_step"], predicted_latent, predicted_belief,
-                        observations[index + 1], window["rewards"][index], terminal,
-                    )
-                    self._add_prediction_errors(
-                        totals["open_loop"], imagined_latent, imagined_belief,
-                        observations[index + 1], window["rewards"][index], terminal,
-                    )
-                    transition_count += 1
-                    if terminal:
-                        terminal_count += 1
-                # Nur die Einschrittprüfung erhält danach die wirkliche Folgebeobachtung.
-                latent, belief = self._observe(
-                    self._flat_observation(observations[index + 1]).unsqueeze(0),
-                    latent, belief, action_features, deterministic=True,
-                )
         if transition_count == 0:
             raise ValueError("Die Weltmodellprüfung benötigt mindestens einen Übergang.")
         metrics = {
@@ -486,29 +562,50 @@ class DreamerPolicy(DreamerPolicyBase):
         }
         for name, values in totals.items():
             metrics[f"{name}_observation_mse"] = values["observation_error"] / max(values["observation_values"], 1)
-            metrics[f"{name}_reward_mae"] = values["reward_error"] / transition_count
-            metrics[f"{name}_continuation_mae"] = values["continuation_error"] / transition_count
-            if terminal_count:
-                metrics[f"{name}_terminal_reward_mae"] = values["terminal_reward_error"] / terminal_count
-                metrics[f"{name}_terminal_continuation_mae"] = values["terminal_continuation_error"] / terminal_count
+            metrics[f"{name}_transport_time_mae"] = values["transport_time_error"] / transition_count
+            metrics[f"{name}_tool_change_time_mae"] = values["tool_change_time_error"] / transition_count
+            metrics[f"{name}_valid_states"] = values["valid_states"]
+            metrics[f"{name}_invalid_states"] = values["invalid_states"]
+            metrics[f"{name}_reward_evaluation_coverage"] = values["valid_states"] / transition_count
+            metrics[f"{name}_evaluated_terminal_targets"] = values["valid_terminal_targets"]
+            if values["valid_states"]:
+                metrics[f"{name}_reward_mae"] = values["reward_error"] / values["valid_states"]
+                metrics[f"{name}_continuation_mae"] = values["continuation_error"] / values["valid_states"]
+            if values["valid_terminal_targets"]:
+                metrics[f"{name}_terminal_reward_mae"] = values["terminal_reward_error"] / values["valid_terminal_targets"]
+                metrics[f"{name}_terminal_continuation_mae"] = values["terminal_continuation_error"] / values["valid_terminal_targets"]
         for value in metrics.values():
             if not math.isfinite(value):
                 raise FloatingPointError("Die Weltmodellprüfung lieferte eine nichtendliche Kennzahl.")
         return metrics
 
-    def _add_prediction_errors(self, totals, latent, belief, observation, reward, terminal):
+    def _add_prediction_errors(self, totals, latent, belief, observation, time_totals, reward, terminal):
         target = self._flat_observation(observation)
         prediction = self.decoder(latent, belief).reshape(-1)
         totals["observation_error"] += float((prediction - target).square().sum())
         totals["observation_values"] += target.numel()
-        reward_error = abs(float(self.reward_head(latent, belief).item()) - float(reward))
+        predicted_times = self.cumulative_time_head(latent, belief).reshape(-1).cpu().numpy()
+        totals["transport_time_error"] += abs(float(predicted_times[0]) - float(time_totals[0]))
+        totals["tool_change_time_error"] += abs(float(predicted_times[1]) - float(time_totals[1]))
+        try:
+            evaluated = self.candidate_source.evaluate(latent, belief)
+        except InvalidImaginedState as error:
+            # Ungültige Zustände erhalten weder Ersatzreward noch einen scheinbar
+            # perfekten Rewardfehler. Abdeckung und Fehler werden getrennt gemeldet.
+            totals["invalid_states"] += 1
+            if len(self.last_validation_rejections) < 8:
+                self.last_validation_rejections.append(str(error))
+            return
+        totals["valid_states"] += 1
+        reward_error = abs(float(evaluated["reward"].item()) - float(reward))
         continuation_target = 1.0
         if terminal:
             continuation_target = 0.0
-        continuation_error = abs(float(self.continue_head(latent, belief).sigmoid().item()) - continuation_target)
+        continuation_error = abs(float(evaluated["continuation"].item()) - continuation_target)
         totals["reward_error"] += reward_error
         totals["continuation_error"] += continuation_error
         if terminal:
+            totals["valid_terminal_targets"] += 1
             totals["terminal_reward_error"] += reward_error
             totals["terminal_continuation_error"] += continuation_error
 

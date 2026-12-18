@@ -3365,8 +3365,9 @@ Dreamer verwendet drei Bestandteile:
 
 - **Weltmodell:** Lernt aus echten Erfahrungsfolgen, wie sich die Fabrik nach
   einer Aktion verändert. Es sagt Zustandsmerkmale aus `context` und
-  `entities`, Belohnung und Episodenfortsetzung voraus, aber keine
-  Kandidaten oder Kandidatenmaske. Die Merkmale der einen ausgewählten
+  `entities` sowie die aufgelaufene Transport- und Werkzeugwechselzeit
+  voraus, aber keine Kandidaten, Kandidatenmaske oder Belohnung.
+  Die Merkmale der einen ausgewählten
   Aktion bleiben als Dynamikeingabe erhalten. Ein interner wiederkehrender
   Zustand hält Informationen über den bisherigen Verlauf fest.
 - **Actor:** Wählt unter den angebotenen Aktionskandidaten.
@@ -3381,6 +3382,16 @@ frei erfundenen Netzvorhersagen. Die Generatorregeln werden damit nicht
 mehr vom Weltmodell nachgelernt. Sie können aber weiterhin auf einen
 ungenau vorhergesagten Zustand treffen; das macht das Weltmodell nicht
 automatisch zu einem korrekten oder schnelleren Salabim-Ersatz.
+
+Die Belohnung wird nicht mehr von einem `reward_head` gelernt. Stattdessen
+rekonstruiert der CPU-Zustandsadapter den vorhergesagten Zustand und seine
+Produktionskennzahlen. Während der Episode liefert der Adapter `0`.
+Erst am Episodenende ruft er dieselbe feste `RLReward` wie bei Salabim auf:
+`-1` beim Zeitlimit-Abbruch oder `1 / (1 + global_cost)` bei vollständig
+abgeschlossenen Jobs. Auch die
+Episodenfortsetzung folgt aus diesem Zustand und dem gespeicherten Zeitlimit,
+nicht aus einem gelernten `continue_head`. Die Belohnungsformel ist damit
+identisch; fehlerhafte Zustands- oder Zeitvorhersagen bleiben trotzdem möglich.
 
 Die Netze und der Optimierer werden einmal aufgebaut und anschließend
 weitertrainiert. Nach jeder Sammelrunde schließen die Salabim-Worker;
@@ -3555,9 +3566,10 @@ Dreamer speichert dagegen `model.zip`: den SB3-Checkpoint mit Weltmodell,
 Actor, Critic und den zum Laden benötigten Netzparametern. Dazu kommen
 `training_checkpoint.zip` zum Fortsetzen, `manifest.json`, `training_report.json`
 und der Ordner `world_model_data`.
-Die kandidatenfreie Weltmodellarchitektur hat die eigene Architekturversion
-**2**, unabhängig von Beobachtungsschema 6. Alte Dreamer-Gewichte und
-Trainingscheckpoints mit Kandidaten-/Maskenvorhersage lassen sich nicht
+Die Weltmodellarchitektur mit fester `RLReward` hat die eigene Architekturversion
+**3**, unabhängig von Beobachtungsschema 6. Alte Dreamer-Gewichte und
+Trainingscheckpoints mit Kandidaten-/Maskenvorhersage (Version 1) oder
+gelerntem Belohnungs-/Fortsetzungskopf (Version 2) lassen sich nicht
 unverändert laden oder fortsetzen; sie werden nicht stillschweigend in das
 neue Netz übernommen. Monte-Carlo-Modelle sind davon nicht betroffen.
 Darin liegen neue Verläufe als `rollout_<uuid>.episode`; `<uuid>` ist eine
@@ -4402,6 +4414,10 @@ lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
      Festplatte. Die kleinen Aktionsindizes, Belohnungen, Endkennzeichnungen
      und Dateipositionen werden zusätzlich für den Episodenindex gesammelt;
      eine vollständige Beobachtungsliste im RAM entsteht nicht.
+     Für Dreamer werden zusätzlich die tatsächlich aufgelaufenen Transport-
+     und Werkzeugwechselzeiten pro Beobachtung gespeichert. Auch bei
+     erfolgreichem Abschluss bleibt der echte Endzustand erhalten, statt
+     durch eine leere Beobachtung ersetzt zu werden.
      `step()` startet keine neue Episode.
      **Schritte 3 und 4 wiederholen sich, bis die Episode endet.**
 
@@ -4448,11 +4464,17 @@ lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
    - Übergibt diesen Batch als `windows` an `policy.train_world_model(...)`.
      Das Weltmodell berechnet Vorhersagen für die ausgewählten Abschnitte.
    - Vergleicht die Vorhersagen mit den gespeicherten echten
-     Salabim-Ergebnissen: Zustandsfeldern aus `context` und `entities`,
-     Belohnungen und Episodenfortsetzung. Kandidaten und Kandidatenmaske
+     Salabim-Ergebnissen: Zustandsfeldern aus `context` und `entities`
+     sowie aufgelaufener Transport- und Werkzeugwechselzeit. Die beiden
+     Zeiten werden als zusätzliche Kennzahlen gelernt; `RLReward` selbst
+     hat keine trainierbaren Netzgewichte. Kandidaten und Kandidatenmaske
      werden weder vom neuronalen Encoder verarbeitet noch vom Decoder
      rekonstruiert; es gibt keinen Maskenkopf oder Masken-Loss.
-     Aus diesen Fehlern wird der Lernfehler (**Loss**) berechnet.
+     `DreamerStateLoss` berechnet den Lernfehler (**Loss**) aus
+     Zustandsrekonstruktion, Kennzahlenfehler und dem KL-Abgleich
+     der internen Zustände.
+     Es gibt keinen gelernten Belohnungs- oder Fortsetzungskopf und
+     folglich auch keinen Belohnungs- oder Fortsetzungs-Loss.
    - Berechnet die Gradienten und passt mit Adam die **Weltmodellgewichte**
      an. Das ist ein Gewichtsupdateschritt für diesen Fensterbatch.
 
@@ -4473,16 +4495,27 @@ lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
    Das Weltmodell berechnet Vorhersagen für festgelegte Abschnitte aus
    Anfang, Mitte und Ende dieser Prüfepisoden. Diese werden mit den
    gespeicherten echten Ergebnissen verglichen, beispielsweise mit
-   Zustandsfeldern, Belohnungen und Episodenfortsetzung. Vor und nach
+   Zustandsfeldern und den aufgelaufenen Zeiten. Außerdem wird geprüft,
+   welche Belohnung und welches Episodenende die feste Bewertung daraus
+   ergibt und wie diese von den echten Ergebnissen abweichen. Vor und nach
    dem Lernen werden **dieselben Abschnitte** geprüft, damit die Ergebnisse
    vergleichbar sind.
 
    **Während dieser Prüfung werden keine Gewichte verändert.**
    `round_history` speichert die Messwerte vor und nach dem
-   Weltmodelltraining sowie ihre Änderung: `validation_delta = nachher - vorher`.
+   Weltmodelltraining sowie ihre Änderung, sofern der Messwert in beiden
+   Prüfungen vorliegt: `validation_delta = nachher - vorher`.
    Kleinere Vorhersagefehler sind günstiger. Die Kennzahlen bleiben
    getrennt, damit sichtbar bleibt, welche Vorhersagen besser oder
    schlechter geworden sind.
+
+   Eine ungültige Zustandsvorhersage erhält keinen erfundenen Reward und
+   keinen Rewardfehler von `0`. Der Bericht zählt gültige und ungültige
+   Zustände sowie den bewertbaren Anteil (`*_reward_evaluation_coverage`).
+   Reward- und Fortsetzungsfehler werden nur für bewertbare Zustände
+   angegeben; ohne solche Zustände fehlen diese Fehlerwerte. Zustands-
+   und Zeitfehler werden weiterhin gemessen. Ein kleiner Rewardfehler bei
+   geringer Abdeckung ist deshalb kein Nachweis eines guten Weltmodells.
 
 4. **Actor und Critic im Weltmodell weitertrainieren.**
    Aus gespeicherten Lern-Episoden berechnet das Weltmodell zunächst
@@ -4490,14 +4523,23 @@ lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
    werden nun Schritte vorgestellt:
 
    - Der **Actor wählt eine Aktion**.
-   - Das **Weltmodell sagt den Folgezustand und die Belohnung voraus**.
+   - Das **Weltmodell sagt den Folgezustand und die aufgelaufenen
+     Transport- und Werkzeugwechselzeiten voraus**.
    - Der Decoder liefert die vorhergesagten Zustandszahlen. Der
      **CPU-Zustandsadapter rekonstruiert und prüft einen Snapshot**;
-     die Entscheidungslogik und der bestehende **Aktionsgenerator erzeugen
-     daraus Kandidaten und Maske** für die nächste Auswahl. Dieser Ablauf
+     am Episodenende berechnet dieselbe **`RLReward` wie bei Salabim die
+     Belohnung**. Davor bleibt die Belohnung `0`.
+     Die Entscheidungslogik und der bestehende **Aktionsgenerator erzeugen
+     aus einem weiterlaufenden Zustand Kandidaten und Maske** für die nächste Auswahl. Dieser Ablauf
      wird mehrere Schritte fortgesetzt; ihre Anzahl bestimmt
      `imagination_horizon`. Die ausgewählten Aktionsmerkmale gehen weiter
      als Eingabe an die RSSM-Dynamik.
+   - **Nur ein wirklicher Abschluss oder das Simulationszeitlimit beendet
+     die vorgestellte Episode.** Das Ende der `imagination_horizon` Schritte
+     ist kein Episodenende und erzeugt keine Endbelohnung. Nach einem
+     vorhergesagten tatsächlichen Ende bleibt der Verlauf ohne weitere
+     Fabrikaktionen stehen; spätere Schritte erhalten keine neue Belohnung
+     und tragen keinen weiteren zukünftigen Ertrag bei.
    - **Actor und Critic lernen anhand dieser vorgestellten Verläufe.**
      Dabei werden ihre Gewichte angepasst, nicht die Weltmodellgewichte.
 
@@ -4509,7 +4551,9 @@ lernen, anschließend die Anfangs- und Endpolicy in Salabim vergleichen.
    der Update-Versuch übersprungen und gezählt, ohne Optimiererschritt und
    ohne künstlichen Loss von null. Die nächsten Sammel- und
    Weltmodell-Lernrunden laufen weiter. Es gibt keinen künstlichen
-   Warteaktions- oder Masken-Fallback. Fehlende Rekonstruktionsmetadaten
+   Warteaktions- oder Masken-Fallback für ungültige Fabrikzustände. Die
+   interne Platzhalterauswahl nach einem gültigen Episodenende ist keine
+   ausführbare Fabrikaktion. Fehlende Rekonstruktionsmetadaten
    bleiben ein Fehler und werden nicht als normale Vorhersageabweichung
    verborgen.
    `_learn_offline_updates("imagination", ...)` führt das Lernen über
@@ -4580,7 +4624,8 @@ jeweils mit den gespeicherten echten Aktionen. Genauere Vorhersagen auf
 diesen Daten beweisen nicht, dass alle späteren Fabriksituationen oder
 frei gewählten Aktionsfolgen richtig vorhergesagt werden.
 
-Deshalb betrachten wir Zustandsmerkmale, Belohnungen und Episodenende
+Deshalb betrachten wir Zustandsmerkmale, aufgelaufene Zeiten, die daraus
+berechneten Belohnungen und das Episodenende
 getrennt. Eine kleine durchschnittliche Abweichung der Zustandszahlen
 allein reicht nicht aus; auch gültige rekonstruierte Snapshots und die
 darauf erzeugten Kandidaten sind für vorgestellte Verläufe notwendig.
@@ -4592,7 +4637,8 @@ Das Weltmodell ist eine **gelernte Annäherung an Salabim auf der GPU**,
 nicht die auf die GPU übertragene Salabim-Ereignisverwaltung. Während der
 Actor-/Critic-Updates ersetzt es neue Salabim-Schritte; zwischen den
 Lernrunden werden weiterhin echte Salabim-Episoden gesammelt.
-Der unveränderte Aktionsgenerator ergänzt die Vorhersage als CPU-Regelwerk;
+Der unveränderte Aktionsgenerator und dieselbe feste `RLReward` ergänzen
+die Vorhersage als CPU-Regelwerk;
 die Güte der vorhergesagten Zustände und ein möglicher Laufzeitvorteil
 müssen getrennt gemessen werden.
 
@@ -4660,7 +4706,8 @@ von `DreamerPolicy` zusammengefasst.
 | `DreamerEpisodeRunner.py` | Worker starten, Beobachtungen während der Simulation schreiben lassen, Dateinamen fertiger Episoden empfangen und die Worker schließen. |
 | `DreamerInference.py` | Beobachtungen und rekurrentes Gedächtnis verarbeiten; reale Aktionen vorhersagen. |
 | `DreamerNetworks.py` | `DreamerPolicy` mit Weltmodell, Actor, Critic und deren Lernberechnungen bereitstellen. |
-| `DreamerStateAdapter.py` | Vorhergesagte Zustandszahlen in geprüfte Snapshots übersetzen und den bestehenden CPU-Aktionsgenerator für vorgestellte Entscheidungen verwenden. |
+| `DreamerStateLoss.py` | Zustandsrekonstruktion, aufgelaufene Zeiten und den KL-Abgleich lernen; ohne Belohnungs- oder Fortsetzungs-Loss. |
+| `DreamerStateAdapter.py` | Zustandszahlen in geprüfte Snapshots übersetzen, den bestehenden CPU-Aktionsgenerator verwenden, das Episodenende aus Jobs/Zeitlimit bestimmen und am Ende dieselbe feste `RLReward` aufrufen. |
 | `EpisodeStorage.py` | Jede Beobachtung einzeln und verlustfrei auf Festplatte schreiben; fertige Episoden mit einzeln lesbaren Beobachtungen öffnen. |
 | `EpisodeFileDataset.py` | Den Dateiindex der Lern-Episoden halten und Lernfenster ohne vollständiges Laden der Beobachtungsfolgen auswählen. |
 | `EpisodeReplayBuffer.py` | Feste Prüfepisoden getrennt halten: bei neuen Läufen nur Dateiverweise, Übergangsskalare und kleine Metadaten statt aller Beobachtungsarrays. |
@@ -4672,6 +4719,8 @@ alten Python-Klassennamen geladen werden können. Ebenso bleibt
 `CandidateDreamerPolicy` nur als Alias für `DreamerPolicy` bestehen;
 der Modell-Lader kann damit alte und neue Python-Klassennamen auflösen.
 Das macht alte Netzarchitekturen nicht kompatibel: Die kandidatenfreie
-Dreamer-Architekturversion 2 verlangt passende Gewichte und Checkpoints.
+Dreamer-Architekturversion 3 mit fester `RLReward` verlangt passende neue
+Gewichte, Zeitkennzahlen und Episodenmetadaten. Version 2 mit gelerntem
+Belohnungs-/Fortsetzungskopf wird nicht automatisch übernommen.
 Neue Trainingsläufe verwenden die präziseren Namen. Diese Verweise
 enthalten keine doppelte Netz- oder Pufferimplementierung.

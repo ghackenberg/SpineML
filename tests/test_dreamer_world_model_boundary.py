@@ -32,6 +32,7 @@ def _window():
         "actions": [0, 0], "rewards": [0.0, 0.5],
         "terminated": [False, True], "truncated": [False, False],
         "train_start": 0, "state_adapter_context": {"test_context": True},
+        "reward_time_totals": [[0.0, 0.0], [0.1, 0.0], [0.2, 0.1]],
     }
 
 
@@ -48,6 +49,10 @@ class _ValidTestAdapter:
         value = float(observation["context"][0])
         return {"features": np.asarray([[value, 0.2, 0.3], [0.3, 0.4, value]], np.float32),
                 "mask": np.ones(2, np.int8)}
+
+    def evaluate_reward(self, observation, cumulative_times):
+        # Network wiring fixture only; real RLReward parity has separate tests.
+        return {"reward": 0.0, "continuation": 1.0, "terminated": False, "truncated": False}
 
 
 class DreamerWorldModelBoundaryTests(unittest.TestCase):
@@ -80,11 +85,20 @@ class DreamerWorldModelBoundaryTests(unittest.TestCase):
             }),
         })
         self.torch.manual_seed(7)
-        return self.networks.DreamerPolicy(
+        policy = self.networks.DreamerPolicy(
             observation_space, s.Discrete(2), lambda _: 0.0003,
             hidden_dim=16, stochastic_variables=2, stochastic_classes=2,
             imagination_horizon=2, network_schema={},
         )
+
+        class FixedTimes(self.torch.nn.Module):
+            def forward(self, state, belief):
+                return state.new_zeros(*state.shape[:-1], 2)
+
+        # Only the imagined source is controlled. The real time-prediction head
+        # remains trainable and is tested through the world-model loss.
+        policy.candidate_source.time_head = FixedTimes()
+        return policy
 
     def test_world_model_layout_and_weights_have_no_candidate_output(self):
         policy = self._policy()
@@ -93,6 +107,10 @@ class DreamerWorldModelBoundaryTests(unittest.TestCase):
         self.assertNotIn("candidates", policy.observation_slices)
         self.assertFalse(hasattr(policy, "mask_head"))
         self.assertFalse(any("mask_head" in name for name in policy.state_dict()))
+        self.assertFalse(hasattr(policy, "reward_head"))
+        self.assertFalse(hasattr(policy, "continue_head"))
+        self.assertFalse(any("reward_head" in name or "continue_head" in name
+                             for name in policy.state_dict()))
         state = self.torch.zeros(1, policy.state_size)
         belief = self.torch.zeros(1, policy.hidden_dim)
         self.assertEqual(tuple(policy.decoder(state, belief).shape), (1, 5))
@@ -125,12 +143,17 @@ class DreamerWorldModelBoundaryTests(unittest.TestCase):
         metrics = policy.train_world_model([window])
         self.assertTrue(np.isfinite(metrics["loss"]))
         self.assertFalse(any("mask" in key or "candidate" in key for key in metrics))
-        validation = policy.validate_sequences([window])
+        self.assertNotIn("loss_model_reward", metrics)
+        self.assertNotIn("loss_model_continue", metrics)
+        self.assertIn("loss_model_time_totals", metrics)
+        with patch.object(self.networks, "DreamerStateAdapter", _ValidTestAdapter):
+            validation = policy.validate_sequences([window])
         changed = deepcopy(window)
         for observation in changed["observations"]:
             observation["candidates"]["features"][1] = -0.9
             observation["candidates"]["mask"][1] = 0
-        self.assertEqual(validation, policy.validate_sequences([changed]))
+        with patch.object(self.networks, "DreamerStateAdapter", _ValidTestAdapter):
+            self.assertEqual(validation, policy.validate_sequences([changed]))
         self.assertFalse(any("mask" in key or "candidate" in key for key in validation))
 
     def test_imagination_uses_external_provider_and_freezes_world_model(self):
@@ -203,6 +226,25 @@ class DreamerWorldModelBoundaryTests(unittest.TestCase):
         del window["state_adapter_context"]
         with self.assertRaisesRegex(ValueError, "neu gesammelt"):
             policy.train_imagination([window])
+
+    def test_invalid_predictions_have_no_fabricated_zero_reward_error(self):
+        policy = self._policy()
+        error_class = self.adapter_module.InvalidImaginedState
+
+        class InvalidRewardAdapter(_ValidTestAdapter):
+            def evaluate_reward(self, observation, cumulative_times):
+                raise error_class("invalid decoded job completion")
+
+        with patch.object(self.networks, "DreamerStateAdapter", InvalidRewardAdapter):
+            metrics = policy.validate_sequences([_window()])
+        for prefix in ("one_step", "open_loop"):
+            self.assertEqual(metrics[prefix + "_valid_states"], 0)
+            self.assertEqual(metrics[prefix + "_invalid_states"], 2)
+            self.assertEqual(metrics[prefix + "_reward_evaluation_coverage"], 0)
+            self.assertNotIn(prefix + "_reward_mae", metrics)
+            self.assertNotIn(prefix + "_terminal_reward_mae", metrics)
+        self.assertTrue(policy.last_validation_rejections)
+        self.assertIsNone(policy.candidate_source.adapter)
 
     def test_window_keeps_generator_metadata_without_candidates_as_targets(self):
         module = importlib.import_module(f"{_PACKAGE}.EpisodeWindowSampling")

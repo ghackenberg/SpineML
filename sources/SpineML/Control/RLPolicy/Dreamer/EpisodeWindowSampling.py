@@ -1,6 +1,7 @@
 """Prüft Episoden und wählt zusammenhängende Lernfenster samt Vorlauf aus."""
 
 import math
+from numbers import Real
 
 
 def validate_episode(episode):
@@ -16,6 +17,24 @@ def validate_episode(episode):
         finished = episode["terminals"][index] or episode["truncations"][index]
         if finished != (index == steps - 1):
             raise ValueError("Nur der letzte Übergang darf und muss eine Episode beenden.")
+    if "reward_time_totals" in episode:
+        totals = episode["reward_time_totals"]
+        if len(totals) != steps + 1:
+            raise ValueError("Kumulierte Reward-Zeiten benötigen T+1 Zahlenpaare.")
+        previous = None
+        for pair in totals:
+            try:
+                valid_pair = len(pair) == 2 and all(
+                    isinstance(value, Real) and not isinstance(value, bool)
+                    and math.isfinite(value) and value >= 0 for value in pair
+                )
+            except (TypeError, ValueError, OverflowError):
+                valid_pair = False
+            if not valid_pair:
+                raise ValueError("Kumulierte Reward-Zeiten müssen zwei endliche nichtnegative Zahlen enthalten.")
+            if previous is not None and any(value < old - 1e-8 for value, old in zip(pair, previous)):
+                raise ValueError("Kumulierte Reward-Zeiten dürfen nicht abnehmen.")
+            previous = pair
     return steps
 
 
@@ -58,4 +77,6 @@ def episode_window(episode, start, stop):
     if "state_adapter_context" in episode:
         # Kleine Metadaten/ID-Verzeichnisse, keine Kandidatenlisten als Weltmodellziel.
         window["state_adapter_context"] = episode["state_adapter_context"]
+    if "reward_time_totals" in episode:
+        window["reward_time_totals"] = episode["reward_time_totals"][:stop + 1]
     return window

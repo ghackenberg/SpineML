@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import asdict
 from io import BytesIO
+import math
 import multiprocessing
 from numbers import Integral
 import os
@@ -16,6 +20,28 @@ import traceback
 import numpy as np
 
 from .EpisodeStorage import EpisodeWriter, open_episode
+
+
+def _reward_time_totals(info, previous=None):
+    """Liest zwei echte kumulierte Zeitsummen; keine Schätzung aus Aktionsindizes."""
+    totals = info.get("reward_time_totals")
+    if not isinstance(totals, Mapping):
+        raise ValueError("Dreamer-Lerndaten benötigen echte kumulierte Reward-Zeiten.")
+    values = []
+    for index, name in enumerate(("total_transport_time", "tool_change_time")):
+        value = totals.get(name)
+        if isinstance(value, (bool, np.bool_)):
+            raise ValueError(f"Die kumulierte Reward-Zeit {name} muss endlich und nichtnegativ sein.")
+        try:
+            value = float(value)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"Die kumulierte Reward-Zeit {name} fehlt oder ist keine Zahl.") from error
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"Die kumulierte Reward-Zeit {name} muss endlich und nichtnegativ sein.")
+        if previous is not None and value < previous[index] - 1e-8:
+            raise ValueError(f"Die kumulierte Reward-Zeit {name} darf nicht abnehmen.")
+        values.append(value)
+    return values
 
 
 def _send_result(results, message, abort):
@@ -44,6 +70,12 @@ def _run_dreamer_worker(
         # Nur das Netz erhält einen eigenen Torch-Seed; Salabims Zufallsfolge bleibt getrennt.
         th.manual_seed(seed + worker_id)
         environment = factory()
+        unwrapped = getattr(environment, "unwrapped", None)
+        # Nur die echte SpineRLEnv stellt diese Opt-in-Erweiterung bereit.
+        # Kleine synthetische Runner-Tests benötigen weiterhin keine Fabrikdaten.
+        collect_reward_metrics = unwrapped is not None and hasattr(unwrapped, "include_reward_metrics")
+        if collect_reward_metrics:
+            unwrapped.include_reward_metrics = True
         policy = DreamerInferencePolicy(
             observation_space, action_space, **policy_kwargs,
         ).to("cuda")
@@ -84,7 +116,19 @@ def _run_dreamer_worker(
                     raise ValueError("Die Dreamer-Umgebung liefert keinen vollständigen Start-Snapshot.")
                 from .DreamerStateAdapter import DreamerStateAdapter
 
-                state_adapter_context = DreamerStateAdapter.capture(encoder, request)
+                state_adapter_context = deepcopy(DreamerStateAdapter.capture(encoder, request))
+                if collect_reward_metrics:
+                    evaluation = unwrapped.reward_model._evaluation
+                    state_adapter_context["reward_context"] = {
+                        "global_weights": asdict(evaluation.weights),
+                        "reference_values": dict(evaluation.baseline_reference_values),
+                        "max_simulation_time": float(unwrapped.max_simulation_time),
+                    }
+            reward_time_totals = None
+            if collect_reward_metrics:
+                if state_adapter_context is None:
+                    raise ValueError("Die Dreamer-Umgebung liefert keinen vollständigen Reward-Kontext.")
+                reward_time_totals = [_reward_time_totals(reset_info)]
             # Jede Beobachtung sofort speichern; keine vollständige Episode im RAM sammeln.
             writer = EpisodeWriter(episode_directory)
             writer.start(observation)
@@ -102,13 +146,15 @@ def _run_dreamer_worker(
                 if not 0 <= action < action_space.n or not observation["candidates"]["mask"][action]:
                     raise ValueError("Dreamer hat keinen gültigen Aktionskandidaten gewählt.")
                 observation, reward, terminated, truncated, info = environment.step(action)
+                if reward_time_totals is not None:
+                    reward_time_totals.append(_reward_time_totals(info, reward_time_totals[-1]))
                 # Auch die letzte Folgebeobachtung gehört zum Verlauf: T Aktionen, T+1 Zustände.
                 writer.append(action, float(reward), bool(terminated), bool(truncated), observation)
 
             if episode_seeds is not None and "episode_seed" in info and info["episode_seed"] != episode_seed:
                 raise ValueError("Die Dreamer-Umgebung meldet am Episodenende einen abweichenden Seed.")
             episode_index += 1
-            path = writer.finish({
+            metadata = {
                 "policy_version": int(version),
                 "seed": episode_seed if episode_seeds is not None else info.get("episode_seed", reset_info.get("episode_seed")),
                 "info": info,
@@ -120,7 +166,11 @@ def _run_dreamer_worker(
                 "collection_ticket": collection_ticket,
                 "elapsed_seconds": perf_counter() - started_at,
                 "state_adapter_context": state_adapter_context,
-            })
+            }
+            if reward_time_totals is not None:
+                # T+1 kleine Zahlenpaare: eines für jeden gespeicherten Zustand.
+                metadata["reward_time_totals"] = reward_time_totals
+            path = writer.finish(metadata)
             writer.close()
             writer = None
             # Nur der Dateiname geht durch die Queue, nicht alle Beobachtungsarrays.

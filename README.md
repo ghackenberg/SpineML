@@ -3308,9 +3308,22 @@ Standardheuristik-Läufen feste positive Referenzwerte für die globale Bewertun
 Das trainiert noch kein Netz; die Rechenzeit wird getrennt ausgewiesen.
 Fabrikdatei, Prüfsumme, Bewertungsgewichte und Referenzen werden gespeichert.
 
-Die Vorgaben stammen aus der [Optimierungsanwendung](sources/apps/heuristic_optimization_app.py):
+Bei neuen Trainingsläufen wird außerdem die simulierte Episodenzeitgrenze aus
+denselben vollständigen Läufen berechnet: längste tatsächliche Simulationsendzeit
+mal `--limit-safety-factor` (Standard `2.0`, also 100 % Reserve), auf volle Stunden
+aufgerundet. Dafür werden standardmäßig zehn Heuristik-Seeds verwendet.
+Kein Entscheidungslimit wird eingeführt. Die Reserve ist eine nachvollziehbare
+Festlegung, keine Garantie für alle anderen Seeds oder noch unerfahrene Policies.
+Details und ein reiner Kalibrierungsaufruf ohne Netztraining stehen unter
+[Heuristikbasierte Zeitgrenze](docs/training/LIMIT_CALIBRATION.md).
 
-- Baseline: `[1, 2]`, änderbar mit `--baseline-seeds`.
+Fabrikdatei, Bewertungsgewichte und Test-Seed-Vorgaben stammen aus der
+[Optimierungsanwendung](sources/apps/heuristic_optimization_app.py).
+Für neue Trainingsläufe gelten:
+
+- Baseline/Kalibrierung: `31` bis `40`, änderbar mit `--baseline-seeds`;
+  getrennt von Trainings- und Test-Seeds. Automatische Zeitgrenzen benötigen
+  mindestens zwei unterschiedliche vollständig abgeschlossene Läufe.
 - Training: `1` bis `10`, änderbar mit `--train-seeds`. Worker wiederholen
   diese Liste mit unterschiedlichen Startpositionen.
 - Test: `[101, 102, 103, 104, 105]`, änderbar mit `--evaluation-seeds`.
@@ -3325,6 +3338,9 @@ Die Auswertung eines gespeicherten Netzes verändert seine Gewichte nicht.
 
 Für einen anderen Windows-PC mit NVIDIA-GPU gibt es eine kompakte
 [Installations- und Übergabeanleitung](docs/training/NEW_PC_SETUP.md).
+Sie enthält den vollständigen neuen 1000-Episoden-Aufruf, Logdateien,
+Wiederaufnahme und die spätere stochastische Auswertung. Dieser Langlauf
+wurde hier noch nicht gestartet.
 Sie beschreibt den aktuellen Branch `Foroogh`, den getesteten Paketstand,
 GPU-Prüfung und kleine Funktionstests vor einem längeren Lauf.
 
@@ -3364,7 +3380,8 @@ leer sein. `--help` zeigt die Optionen ohne Simulationsstart.
 | `--batch-size` | `64` | Entscheidungen je Minibatch der Gewichtsänderung. |
 | `--learning-rate` | `0.0001` | Adam-Schrittweite. |
 | `--seed` | `0` | Zufall des Lernverfahrens. |
-| `--max-simulation-time` | `10000.0` | Grenze der simulierten Stunden je Episode. |
+| `--max-simulation-time` | automatisch | Längste Heuristik-Endzeit × Reserve; positiver expliziter Wert ersetzt die Automatik. |
+| `--limit-safety-factor` | `2.0` | Reservefaktor für die automatische Zeitgrenze; größer als 1. |
 | `--device` | `cuda` | Netztraining und Vorhersagen verwenden ausschließlich CUDA. Kein CPU-Fallback. |
 | `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen den vollständigen Trainingsstand sichern. |
 
@@ -3380,6 +3397,10 @@ Einträge überschrieben würden. Vollständige Episoden bleiben dadurch bis zur
 Return-Berechnung erhalten; nach der Lernphase wird die Sammlung logisch
 geleert. Die bereits allokierte Pufferkapazität bleibt für die nächste Sammlung
 wiederverwendbar; der belegte RAM wird dabei nicht automatisch freigegeben.
+Die Prüfung auf fehlende Werte erfolgt blockweise, damit Tianshou dafür nicht
+die gesamte Sammlung mehrfach als verschachtelte Arrays kopiert. Alle belegten
+Einträge einschließlich der abgeleiteten Folgebeobachtungen werden geprüft;
+diese Prüfblöcke sind keine Lern-Minibatches und begrenzen keine Episode.
 Eine vorher festgelegte Puffergröße oder ein Entscheidungslimit gibt es nicht
 mehr. Die simulierte Zeitgrenze bleibt erhalten.
 
@@ -3466,6 +3487,24 @@ Baseline wird separat beibehalten.
 
 ### Auf getrennten Test-Seeds vergleichen
 
+Für einen gemeinsamen Vergleich der fünf gespeicherten Netze mit einmalig
+ausgeführten Referenzsteuerungen gibt es den
+[Abschlussvergleich mit festem Testprotokoll](docs/training/FINAL_COMPARISON.md).
+Der dort beschriebene Zwei-Seed-Pilot ist noch keine abschließende Rangfolge.
+Der [Zwischenbericht zu mc_101 vom 19. Dezember 2026](docs/training/MC101_INTERIM_20261219.md)
+dokumentiert den unvollständigen Pilot und die noch fehlenden Vergleichsläufe.
+
+Eine konkrete [Diagnose der Aktionsauswahl](docs/training/ACTION_SELECTION_DIAGNOSIS.md)
+zeigt außerdem, warum ein stochastisch trainiertes Netz beim nachträglichen
+argmax-Steuern stehen bleiben kann. Das Werkzeug `trace_rl_actions.py`
+protokolliert Kandidaten und Wahrscheinlichkeiten kurzer Diagnosepräfixe,
+ohne zu trainieren oder den normalen Auswahlmodus zu ändern.
+
+Die [stochastische Folgeprüfung vom 19./20. Dezember 2026](docs/training/STOCHASTIC_VALIDATION_20261220.md)
+dokumentiert 15 Netzläufe und zehn Referenzläufe mit unveränderten Gewichten
+und Zeitgrenzen. Alle schließen ab; bei den globalen Kosten übertrifft das
+50-Episoden-Netz die Referenzen in dieser Prüfung noch nicht.
+
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/reinforce
 ```
@@ -3480,6 +3519,10 @@ Ohne nutzbares CUDA startet keine Auswertung.
 
 - Standardmäßig wird der gültige Kandidat mit der höchsten Actor-Wahrscheinlichkeit gewählt.
 - `--explore`, auch `--stochastic`, zieht stattdessen aus der Actor-Verteilung.
+- `--stochastic --policy-seeds 501 502 503` prüft jeden Simulations-Seed mit
+  diesen drei getrennten Zufallsfolgen für die Netzauswahl. Ohne `--policy-seeds`
+  wird wie bisher derselbe Zahlenwert für Simulations- und Policy-Seed verwendet.
+  Die Referenzsteuerungen laufen weiterhin nur einmal je Simulations-Seed.
 - `--skip-comparisons` führt nur das Netz aus; `--seeds` wählt andere,
   von Training und Baseline getrennte Test-Seeds.
 - `--output` bestimmt den Berichtspfad.
@@ -3487,7 +3530,10 @@ Ohne nutzbares CUDA startet keine Auswertung.
   Unterstützt werden ein direktes `HeuristicWeights`-Dictionary sowie
   `best_weights` oder `optimization_result.best_weights`.
 
-`evaluation.json` enthält pro Lauf Kennzahlen, Kosten, Status und reale Rechenzeit.
+`evaluation.json` enthält pro Lauf Simulations-Seed, Policy-Seed, Kennzahlen,
+Kosten, Status und reale Rechenzeit. Bei mehreren Policy-Seeds wird zuerst
+innerhalb eines Simulations-Seeds gemittelt, dann über die Simulations-Seeds;
+die zusätzlichen Policy-Läufe sind keine zusätzlichen unabhängigen Fabrikfälle.
 Alle Steuerungen haben dasselbe Simulationszeitlimit. Sobald ein Testlauf
 einer Policy abbricht, bleiben ihre
 Kosten- und Kennzahlenmittelwerte `null`. Bei Fehlern bleibt der Teilbericht erhalten.
@@ -3505,16 +3551,21 @@ from SpineML.Control.RLPolicy.Shared.TrainedPolicy import TrainedCandidatePolicy
 from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
 from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
 
-policy = TrainedCandidatePolicy("rl_runs/reinforce")
+# Stochastische Verwendung ausdrücklich wählen; 501 ist nur der Policy-Zufallsstartwert.
+policy = TrainedCandidatePolicy("rl_runs/reinforce", deterministic=False, seed=501)
 layout, scenario = load_layout_and_scenario(policy.model_path)
 runner = SimulationRunner(
     layout, scenario,
     till=policy.artifact_context["environment"]["max_simulation_time"],
 )
-metrics = runner.run_policy(policy, seed=101)
+# 83 steuert den Simulationszufall, unabhängig vom Policy-Seed 501.
+metrics = runner.run_policy(policy, seed=83)
 ```
 
-Für zufällige Actor-Auswahl gilt `deterministic=False, seed=101`.
+Das Beispiel verwendet die gelernte Verteilung mit `deterministic=False`.
+Auch `TrainedPolicyFactory(..., deterministic=False)` wählt diesen Modus
+ausdrücklich. Die rückwärtskompatiblen Klassenstandards werden dadurch nicht
+geändert; ohne dieses Argument bleibt die Auswahl des wahrscheinlichsten Kandidaten aktiv.
 Die Policy isoliert ihren Zufall vom Zufall der Simulation und überwacht
 die gespeicherte Simulationszeitgrenze. Unfertige Läufe gelten
 nicht als gültige Optimierungsergebnisse. `TrainedPolicyFactory` erstellt
@@ -3535,8 +3586,10 @@ ohne PyTorch und ohne Netztraining prüfen:
 `--policy random` wählt gültige Nicht-Warteaktionen und wartet nur bei Bedarf;
 `--policy heuristic` verwendet die Heuristik. Diese Zufallsauswahl unter
 RL-Kandidaten ist nicht identisch mit der eigenständigen `RandomPolicy`.
-Der Prüfbefehl und das Training verwenden standardmäßig `10000` simulierte
-Stunden als Zeitgrenze; die Anzahl der Entscheidungen ist nicht fest begrenzt.
+Der reine Umgebungs-Prüfbefehl verwendet ohne eigene Vorgabe weiterhin `10000`
+simulierte Stunden. Neue Trainingsläufe kalibrieren ihre Grenze aus den
+Heuristikläufen. Beim Fortsetzen und bei der Auswertung vorhandener Netze gilt
+unverändert deren gespeicherte Grenze. Die Entscheidungsanzahl ist nicht begrenzt.
 
 Bei eigener Umgebungsnutzung immer `close()` aufrufen, auch nach Fehlern.
 Salabim und Python-Zufall besitzen pro Prozess gemeinsame Zustände;

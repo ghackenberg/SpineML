@@ -10,6 +10,17 @@ class GrowingVectorReplayBuffer(VectorReplayBuffer):
         # Klein anfangen; die Kapazität ist keine Grenze für die Episodenlänge.
         super().__init__(2 * buffer_num, buffer_num, ignore_obs_next=True)
 
+    def hasnull(self) -> bool:
+        """Prüft dieselben belegten Einträge wie Tianshou, ohne den ganzen Puffer zu kopieren."""
+        indices = self.sample_indices(0)
+        # Tianshous Batch.hasnull() kopiert verschachtelte Arrays. Kleine Blöcke
+        # begrenzen diese temporären Kopien; keine Datenprüfung wird abgeschaltet.
+        # Das ist weder die Lern-Minibatchgröße noch ein Episoden-/Pufferlimit.
+        for start in range(0, len(indices), 16):
+            if self[indices[start:start + 16]].hasnull():
+                return True
+        return False
+
     def add(self, batch, buffer_ids=None):
         worker_ids = range(self.buffer_num) if buffer_ids is None else buffer_ids
         # Vor dem Erreichen des Ringpufferendes wachsen: keine Einträge überschreiben

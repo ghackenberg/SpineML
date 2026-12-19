@@ -37,6 +37,13 @@ def positive_float(value: str) -> float:
     return number
 
 
+def safety_factor(value: str) -> float:
+    number = positive_float(value)
+    if number <= 1:
+        raise argparse.ArgumentTypeError("Der Sicherheitsfaktor muss größer als 1 sein.")
+    return number
+
+
 def parse_arguments():
     # Zuerst nur das Verfahren lesen, damit seine Parameter eine eigene Hilfe bekommen.
     selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -99,7 +106,8 @@ def parse_arguments():
     common.add_argument(
         "--baseline-seeds", type=nonnegative_int, nargs="+",
         help="Simulations-Zufallsstartwerte für die Standardheuristik-Läufe vor dem Training. "
-             "Daraus entstehen die vier Zeitreferenzen. Standard: SEEDS aus der Optimierungsanwendung.",
+             "Daraus entstehen Zeitreferenzen und die automatische Zeitgrenze. "
+             "Getrennt von Trainings- und Test-Seeds; automatisch mindestens zwei Seeds. Standard: 31 bis 40.",
     )
     common.add_argument(
         "--evaluation-seeds", type=nonnegative_int, nargs="+",
@@ -121,9 +129,16 @@ def parse_arguments():
     )
 
     common.add_argument(
-        "--max-simulation-time", type=positive_float, default=10_000.0,
+        "--max-simulation-time", type=positive_float, default=None,
         help="Zeitgrenze pro Episode in simulierten Stunden, nicht in realen Sekunden. Sind am Limit noch "
-             "Jobs unfertig, endet die Episode mit Belohnung -1. Standard: 10000 simulierte Stunden.",
+             "Jobs unfertig, endet die Episode mit Belohnung -1. Standard: automatisch aus dem längsten "
+             "vollständigen Standardheuristik-Lauf mal --limit-safety-factor. Ein positiver Wert überschreibt die Automatik.",
+    )
+    common.add_argument(
+        "--limit-safety-factor", type=safety_factor, default=None,
+        help="Faktor größer als 1 für die automatisch kalibrierte Zeitgrenze. Standard: 2.0 "
+             "(100 Prozent Reserve). Empirische Reserve, keine Garantie für andere Seeds oder Policies; "
+             "nicht mit einer manuellen --max-simulation-time kombinieren.",
     )
     
     
@@ -172,6 +187,14 @@ def parse_arguments():
             parser.error("--output muss beim Fortsetzen der vorhandene Trainingsordner sein.")
         if args.model.resolve() != Path(resume_manifest["artifact_context"]["model_file"]).resolve():
             parser.error("Beim Fortsetzen wird dieselbe Fabrikdatei wie im ursprünglichen Lauf verwendet.")
+        stored_factor = resume_manifest.get("baseline", {}).get("limit_calibration", {}).get("safety_factor")
+        if args.limit_safety_factor is not None and args.limit_safety_factor != stored_factor:
+            parser.error("Beim Fortsetzen bleibt der gespeicherte Kalibrierungsfaktor unverändert; bitte nur --resume verwenden.")
+        args.limit_safety_factor = stored_factor
+    elif args.max_simulation_time is not None and args.limit_safety_factor is not None:
+        parser.error("--limit-safety-factor wird nur ohne manuelle --max-simulation-time verwendet.")
+    elif args.max_simulation_time is None and args.limit_safety_factor is None:
+        args.limit_safety_factor = 2.0
     # Bricht ab, wenn Monte Carlo gewählt wurde, aber Python älter als Version 3.11 ist.
     if args.algorithm == "monte-carlo" and sys.version_info < (3, 11):
         parser.error("Tianshou 2 benötigt Python ab 3.11. Bitte die .venv-reinforce mit Python 3.12 verwenden.")
@@ -198,7 +221,7 @@ def parse_arguments():
 def _configure_seed_groups(parser, args, configuration):
     """Ergänzt Seed-Standards und hält Lern-, Prüf- und Testdaten getrennt."""
     if args.baseline_seeds is None:
-        args.baseline_seeds = list(configuration["baseline_seeds"])
+        args.baseline_seeds = list(range(31, 41)) if args.resume is None else list(configuration["baseline_seeds"])
     if args.evaluation_seeds is None:
         args.evaluation_seeds = list(configuration["test_seeds"])
 
@@ -212,6 +235,11 @@ def _configure_seed_groups(parser, args, configuration):
                 parser.error("Simulations-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
     if set(args.evaluation_seeds) & (set(args.train_seeds) | set(args.baseline_seeds)):
         parser.error("Test-Seeds müssen von Trainings- und Baseline-Seeds getrennt sein.")
+    if args.resume is None:
+        if set(args.train_seeds) & set(args.baseline_seeds):
+            parser.error("Baseline-Seeds müssen von Trainings-Seeds getrennt sein.")
+        if args.max_simulation_time is None and len(args.baseline_seeds) < 2:
+            parser.error("Die automatische Zeitgrenze benötigt mindestens zwei unterschiedliche Baseline-Seeds.")
 
 
 def main() -> None:
@@ -306,7 +334,19 @@ def _run_training(parser, args):
     evaluation, baseline_report = calibrate_references(
         model_file, args.baseline_seeds,
         progress=lambda seed: print(f"  Baseline-Seed {seed}", flush=True),
+        limit_safety_factor=args.limit_safety_factor if args.max_simulation_time is None else None,
     )
+    requested_limit = args.max_simulation_time
+    if requested_limit is None:
+        args.max_simulation_time = baseline_report["limit_calibration"]["max_simulation_time"]
+    baseline_report["simulation_time_limit"] = {
+        "mode": "automatic" if requested_limit is None else "manual",
+        "max_simulation_time": args.max_simulation_time,
+        "requested_max_simulation_time": requested_limit,
+    }
+    print(f"Simulierte Zeitgrenze: {args.max_simulation_time:g} Stunden "
+          f"({'automatisch kalibriert; empirische Reserve, keine Garantie' if requested_limit is None else 'manuell vorgegeben'}).",
+          flush=True)
     
     
     env_config = {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from time import perf_counter
 
 import salabim as sim
 
@@ -15,46 +16,81 @@ from ..GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetric
 
 
 class SimulationRunner:
-    """Führt eine übergebene Policy ohne 3D-Anzeige aus und sammelt Kennzahlen."""
+    """Führt eine übergebene Policy ohne 3D-Anzeige aus und sammelt Kennzahlen.
+
+    ``last_run_statistics`` enthält nach jedem Lauf dessen Seed, den absoluten
+    Salabim-Endzeitpunkt in Stunden (nicht die Makespan) und die verstrichene
+    Wall-Clock-Zeit in Sekunden einschließlich Aufbau und Kennzahlenerfassung.
+    ``completed`` ist nur nach einem erfolgreich abgeschlossenen Lauf wahr;
+    unbekannte Endzeiten bzw. Jobzahlen bleiben bei Fehlern ``None``.
+    """
 
     def __init__(self, layout: Layout, scenario: Scenario, till: float = sim.inf):
         self.layout = layout
         self.scenario = scenario
         self.till = till
+        self.last_run_statistics: dict[str, int | float | bool | None] | None = None
 
     def run_policy(self, policy: Policy, seed: int) -> GlobalSimulationMetrics:
         """Startet eine Simulation mit dieser Policy und diesem Seed."""
-        sim.yieldless(False)
-
-        # Reproduzierbarer Simulations- und Qualitätszufall.
-        random.seed(seed)
-        SimMachine.QUALITY_SEED = int(seed)
-
-        env = sim.Environment(time_unit="hours", random_seed=seed)
-        bridge = SimulationBridge(policy, env=env)
-        sim_layout = SimLayout(self.layout, self.scenario, bridge, env=env)
-        sim_scenario = SimScenario(
-            self.layout,
-            self.scenario,
-            sim_layout.store_start,
-            bridge,
-            env=env,
-        )
+        # Vor dem Aufbau zurücksetzen, damit auch Fehler keine alten Werte zeigen.
+        statistics = {
+            "seed": seed,
+            "simulation_end_time": None,
+            "elapsed_seconds": 0.0,
+            "completed": False,
+            "unfinished_jobs": None,
+        }
+        self.last_run_statistics = statistics
+        started = perf_counter()
+        env = None
         try:
-            env.run(till=self.till)
-        except sim.SimulationStopped:
-            # Der CompletionWatcher beendet fertige Läufe kontrolliert.
-            pass
-        metrics = self.collect_global_metrics(sim_layout, sim_scenario, env.now())
+            sim.yieldless(False)
 
-        # Unfertige Läufe dürfen nicht als gültiges Optimierungsergebnis gelten.
-        if metrics.unfinished_jobs > 0:
-            raise RuntimeError(
-                "The simulation ended while "
-                f"{metrics.unfinished_jobs} job(s) were still unfinished."
+            # Reproduzierbarer Simulations- und Qualitätszufall.
+            random.seed(seed)
+            SimMachine.QUALITY_SEED = int(seed)
+
+            env = sim.Environment(time_unit="hours", random_seed=seed)
+            bridge = SimulationBridge(policy, env=env)
+            sim_layout = SimLayout(self.layout, self.scenario, bridge, env=env)
+            sim_scenario = SimScenario(
+                self.layout,
+                self.scenario,
+                sim_layout.store_start,
+                bridge,
+                env=env,
             )
+            try:
+                env.run(till=self.till)
+            except sim.SimulationStopped:
+                # Der CompletionWatcher beendet fertige Läufe kontrolliert.
+                pass
+            simulation_end_time = env.now()
+            statistics["simulation_end_time"] = float(simulation_end_time)
+            metrics = self.collect_global_metrics(
+                sim_layout, sim_scenario, simulation_end_time
+            )
+            statistics["unfinished_jobs"] = metrics.unfinished_jobs
 
-        return metrics
+            # Unfertige Läufe dürfen nicht als gültiges Optimierungsergebnis gelten.
+            if metrics.unfinished_jobs > 0:
+                raise RuntimeError(
+                    "The simulation ended while "
+                    f"{metrics.unfinished_jobs} job(s) were still unfinished."
+                )
+
+            statistics["completed"] = True
+            return metrics
+        finally:
+            # Bei Fehlern den letzten verfügbaren Zeitpunkt sichern, ohne die
+            # ursprüngliche Exception durch eine Telemetrie-Exception zu ersetzen.
+            if env is not None and statistics["simulation_end_time"] is None:
+                try:
+                    statistics["simulation_end_time"] = float(env.now())
+                except Exception:
+                    pass
+            statistics["elapsed_seconds"] = perf_counter() - started
 
     def collect_global_metrics(
         self,

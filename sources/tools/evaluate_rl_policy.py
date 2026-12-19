@@ -6,6 +6,7 @@ import argparse
 from dataclasses import asdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 from statistics import mean
@@ -16,15 +17,94 @@ SOURCES_DIRECTORY = Path(__file__).resolve().parents[1]
 if sys.path[:1] != [str(SOURCES_DIRECTORY)]:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
+RL_POLICY = "RL (Tianshou REINFORCE)"
+BASELINES = ("Random", "Heuristic (default)")
+METRIC_NAMES = ("makespan", "total_tardiness", "total_transport_time", "tool_change_time",
+                "rework_rate", "scrap_rate", "downgrade_rate")
+
+
+def validate_seeds(values, name: str = "Test") -> list[int]:
+    """Validate a seed group without loading Torch, a checkpoint or a simulation."""
+    if not isinstance(values, list) or not values:
+        raise ValueError(f"{name}-Seeds: mindestens ein Seed ist erforderlich.")
+    if any(isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**64
+           for seed in values):
+        raise ValueError(f"{name}-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
+    if len(set(values)) != len(values):
+        raise ValueError(f"{name}-Seeds dürfen keine Duplikate enthalten.")
+    return list(values)
+
 
 def nonnegative_int(value: str) -> int:
     number = int(value)
-    if number < 0:
-        raise argparse.ArgumentTypeError("Test-Seeds dürfen nicht negativ sein.")
+    if not 0 <= number < 2**64:
+        raise argparse.ArgumentTypeError("Seeds müssen zwischen 0 und 2**64-1 sein.")
     return number
 
 
-def main() -> None:
+def build_evaluation_cases(seeds: list[int], policy_seeds: list[int] | None = None,
+                           *, comparison_names=BASELINES) -> list[dict]:
+    """Expand NN pairs only; baseline policy streams retain their simulation seed."""
+    seeds = validate_seeds(seeds)
+    if policy_seeds is not None:
+        policy_seeds = validate_seeds(policy_seeds, "Policy")
+    cases = [{"policy": RL_POLICY, "seed": seed, "policy_seed": policy_seed}
+             for seed in seeds
+             for policy_seed in (policy_seeds if policy_seeds is not None else [seed])]
+    cases.extend({"policy": name, "seed": seed, "policy_seed": seed}
+                 for name in comparison_names for seed in seeds)
+    return cases
+
+
+def initial_policy_rng_states(policy_seed: int, *, numpy, torch, device):
+    """Local generators do not consume the simulation's ambient random streams."""
+    return (
+        random.Random(policy_seed).getstate(),
+        numpy.random.RandomState(numpy.random.SeedSequence(policy_seed).generate_state(4)).get_state(),
+        torch.Generator(device=device).manual_seed(policy_seed).get_state(),
+    )
+
+
+def summarize_results(results: list[dict], cases: list[dict], *, execution_ok: bool = True) -> list[dict]:
+    """Never publish a mean from only the available subset of a requested matrix."""
+    names = list(dict.fromkeys(item["policy"] for item in [*cases, *results]))
+    summary = []
+
+    def key(item):
+        # Also recognize records from the legacy, simulation-seed-coupled format.
+        return item["policy"], item["seed"], item.get("policy_seed", item["seed"])
+
+    for name in names:
+        expected = {key(item) for item in cases if item["policy"] == name}
+        runs = [item for item in results if item["policy"] == name]
+        complete = [item for item in runs if item.get("terminated") is True
+                    and item.get("truncated") is False
+                    and item.get("metrics", {}).get("unfinished_jobs") == 0]
+        actual = {key(item) for item in runs}
+        all_complete = (execution_ok and bool(expected) and actual == expected
+                        and len(runs) == len(expected) and len(complete) == len(runs)
+                        and all(isinstance(item.get("global_cost"), (int, float))
+                                and not isinstance(item["global_cost"], bool)
+                                and math.isfinite(item["global_cost"]) for item in complete))
+        mean_global_cost = None
+        mean_metrics = None
+        if all_complete:
+            from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetrics
+
+            metrics = [GlobalSimulationMetrics(**item["metrics"]) for item in complete]
+            mean_global_cost = mean(item["global_cost"] for item in complete)
+            mean_metrics = {key: mean(getattr(item, key) for item in metrics) for key in METRIC_NAMES}
+        summary.append({
+            "policy": name, "runs": len(runs), "completed_runs": len(complete),
+            "truncated_runs": sum(item.get("truncated") is True for item in runs),
+            "expected_runs": len(expected), "missing_runs": len(expected - actual),
+            "cost_statistics_valid": all_complete,
+            "mean_global_cost": mean_global_cost, "mean_metrics": mean_metrics,
+        })
+    return summary
+
+
+def parse_arguments(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True, help="Trainingsordner mit manifest.json und gespeichertem Checkpoint.")
     parser.add_argument("--checkpoint", help="Optionaler Checkpoint-Dateiname im Trainingsordner; Standard: checkpoint_file aus dem Manifest, sonst model.pt.")
@@ -34,7 +114,22 @@ def main() -> None:
     parser.add_argument("--optimized-weights", type=Path, help="Optional: JSON mit HeuristicWeights oder optimization_result.best_weights.")
     parser.add_argument("--skip-comparisons", action="store_true", help="Nur das RL-Modell ausführen, ohne Zufall und Standardheuristik.")
     parser.add_argument("--stochastic", "--explore", dest="explore", action="store_true", help="Aktionen zufällig aus den gelernten Auswahlwahrscheinlichkeiten ziehen; sonst jeweils die wahrscheinlichste gültige Aktion wählen.")
-    args = parser.parse_args()
+    parser.add_argument("--policy-seeds", type=nonnegative_int, nargs="+", help="Nur mit --stochastic: jeden Test-Seed mit jedem unabhängigen Policy-RNG-Seed ausführen; Baselines weiter nur einmal pro Test-Seed.")
+    args = parser.parse_args(argv)
+    if args.policy_seeds is not None and not args.explore:
+        parser.error("--policy-seeds ist nur mit --stochastic/--explore zulässig.")
+    try:
+        if args.seeds is not None:
+            validate_seeds(args.seeds)
+        if args.policy_seeds is not None:
+            validate_seeds(args.policy_seeds, "Policy")
+    except ValueError as error:
+        parser.error(str(error))
+    return parser, args
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser, args = parse_arguments(argv)
     directory = args.run_dir.resolve()
     try:
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
@@ -54,13 +149,10 @@ def main() -> None:
     seeds = args.seeds
     if not seeds:
         seeds = manifest.get("evaluation_seeds", [])
-    if not isinstance(seeds, list) or not seeds:
-        parser.error("Test-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
-    for seed in seeds:
-        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**64:
-            parser.error("Test-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
-    if len(set(seeds)) != len(seeds):
-        parser.error("Mindestens ein Test-Seed ist erforderlich; keine Duplikate verwenden.")
+    try:
+        seeds = validate_seeds(seeds)
+    except ValueError as error:
+        parser.error(str(error))
     training_seeds = (set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
                       | set(manifest.get("validation_seeds") or []))
     if set(seeds) & training_seeds:
@@ -75,7 +167,6 @@ def main() -> None:
         from SpineML.Control.RandomPolicy.RandomPolicy import RandomPolicy
         from SpineML.Control.HeuristicPolicy.HeuristicPolicyFactory import HeuristicPolicyFactory
         from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
-        from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetrics
         from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
         from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
     except ImportError as error:
@@ -92,7 +183,7 @@ def main() -> None:
         parser.error(f"Die CUDA-GPU ist für NN-Vorhersagen nicht verfügbar. Die Auswertung wurde nicht gestartet.\n{error}")
     gpu_index = torch.cuda.current_device()
     algorithm = manifest["algorithm"]
-    policy_name = "RL (Tianshou REINFORCE)"
+    policy_name = RL_POLICY
     torch.set_num_threads(1)
     context = manifest["artifact_context"]
     model_path, evaluation, env_config = validate_training_context(context, args.model)
@@ -130,7 +221,9 @@ def main() -> None:
     if not isinstance(network.policy, policy_class):
         parser.error("Der Checkpoint enthält nicht die im Manifest angegebene Netzklasse.")
     network.policy.set_training_mode(False)
-    environment = SpineRLEnv(model_path, evaluation, **env_config)
+    # Auswertungen benötigen nur Zahlenbeobachtungen und Abschlusskennzahlen;
+    # rohe Debug-Snapshots zusätzlich zu kopieren ist hier unnötig.
+    environment = SpineRLEnv(model_path, evaluation, include_debug_info=False, **env_config)
     if network.observation_space != environment.observation_space or network.action_space != environment.action_space:
         environment.close()
         parser.error("Beobachtungs- oder Aktionsraum passt nicht zur gespeicherten Konfiguration.")
@@ -139,22 +232,39 @@ def main() -> None:
         parser.error("Die gespeicherte Feldzuordnung passt nicht zum aktuellen Encoder.")
     results = []
     started_at = perf_counter()
+    comparison_names = [] if args.skip_comparisons else list(BASELINES)
+    if not args.skip_comparisons and optimized_weights is not None:
+        comparison_names.append("Heuristic (optimized)")
+    cases = build_evaluation_cases(seeds, args.policy_seeds, comparison_names=comparison_names)
+    mode = {"deterministic": not args.explore, "policy_seeds": args.policy_seeds,
+            "policy_seed_mode": "independent_matrix" if args.policy_seeds is not None else "simulation_seed",
+            "run_mode": ("stochastic_policy_seed_matrix" if args.policy_seeds is not None else
+                         "stochastic" if args.explore else "deterministic")}
 
-    def save_progress() -> None:
+    def save_progress(status: str = "in_progress", error: BaseException | None = None) -> None:
         # Bei einem späteren Fehler bleiben schon abgeschlossene Läufe als Teilbericht erhalten.
-        partial = {"status": "in_progress", "algorithm": algorithm, "checkpoint": str(checkpoint),
+        partial = {"status": status, "algorithm": algorithm, "checkpoint": str(checkpoint),
                    "test_seeds": seeds, "artifact_context": context,
-                   "optimized_weights_source": optimized_source, "runs": results,
+                   **mode, "optimized_weights_source": optimized_source, "runs": results,
+                   "summary": summarize_results(results, cases, execution_ok=False),
                    "elapsed_seconds": perf_counter() - started_at}
+        if error is not None:
+            partial["error"] = {"type": type(error).__name__, "message": str(error)}
         output.write_text(json.dumps(partial, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
     save_progress()
     try:
-        for seed in seeds:
-            # Exploration erhält einen eigenen Zufallsstrom je Test-Seed.
-            policy_python_rng = random.Random(seed).getstate()
-            policy_numpy_rng = np.random.RandomState(np.random.SeedSequence(seed).generate_state(4)).get_state()
-            policy_cuda_rng = torch.Generator(device=device).manual_seed(seed).get_state()
+        for case in cases:
+            if case["policy"] != policy_name:
+                continue
+            seed, policy_seed = case["seed"], case["policy_seed"]
+            label = f"{policy_name}, Seed {seed}"
+            if args.policy_seeds is not None:
+                label += f", Policy-Seed {policy_seed}"
+            # Nur die Aktionsauswahl erhält diesen Strom; reset behält den Fabrik-Seed.
+            policy_python_rng, policy_numpy_rng, policy_cuda_rng = initial_policy_rng_states(
+                policy_seed, numpy=np, torch=torch, device=device,
+            )
             run_started_at = perf_counter()
             observation, info = environment.reset(seed=seed)
             terminated = False
@@ -180,96 +290,75 @@ def main() -> None:
                     np.random.set_state(numpy_rng)
                 observation, reward, terminated, truncated, info = environment.step(int(np.asarray(action).item()))
                 reward_total += float(reward)
+                decisions = info.get("decision_count", 0)
+                if decisions and decisions % 250 == 0 and not (terminated or truncated):
+                    print(
+                        f"{label}: {decisions} Entscheidungen, "
+                        f"Simulationszeit={info['simulation_time']:.2f} h, "
+                        f"Laufzeit={perf_counter() - run_started_at:.1f} s",
+                        flush=True,
+                    )
             results.append({
-                "policy": policy_name, "seed": seed, "terminated": bool(terminated),
+                **case, "terminated": bool(terminated),
                 "truncated": bool(truncated), "reward": reward_total,
                 "global_cost": float(info["global_cost"]), "metrics": info["metrics"],
                 "decisions": info["decision_count"], "limit_reason": info.get("truncation_reason"),
                 "elapsed_seconds": perf_counter() - run_started_at,
             })
             save_progress()
-            print(f"{policy_name}, Seed {seed}: abgeschlossen={terminated}, Reward={reward_total:.5f}, Kosten={info['global_cost']:.5f}", flush=True)
+            print(f"{label}: abgeschlossen={terminated}, Reward={reward_total:.5f}, Kosten={info['global_cost']:.5f}", flush=True)
+    except BaseException as error:
+        save_progress("failed", error)
+        raise
     finally:
         environment.close()
 
-    if not args.skip_comparisons:
-        # Erst nach close(): im selben Prozess darf nur eine Simulation aktiv sein.
-        layout, scenario = load_layout_and_scenario(model_path)
+    try:
+        if not args.skip_comparisons:
+            # Erst nach close(): im selben Prozess darf nur eine Simulation aktiv sein.
+            layout, scenario = load_layout_and_scenario(model_path)
 
-        class ComparisonRunner(SimulationRunner):
-            last_metrics = None
+            class ComparisonRunner(SimulationRunner):
+                last_metrics = None
 
-            def collect_global_metrics(self, sim_layout, sim_scenario, simulation_end_time):
-                self.last_metrics = super().collect_global_metrics(sim_layout, sim_scenario, simulation_end_time)
-                return self.last_metrics
+                def collect_global_metrics(self, sim_layout, sim_scenario, simulation_end_time):
+                    self.last_metrics = super().collect_global_metrics(sim_layout, sim_scenario, simulation_end_time)
+                    return self.last_metrics
 
-        runner = ComparisonRunner(layout, scenario, till=env_config["max_simulation_time"])
-        comparisons = [("Random", RandomPolicy), ("Heuristic (default)", HeuristicPolicyFactory())]
-        if optimized_weights is not None:
-            comparisons.append(("Heuristic (optimized)", HeuristicPolicyFactory(optimized_weights)))
-        for name, factory in comparisons:
-            for seed in seeds:
-                run_started_at = perf_counter()
-                runner.last_metrics = None
-                try:
-                    metrics = runner.run_policy(factory(seed), seed)
-                except RuntimeError:
-                    # Nur ein reguläres Zeitlimit mit erfassten unfertigen Jobs ist ein Abbruch.
-                    # Andere Simulationsfehler bleiben echte Fehler und werden weitergegeben.
-                    if runner.last_metrics is None or runner.last_metrics.unfinished_jobs == 0:
-                        raise
-                    metrics = runner.last_metrics
-                completed = metrics.unfinished_jobs == 0
-                cost = evaluation.calculate_weighted_sum_of_metrics_relative_to_baseline(metrics)
-                limit_reason = None
-                if not completed:
-                    limit_reason = "max_simulation_time"
-                results.append({"policy": name, "seed": seed, "terminated": completed, "truncated": not completed,
-                                "limit_reason": limit_reason,
-                                "global_cost": cost, "metrics": asdict(metrics), "elapsed_seconds": perf_counter() - run_started_at})
-                save_progress()
-                print(f"{name}, Seed {seed}: abgeschlossen={completed}, Kosten={cost:.5f}", flush=True)
+            runner = ComparisonRunner(layout, scenario, till=env_config["max_simulation_time"])
+            comparisons = [("Random", RandomPolicy), ("Heuristic (default)", HeuristicPolicyFactory())]
+            if optimized_weights is not None:
+                comparisons.append(("Heuristic (optimized)", HeuristicPolicyFactory(optimized_weights)))
+            for name, factory in comparisons:
+                for seed in seeds:
+                    run_started_at = perf_counter()
+                    runner.last_metrics = None
+                    try:
+                        metrics = runner.run_policy(factory(seed), seed)
+                    except RuntimeError:
+                        # Nur ein reguläres Zeitlimit mit erfassten unfertigen Jobs ist ein Abbruch.
+                        # Andere Simulationsfehler bleiben echte Fehler und werden weitergegeben.
+                        if runner.last_metrics is None or runner.last_metrics.unfinished_jobs == 0:
+                            raise
+                        metrics = runner.last_metrics
+                    completed = metrics.unfinished_jobs == 0
+                    cost = evaluation.calculate_weighted_sum_of_metrics_relative_to_baseline(metrics)
+                    limit_reason = None
+                    if not completed:
+                        limit_reason = "max_simulation_time"
+                    results.append({"policy": name, "seed": seed, "policy_seed": seed,
+                                    "terminated": completed, "truncated": not completed,
+                                    "limit_reason": limit_reason,
+                                    "global_cost": cost, "metrics": asdict(metrics), "elapsed_seconds": perf_counter() - run_started_at})
+                    save_progress()
+                    print(f"{name}, Seed {seed}: abgeschlossen={completed}, Kosten={cost:.5f}", flush=True)
+    except BaseException as error:
+        save_progress("failed", error)
+        raise
 
-    summary = []
-    metric_names = ("makespan", "total_tardiness", "total_transport_time", "tool_change_time", "rework_rate", "scrap_rate", "downgrade_rate")
-    policy_names = []
-    for item in results:
-        if item["policy"] not in policy_names:
-            policy_names.append(item["policy"])
-    for name in policy_names:
-        runs = []
-        for item in results:
-            if item["policy"] == name:
-                runs.append(item)
-        complete = []
-        for item in runs:
-            if item["terminated"]:
-                complete.append(item)
-        metrics = []
-        for item in complete:
-            metrics.append(GlobalSimulationMetrics(**item["metrics"]))
-        mean_global_cost = None
-        mean_metrics = None
-        # Teilweise abgebrochene Testreihen dürfen keinen günstigen Mittelwert vortäuschen.
-        if len(complete) == len(runs):
-            costs = []
-            for item in complete:
-                costs.append(item["global_cost"])
-            mean_global_cost = mean(costs)
-            mean_metrics = {}
-            for key in metric_names:
-                values = []
-                for item in metrics:
-                    values.append(getattr(item, key))
-                mean_metrics[key] = mean(values)
-        summary.append({
-            "policy": name, "runs": len(runs), "completed_runs": len(complete),
-            "truncated_runs": len(runs) - len(complete),
-            "mean_global_cost": mean_global_cost,
-            "mean_metrics": mean_metrics,
-        })
+    summary = summarize_results(results, cases)
     report = {"status": "finished", "algorithm": algorithm, "checkpoint": str(checkpoint), "model_sha256": context["model_sha256"],
-              "test_seeds": seeds, "deterministic": not args.explore,
+              "test_seeds": seeds, **mode,
               "artifact_context": context, "optimized_weights_source": optimized_source,
               "summary": summary, "runs": results,
               "elapsed_seconds": perf_counter() - started_at}

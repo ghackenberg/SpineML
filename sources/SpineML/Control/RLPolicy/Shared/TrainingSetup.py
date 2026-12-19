@@ -30,7 +30,8 @@ from .RLReward import RLReward
 
 
 _ENVIRONMENT_DEFAULTS = {
-    "max_simulation_time": 10_000.0,  # Zeitgrenze der Simulation in simulierten Stunden.
+    # Fallback für direkte API-Nutzung/alte Kontexte; neue Trainings überschreiben ihn durch die Heuristikkalibrierung.
+    "max_simulation_time": 10_000.0,
     "response_timeout": 120.0,  # Höchstens 120 reale Sekunden auf Nachricht oder Threadende warten; bei Erfolg sofort weiter.
 }
 
@@ -84,13 +85,61 @@ def _validated_seeds(seeds: Iterable[int]) -> tuple[int, ...]:
     return tuple(validated)
 
 
-# Führt Standardheuristik-Läufe aus und berechnet die Mittelwerte der vier Zeitkennzahlen als Referenzwerte; Quoten benötigen keine Zeitreferenz.
+def _checked_limit_safety_factor(value) -> float:
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or value <= 1):
+        raise ValueError("Der Sicherheitsfaktor für die Zeitgrenze muss endlich und größer als 1 sein.")
+    return float(value)
+
+
+def calibrated_simulation_time_limit(run_statistics: Iterable[Mapping], *, safety_factor=2.0) -> dict:
+    """Leitet aus vollständigen Heuristikläufen eine Zeitgrenze mit dokumentierter Reserve ab."""
+    factor = _checked_limit_safety_factor(safety_factor)
+    records = []
+    for source in run_statistics:
+        if not isinstance(source, Mapping):
+            raise ValueError("Die Zeitkalibrierung benötigt Messdaten vollständiger Heuristikläufe.")
+        seed = _validated_seeds((source.get("seed"),))[0]
+        unfinished = source.get("unfinished_jobs")
+        if (source.get("completed") is not True or isinstance(unfinished, bool)
+                or not isinstance(unfinished, Integral) or unfinished != 0):
+            raise ValueError("Unvollständige Heuristikläufe dürfen keine Zeitgrenze kalibrieren.")
+        end_time = source.get("simulation_end_time")
+        elapsed = source.get("elapsed_seconds")
+        for name, value in (("simulation_end_time", end_time), ("elapsed_seconds", elapsed)):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value < 0):
+                raise ValueError(f"Ungültiger Messwert {name} für die Zeitkalibrierung.")
+        records.append({"seed": seed, "simulation_end_time": float(end_time),
+                        "elapsed_seconds": float(elapsed), "completed": True, "unfinished_jobs": 0})
+    seeds = [record["seed"] for record in records]
+    if len(seeds) < 2 or len(set(seeds)) != len(seeds):
+        raise ValueError("Die automatische Zeitgrenze benötigt mindestens zwei unterschiedliche Heuristik-Seeds.")
+    end_times = [record["simulation_end_time"] for record in records]
+    maximum = max(end_times)
+    scaled_limit = maximum * factor
+    if not math.isfinite(scaled_limit) or maximum <= 0:
+        raise ValueError("Aus den Simulationsendzeiten kann keine endliche positive Zeitgrenze berechnet werden.")
+    # env.run(till=...) erwartet einen absoluten Zeitpunkt; kein Mittelwert und keine Makespan-Dauer.
+    limit = float(math.ceil(scaled_limit))
+    return {
+        "method": "ceil(max(simulation_end_time) * safety_factor)",
+        "time_unit": "hours", "seeds": seeds, "sample_count": len(records),
+        "safety_factor": factor, "observed_min_simulation_end_time": min(end_times),
+        "observed_max_simulation_end_time": maximum, "max_simulation_time": limit,
+        "run_statistics": records,
+        "interpretation": "Empirische Sicherheitsgrenze mit Reserve, keine garantierte Laufzeitobergrenze.",
+    }
+
+
+# Berechnet Zeitreferenzen aus vollständigen Heuristikläufen und optional die Episodenzeitgrenze aus deren längster Endzeit plus Reserve.
 def calibrate_references(
     model_file: str | Path,
     seeds: Iterable[int],
     *,
     global_evaluation: GlobalSimulationEvaluation | None = None,
     progress: Callable[[int], None] | None = None,
+    limit_safety_factor: float | None = 2.0,
 ) -> tuple[GlobalSimulationEvaluation, dict]:
 
 
@@ -102,6 +151,12 @@ def calibrate_references(
     
     
     seeds = _validated_seeds(seeds)
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("Heuristik-Seeds dürfen keine Duplikate enthalten.")
+    if limit_safety_factor is not None:
+        limit_safety_factor = _checked_limit_safety_factor(limit_safety_factor)
+        if len(seeds) < 2:
+            raise ValueError("Die automatische Zeitgrenze benötigt mindestens zwei unterschiedliche Heuristik-Seeds.")
     if global_evaluation is None:
         weights = load_app_configuration()["global_weights"]
     else:
@@ -118,11 +173,13 @@ def calibrate_references(
     runner = SimulationRunner(layout, scenario)
     policy_factory = HeuristicPolicyFactory()
     metrics_by_seed = []
+    run_statistics = []
     
     for seed in seeds:
         if progress is not None:
             progress(seed)
         metrics_by_seed.append(runner.run_policy(policy_factory(seed), seed))
+        run_statistics.append(dict(runner.last_run_statistics))
     
     
   
@@ -137,14 +194,20 @@ def calibrate_references(
         metric_reports.append({"seed": seed, "metrics": asdict(metrics)})
     
     
-    return evaluation, {
+    report = {
         "seeds": list(seeds),
         "reference_values": references,
         "global_weights": asdict(evaluation.weights),
         "heuristic_weights": asdict(policy_factory.weights),
         "metrics_by_seed": metric_reports,
         "elapsed_seconds": perf_counter() - started_at,
+        "run_statistics": run_statistics,
     }
+    if limit_safety_factor is not None:
+        report["limit_calibration"] = calibrated_simulation_time_limit(
+            run_statistics, safety_factor=limit_safety_factor,
+        )
+    return evaluation, report
 
 
 
@@ -305,8 +368,12 @@ def validate_training_context(
             raise ValueError("Der Checkpoint-Kontext muss alle Environment-Einstellungen enthalten.")
         saved_config = _environment_config(saved_config)
         saved_model = context["model_file"]
-        if not isinstance(saved_model, str) or not Path(saved_model).is_absolute():
-            raise ValueError("Der Checkpoint-Kontext muss den aufgelösten absoluten Modellpfad enthalten.")
+        if not isinstance(saved_model, str) or not saved_model.strip() or "\x00" in saved_model:
+            raise ValueError("Der Checkpoint-Kontext muss einen gültigen Modellpfad enthalten.")
+        # Veröffentlichte Modelle können einen relativen, portablen Pfad enthalten.
+        # Ein explizites --model wählt die lokale Datei; ihr SHA256 bleibt Pflicht.
+        if model_file is None and not Path(saved_model).is_absolute():
+            raise ValueError("Ein relativer gespeicherter Modellpfad benötigt eine explizite lokale Datei über --model.")
         selected_model = saved_model
         if model_file is not None:
             selected_model = model_file

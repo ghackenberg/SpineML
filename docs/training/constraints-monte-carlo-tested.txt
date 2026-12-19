@@ -1,0 +1,11 @@
+# Getestete Kernpakete, Windows / Python 3.12, Stand 20.12.2026.
+# Keine vollständige Lockdatei und keine Hardware-Kompatibilitätsgarantie.
+# CUDA-PyTorch zuerst gemäß NEW_PC_SETUP.md aus dem cu126-Index installieren.
+# ==2.8.0 akzeptiert dabei die lokal markierte Wheel-Version 2.8.0+cu126.
+torch==2.8.0
+tianshou==2.0.1
+gymnasium==1.4.0
+salabim==26.0.9
+numpy==2.5.4
+greenlet==3.5.6
+cloudpickle==3.1.2

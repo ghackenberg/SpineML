@@ -11,6 +11,8 @@ from uuid import uuid4
 
 
 _ALGORITHMS = {"TianshouREINFORCE": "monte-carlo"}
+# Der Kalibrierungsfaktor steht im signierten Baseline-Bericht, nicht hier:
+# So bleiben auch alte Manifeste ohne diesen neuen Parameter unverändert fortsetzbar.
 _SETTINGS = (
     "algorithm", "episodes", "workers", "train_seeds", "baseline_seeds",
     "evaluation_seeds", "seed", "max_simulation_time", "device", "batch_size",

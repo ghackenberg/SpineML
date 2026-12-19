@@ -112,6 +112,7 @@ def main() -> None:
     evaluation, baseline_report = calibrate_references(
         model_path, baseline_seeds, global_evaluation=evaluation,
         progress=lambda seed: print(f"  Baseline mit Seed {seed} ...", flush=True),
+        limit_safety_factor=None,  # Dieser Umgebungs-Prüfbefehl verwendet seine eigene explizite Zeitvorgabe.
     )
     baseline_seconds = baseline_report["elapsed_seconds"]
     print(f"Baseline abgeschlossen nach {baseline_seconds:.3f} s.", flush=True)

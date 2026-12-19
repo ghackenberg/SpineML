@@ -4121,3 +4121,7 @@ Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
   die Bausteine.
 - [`MonteCarloModel.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py):
   `learn()` wiederholt die Episodensammlung und die anschließende Lernphase.
+
+## Trainierte Monte-Carlo-Netze
+
+[Modelle, Trainingsberichte und Checkpoints für Example 5](trained_models/monte-carlo/README.md)

@@ -1,0 +1,7 @@
+['.\\.venv\\Scripts\\python.exe', '-u', 'sources/tools/evaluate_rl_policy.py', '--run-dir', 'rl_runs\\downloaded_weights\\monte-carlo-testgewichte-20261215', '--model', 'sources/examples/normal/example-5.py', '--seeds', '49', '50', '--skip-comparisons']
+RL (Tianshou REINFORCE), Seed 49: abgeschlossen=False, Reward=-1.00000, Kosten=13.23197
+RL (Tianshou REINFORCE), Seed 50: abgeschlossen=False, Reward=-1.00000, Kosten=13.23197
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): 0/2 abgeschlossen, mittlere Kosten=nicht verfügbar
+Bericht: .\rl_runs\downloaded_weights\monte-carlo-testgewichte-20261215\evaluation.json

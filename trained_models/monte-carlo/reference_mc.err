@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File ".\sources\tools\evaluate_rl_policy.py", line 287, in <module>
+    main()
+  File ".\sources\tools\evaluate_rl_policy.py", line 65, in main
+    | set(manifest.get("validation_seeds", [])))
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'NoneType' object is not iterable

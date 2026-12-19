@@ -1,0 +1,2171 @@
+{
+  "algorithm": "TianshouREINFORCE",
+  "policy_class": "MonteCarloPolicy",
+  "checkpoint_file": "model.pt",
+  "artifact_context": {
+    "schema_version": 6,
+    "model_file": ".\\sources\\examples\\normal\\example-5.py",
+    "model_sha256": "ad6c06087b0b6e05acd06922c235f14a27222385a049e4874c8232c535548bdb",
+    "global_weights": {
+      "makespan": 5.0,
+      "total_tardiness": 4.0,
+      "total_transport_time": 1.0,
+      "tool_change_time": 1.0,
+      "rework_job_penalty": 3.0,
+      "scrap_job_penalty": 4.0,
+      "downgrade_job_penalty": 3.0
+    },
+    "baseline_reference_values": {
+      "makespan": 746.8183793251992,
+      "total_tardiness": 7181.938123324726,
+      "total_transport_time": 888.5705195961564,
+      "tool_change_time": 121.46774584225844
+    },
+    "environment": {
+      "max_simulation_time": 10000.0,
+      "response_timeout": 120.0,
+      "max_actions": 37,
+      "max_entities": 43,
+      "max_stores": 35,
+      "max_operations": 12,
+      "max_products": 8,
+      "max_tools": 5,
+      "max_config_machines": 12,
+      "max_corridors": 3,
+      "max_layouts": 1,
+      "max_orders": 8,
+      "max_scenarios": 1,
+      "max_jobs": 24,
+      "max_routes": 3024,
+      "max_route_steps": 3
+    },
+    "observation_schema": {
+      "context": {
+        "time": "float",
+        "current_object_id": {
+          "value": {
+            "id_from": "objects"
+          },
+          "allow_none": true,
+          "none_means": "Reiner Snapshot ohne aktuelle Aktionsentscheidung."
+        },
+        "policy_trigger_sender_ids": {
+          "value": {
+            "members_from": "objects",
+            "max_length": "max_entities"
+          },
+          "allow_missing": true,
+          "missing_means": "Für diesen Snapshot wurden keine auslösenden Objekte mitgeliefert."
+        }
+      },
+      "entities": {
+        "objects": {
+          "object_type": {
+            "value": [
+              "order_job",
+              "main_robot",
+              "corridor_arm_robot",
+              "machine"
+            ],
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "object_id": {
+            "value": {
+              "id_from": "objects"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "time": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "is_waiting_for_action": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "job_id": {
+            "value": {
+              "id_from": "objects"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "number": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "layout_id": {
+            "value": {
+              "id_from": "layouts"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "scenario_id": {
+            "value": {
+              "id_from": "scenarios"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "order_id": {
+            "value": {
+              "id_from": "orders"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "start_store_id": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "target_product_type_id": {
+            "value": {
+              "id_from": "products"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "target_product_length": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "target_product_width": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "target_product_depth": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "target_product_weight": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "quantity": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "earliest_start_time": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "latest_end_time": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "released": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "downgraded": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "downgrade_product_type_id": {
+            "value": {
+              "value": {
+                "id_from": "products"
+              },
+              "allow_none": true,
+              "none_means": "Job wurde nicht herabgestuft."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "queue_priority": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_count": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "rework_count": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "scrap_count": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "processing_state": {
+            "value": {
+              "id_from": "products",
+              "special_values": [
+                "unconfigured",
+                "defect"
+              ]
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "processing_product_type_id": {
+            "value": {
+              "value": {
+                "id_from": "products"
+              },
+              "allow_none": true,
+              "none_means": "Noch kein regulärer Produktzustand gesetzt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "general_state": {
+            "value": [
+              "intact",
+              "defect",
+              "scrap"
+            ],
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "due_state": {
+            "value": {
+              "value": [
+                "on-time",
+                "late"
+              ],
+              "allow_none": true,
+              "none_means": "Terminstatus noch nicht durch die Abschlussaktion gesetzt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_detected_time": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Kein Defekt registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_operation_id": {
+            "value": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_none": true,
+              "none_means": "Keine defektverursachende Operation registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_operation_duration": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Keine defektverursachende Operation registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_operation_consumed_life_units": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Keine defektverursachende Operation registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_machine_id": {
+            "value": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_none": true,
+              "none_means": "Keine defektverursachende Maschine registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_product_state_before": {
+            "value": {
+              "value": {
+                "id_from": "products"
+              },
+              "allow_none": true,
+              "none_means": "Kein Eingangsprodukt eines Defekts registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_product_state_target": {
+            "value": {
+              "value": {
+                "id_from": "products"
+              },
+              "allow_none": true,
+              "none_means": "Kein Zielprodukt eines Defekts registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_severity": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Kein Defektschweregrad registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_recovery_strategy": {
+            "value": {
+              "value": [
+                "rework_on_defect_machine",
+                "rework_on_alternative_machine",
+                "downgrade",
+                "scrap"
+              ],
+              "allow_none": true,
+              "none_means": "Noch keine Defektstrategie ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "recovery_in_progress": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "completed_time": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Job noch nicht abgeschlossen."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "location": {
+            "value": {
+              "id_from": "locations"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "selected_operation_id": {
+            "value": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_none": true,
+              "none_means": "Keine nächste Operation ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "selected_machine_id": {
+            "value": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "x": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "y": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "z": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_summary": {
+            "value": {
+              "value": {
+                "job_id": {
+                  "id_from": "objects"
+                },
+                "order_name": {
+                  "id_from": "orders"
+                },
+                "number": "float",
+                "processing_state": {
+                  "id_from": "products",
+                  "special_values": [
+                    "unconfigured",
+                    "defect"
+                  ]
+                },
+                "processing_product_type_id": {
+                  "value": {
+                    "id_from": "products"
+                  },
+                  "allow_none": true,
+                  "none_means": "Noch kein regulärer Produktzustand gesetzt."
+                },
+                "general_state": [
+                  "intact",
+                  "defect",
+                  "scrap"
+                ],
+                "target_product_type_name": {
+                  "id_from": "products"
+                },
+                "target_product_weight": "float",
+                "earliest_start_time": "float",
+                "latest_end_time": "float",
+                "released": "bool",
+                "downgraded": "bool",
+                "queue_priority": "float",
+                "defect_count": "float",
+                "rework_count": "float",
+                "scrap_count": "float",
+                "selected_operation_id": {
+                  "value": {
+                    "id_from": "operations"
+                  },
+                  "allow_none": true,
+                  "none_means": "Keine nächste Operation ausgewählt."
+                },
+                "selected_machine_id": {
+                  "value": {
+                    "id_from": "machines"
+                  },
+                  "allow_none": true,
+                  "none_means": "Keine nächste Maschine ausgewählt."
+                },
+                "completed_time": {
+                  "value": "float",
+                  "allow_none": true,
+                  "none_means": "Job noch nicht abgeschlossen."
+                },
+                "due_state": {
+                  "value": [
+                    "on-time",
+                    "late"
+                  ],
+                  "allow_none": true,
+                  "none_means": "Terminstatus noch nicht durch die Abschlussaktion gesetzt."
+                }
+              },
+              "allow_none": true,
+              "none_means": "Objekt hat aktuell keinen Job."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_id": {
+            "value": {
+              "value": {
+                "id_from": "objects"
+              },
+              "allow_none": true,
+              "none_means": "Objekt hat aktuell keinen Job."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_queue_priority": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Objekt hat aktuell keinen Job."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_processing_state": {
+            "value": {
+              "value": {
+                "id_from": "products",
+                "special_values": [
+                  "unconfigured",
+                  "defect"
+                ]
+              },
+              "allow_none": true,
+              "none_means": "Objekt hat aktuell keinen Job."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_general_state": {
+            "value": {
+              "value": [
+                "intact",
+                "defect",
+                "scrap"
+              ],
+              "allow_none": true,
+              "none_means": "Objekt hat aktuell keinen Job."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_operation_id": {
+            "value": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_none": true,
+              "none_means": "Keine nächste Operation für den aktuellen Job ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_machine_id": {
+            "value": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine für den aktuellen Job ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "storage_in_time": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "storage_out_time": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "move_state": {
+            "value": [
+              "waiting",
+              "idle",
+              "moving_x",
+              "moving_y",
+              "moving_z"
+            ],
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "load_state": {
+            "value": [
+              "empty",
+              "loaded"
+            ],
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "is_loaded": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "is_empty": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "is_moving": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "movement_speed": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "movement_speed_multiplier": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "effective_movement_speed": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_defect_operation_id": {
+            "value": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_none": true,
+              "none_means": "Kein Job oder keine defektverursachende Operation registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_defect_machine_id": {
+            "value": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_none": true,
+              "none_means": "Kein Job oder keine defektverursachende Maschine registriert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_selected_operation_id": {
+            "value": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_none": true,
+              "none_means": "Kein Job oder keine nächste Operation ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "current_job_selected_machine_id": {
+            "value": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_none": true,
+              "none_means": "Kein Job oder keine nächste Maschine ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "store_positions_by_id": {
+            "value": {
+              "keys_from": "stores",
+              "values": {
+                "x": "float",
+                "y": "float",
+                "z": "float"
+              },
+              "max_length": "max_stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_corridor_index": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine mit Zielkorridor ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_corridor_id": {
+            "value": {
+              "value": {
+                "id_from": "corridors"
+              },
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine mit Zielkorridor ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_machine_side": {
+            "value": {
+              "value": [
+                "left",
+                "right"
+              ],
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine mit Korridorseite ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "end_store_id": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "start_storage": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "end_storage": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "corridor_storages": {
+            "value": {
+              "items": {
+                "corridor_index": "float",
+                "corridor_id": {
+                  "id_from": "corridors"
+                },
+                "main": {
+                  "id_from": "stores"
+                },
+                "left": {
+                  "id_from": "stores"
+                },
+                "right": {
+                  "id_from": "stores"
+                }
+              },
+              "max_length": "max_corridors"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "robot_name": {
+            "value": {
+              "id_from": "robot_names"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "corridor_id": {
+            "value": {
+              "id_from": "corridors"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "direction": {
+            "value": [
+              "left",
+              "right"
+            ],
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "machine_names": {
+            "value": {
+              "items": {
+                "id_from": "machines"
+              },
+              "max_length": "max_config_machines"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_machine_index": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine im eigenen Korridorarm ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_machine_in_arm_side": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_machine_same_corridor": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "store_in_id": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "store_other_arm_input_id": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "store_main_id": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "sim_corridor_store_arm_input": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "sim_corridor_store_other_arm_input": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "sim_corridor_store_main": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "machine_storages": {
+            "value": {
+              "items": {
+                "machine_index": "float",
+                "machine_name": {
+                  "id_from": "machines"
+                },
+                "sim_machine_id": {
+                  "id_from": "objects"
+                },
+                "input": {
+                  "id_from": "stores"
+                },
+                "output": {
+                  "id_from": "stores"
+                }
+              },
+              "max_length": "max_config_machines"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "machine_name": {
+            "value": {
+              "id_from": "machines"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "machine_type_id": {
+            "value": {
+              "id_from": "machine_types"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "left": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "state": {
+            "value": [
+              "waiting",
+              "blocked",
+              "unmounting",
+              "mounting",
+              "working",
+              "returning"
+            ],
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "processing_speed_factor": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "processing_variation": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "defect_probability": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "is_idle": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "has_current_job": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "can_process_current_job": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "mounted_tool_type_id": {
+            "value": {
+              "value": {
+                "id_from": "tools"
+              },
+              "allow_none": true,
+              "none_means": "Kein reguläres Werkzeug montiert."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "dummy_tool_mounted": {
+            "value": "bool",
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "tool_type_names": {
+            "value": {
+              "items": {
+                "id_from": "tools"
+              },
+              "max_length": "max_tools"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "remaining_life_units_by_tool": {
+            "value": {
+              "keys_from": "tools",
+              "values": "float",
+              "max_length": "max_tools"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "next_machine_is_this_machine": {
+            "value": {
+              "value": "bool",
+              "allow_none": true,
+              "none_means": "Keine nächste Maschine für den aktuellen Job ausgewählt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "required_tool_type_id": {
+            "value": {
+              "value": {
+                "id_from": "tools"
+              },
+              "allow_none": true,
+              "none_means": "Keine nächste Operation ausgewählt; kein Werkzeugbedarf bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "required_tool_mount_time": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Kein Werkzeugbedarf für eine nächste Operation bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "required_tool_unmount_time": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Kein Werkzeugbedarf für eine nächste Operation bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "consumed_life_units": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Keine nächste Operation ausgewählt; kein Werkzeugverbrauch bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "remaining_life_units_before_operation": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Kein Werkzeugbedarf für eine nächste Operation bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "required_tool_total_life_units": {
+            "value": {
+              "value": "float",
+              "allow_none": true,
+              "none_means": "Kein Werkzeugbedarf für eine nächste Operation bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "has_enough_tool_life": {
+            "value": {
+              "value": "bool",
+              "allow_none": true,
+              "none_means": "Kein Werkzeugbedarf für eine nächste Operation bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "needs_tool_change": {
+            "value": {
+              "value": "bool",
+              "allow_none": true,
+              "none_means": "Kein Werkzeugbedarf für eine nächste Operation bestimmt."
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "input_storage": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          },
+          "output_storage": {
+            "value": {
+              "id_from": "stores"
+            },
+            "allow_missing": true,
+            "missing_means": "Feld gehört nicht zum Typ dieser Objektzeile."
+          }
+        },
+        "objects_mask": "bool",
+        "stores": {
+          "store_id": {
+            "id_from": "stores"
+          },
+          "count": "float",
+          "capacity": "float",
+          "available_capacity": "float",
+          "is_empty": "bool",
+          "has_items": "bool",
+          "has_capacity": "bool",
+          "job_summaries": {
+            "items": {
+              "job_id": {
+                "id_from": "objects"
+              },
+              "order_name": {
+                "id_from": "orders"
+              },
+              "number": "float",
+              "processing_state": {
+                "id_from": "products",
+                "special_values": [
+                  "unconfigured",
+                  "defect"
+                ]
+              },
+              "processing_product_type_id": {
+                "value": {
+                  "id_from": "products"
+                },
+                "allow_none": true,
+                "none_means": "Noch kein regulärer Produktzustand gesetzt."
+              },
+              "general_state": [
+                "intact",
+                "defect",
+                "scrap"
+              ],
+              "target_product_type_name": {
+                "id_from": "products"
+              },
+              "target_product_weight": "float",
+              "earliest_start_time": "float",
+              "latest_end_time": "float",
+              "released": "bool",
+              "downgraded": "bool",
+              "queue_priority": "float",
+              "defect_count": "float",
+              "rework_count": "float",
+              "scrap_count": "float",
+              "selected_operation_id": {
+                "value": {
+                  "id_from": "operations"
+                },
+                "allow_none": true,
+                "none_means": "Keine nächste Operation ausgewählt."
+              },
+              "selected_machine_id": {
+                "value": {
+                  "id_from": "machines"
+                },
+                "allow_none": true,
+                "none_means": "Keine nächste Maschine ausgewählt."
+              },
+              "completed_time": {
+                "value": "float",
+                "allow_none": true,
+                "none_means": "Job noch nicht abgeschlossen."
+              },
+              "due_state": {
+                "value": [
+                  "on-time",
+                  "late"
+                ],
+                "allow_none": true,
+                "none_means": "Terminstatus noch nicht durch die Abschlussaktion gesetzt."
+              }
+            },
+            "max_length": "max_jobs"
+          },
+          "job_ids": {
+            "items": {
+              "id_from": "objects"
+            },
+            "max_length": "max_jobs"
+          },
+          "job_queue_priorities": {
+            "items": "float",
+            "max_length": "max_jobs"
+          },
+          "job_processing_states": {
+            "items": {
+              "id_from": "products",
+              "special_values": [
+                "unconfigured",
+                "defect"
+              ]
+            },
+            "max_length": "max_jobs"
+          },
+          "job_general_states": {
+            "items": [
+              "intact",
+              "defect",
+              "scrap"
+            ],
+            "max_length": "max_jobs"
+          },
+          "job_due_states": {
+            "items": {
+              "value": [
+                "on-time",
+                "late"
+              ],
+              "allow_none": true,
+              "none_means": "Terminstatus des Jobs noch nicht gesetzt."
+            },
+            "max_length": "max_jobs"
+          }
+        },
+        "stores_mask": "bool",
+        "products": {
+          "product_type_id": {
+            "id_from": "products"
+          },
+          "length": "float",
+          "width": "float",
+          "depth": "float",
+          "weight": "float"
+        },
+        "products_mask": "bool",
+        "operations": {
+          "operation_id": {
+            "id_from": "operations"
+          },
+          "duration": "float",
+          "consumed_life_units": "float",
+          "machine_type_id": {
+            "id_from": "machine_types"
+          },
+          "tool_type_id": {
+            "id_from": "tools"
+          },
+          "consumes_product_type_id": {
+            "id_from": "products"
+          },
+          "produces_product_type_id": {
+            "id_from": "products"
+          }
+        },
+        "operations_mask": "bool",
+        "machines": {
+          "machine_id": {
+            "id_from": "machines"
+          },
+          "machine_type_id": {
+            "id_from": "machine_types"
+          },
+          "corridor_id": {
+            "id_from": "corridors"
+          },
+          "layout_id": {
+            "id_from": "layouts"
+          },
+          "left": "bool",
+          "input_storage_capacity": "float",
+          "output_storage_capacity": "float",
+          "defect_probability": {
+            "value": "float",
+            "allow_none": true,
+            "none_means": "Wahrscheinlichkeit wird pro Maschine und Simulations-Seed automatisch bestimmt."
+          },
+          "dummy_tool_mount_time": "float",
+          "dummy_tool_unmount_time": "float",
+          "tool_type_ids": {
+            "items": {
+              "id_from": "tools"
+            },
+            "max_length": "max_tools"
+          }
+        },
+        "machines_mask": "bool",
+        "tools": {
+          "tool_type_id": {
+            "id_from": "tools"
+          },
+          "mount_time": "float",
+          "unmount_time": "float",
+          "total_life_units": "float"
+        },
+        "tools_mask": "bool",
+        "corridors": {
+          "corridor_id": {
+            "id_from": "corridors"
+          },
+          "layout_id": {
+            "id_from": "layouts"
+          },
+          "storage_capacity": "float",
+          "storage_out_time": "float",
+          "storage_in_time": "float",
+          "machine_ids": {
+            "items": {
+              "id_from": "machines"
+            },
+            "max_length": "max_config_machines"
+          }
+        },
+        "corridors_mask": "bool",
+        "layouts": {
+          "layout_id": {
+            "id_from": "layouts"
+          },
+          "storage_capacity": "float",
+          "storage_out_time": "float",
+          "storage_in_time": "float",
+          "corridor_ids": {
+            "items": {
+              "id_from": "corridors"
+            },
+            "max_length": "max_corridors"
+          }
+        },
+        "layouts_mask": "bool",
+        "orders": {
+          "order_id": {
+            "id_from": "orders"
+          },
+          "scenario_id": {
+            "id_from": "scenarios"
+          },
+          "product_type_id": {
+            "id_from": "products"
+          },
+          "quantity": "float",
+          "earliest_start_time": "float",
+          "latest_end_time": "float"
+        },
+        "orders_mask": "bool",
+        "scenarios": {
+          "scenario_id": {
+            "id_from": "scenarios"
+          },
+          "order_ids": {
+            "items": {
+              "id_from": "orders"
+            },
+            "max_length": "max_orders"
+          }
+        },
+        "scenarios_mask": "bool",
+        "configuration_maxima": {
+          "operation_duration": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Für diese Maximalwertbildung sind keine Produkte beziehungsweise Operationen konfiguriert."
+          },
+          "operation_tool_consumption": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Für diese Maximalwertbildung sind keine Produkte beziehungsweise Operationen konfiguriert."
+          },
+          "product_weight": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Für diese Maximalwertbildung sind keine Produkte beziehungsweise Operationen konfiguriert."
+          },
+          "product_volume": {
+            "value": "float",
+            "allow_missing": true,
+            "missing_means": "Für diese Maximalwertbildung sind keine Produkte beziehungsweise Operationen konfiguriert."
+          }
+        },
+        "configuration_maxima_mask": "bool",
+        "selected_actions": {
+          "target_id": {
+            "id_from": "objects"
+          },
+          "action_type": [
+            "release_job",
+            "wait_job",
+            "complete_job",
+            "job_rework_on_alternative_machine",
+            "job_rework_on_defect_machine",
+            "job_scrap",
+            "downgrade_product",
+            "pick_main_robot",
+            "place_main_robot",
+            "wait_main_robot",
+            "pick_corridor_arm_robot",
+            "place_corridor_arm_robot",
+            "wait_corridor_arm_robot",
+            "pick_machine_job",
+            "process_machine_job",
+            "wait_machine"
+          ],
+          "payload": {
+            "target_type": {
+              "value": [
+                "start_storage",
+                "end_storage",
+                "sim_corridor_store_arm_input",
+                "sim_corridor_store_other_arm_input",
+                "sim_corridor_store_main",
+                "machine_input_storage",
+                "machine_output_storage"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "target_store_id": {
+              "value": {
+                "id_from": "stores"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "selected_job_id": {
+              "value": {
+                "id_from": "objects"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "queue_priority": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "storage_in_time": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "storage_out_time": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "selected_operation_id": {
+              "value": {
+                "value": {
+                  "id_from": "operations"
+                },
+                "allow_none": true,
+                "none_means": "Ausschuss oder Herabstufung löscht die bisherige Operation."
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "selected_machine_id": {
+              "value": {
+                "value": {
+                  "id_from": "machines"
+                },
+                "allow_none": true,
+                "none_means": "Ausschuss oder Herabstufung löscht die bisherige Maschine."
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "processing_state": {
+              "value": {
+                "id_from": "products",
+                "special_values": [
+                  "unconfigured",
+                  "defect"
+                ]
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "defect_recovery_strategy": {
+              "value": [
+                "rework_on_defect_machine",
+                "rework_on_alternative_machine",
+                "downgrade",
+                "scrap"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "general_state": {
+              "value": [
+                "intact",
+                "defect",
+                "scrap"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "downgraded": {
+              "value": "bool",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "downgrade_product_type_id": {
+              "value": {
+                "id_from": "products"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "due_state": {
+              "value": [
+                "on-time",
+                "late"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "finish_process": {
+              "value": "bool",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "release_time": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "released": {
+              "value": "bool",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "sim_corridor_id": {
+              "value": {
+                "id_from": "corridors"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "corridor_index": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "sim_machine_id": {
+              "value": {
+                "id_from": "objects"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "machine_index": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "operation_id": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "planned_machine_id": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "tool_type_id": {
+              "value": {
+                "id_from": "tools"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "total_life_units": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "consumed_life_units": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "remaining_life_units_before_operation": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "tool_setup_action": {
+              "value": [
+                "unmount_dummy_tool_and_mount_tool",
+                "unmount_and_mount_tool",
+                "replace_tool_same_type",
+                "keep_tool"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            }
+          }
+        },
+        "selected_actions_mask": "bool",
+        "routes": {
+          "job_id": {
+            "id_from": "objects"
+          },
+          "operation_sequence": {
+            "items": {
+              "id_from": "operations"
+            },
+            "max_length": "max_route_steps"
+          },
+          "machine_sequence": {
+            "items": {
+              "id_from": "machines"
+            },
+            "max_length": "max_route_steps"
+          },
+          "remaining_operation_count": "float",
+          "remaining_machine_count": "float"
+        },
+        "routes_mask": "bool"
+      },
+      "candidates": {
+        "features": {
+          "action_type": [
+            "release_job",
+            "wait_job",
+            "complete_job",
+            "job_rework_on_alternative_machine",
+            "job_rework_on_defect_machine",
+            "job_scrap",
+            "downgrade_product",
+            "pick_main_robot",
+            "place_main_robot",
+            "wait_main_robot",
+            "pick_corridor_arm_robot",
+            "place_corridor_arm_robot",
+            "wait_corridor_arm_robot",
+            "pick_machine_job",
+            "process_machine_job",
+            "wait_machine"
+          ],
+          "payload": {
+            "target_type": {
+              "value": [
+                "start_storage",
+                "end_storage",
+                "sim_corridor_store_arm_input",
+                "sim_corridor_store_other_arm_input",
+                "sim_corridor_store_main",
+                "machine_input_storage",
+                "machine_output_storage"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "target_store_id": {
+              "value": {
+                "id_from": "stores"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "selected_job_id": {
+              "value": {
+                "id_from": "objects"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "queue_priority": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "storage_in_time": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "storage_out_time": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "selected_operation_id": {
+              "value": {
+                "value": {
+                  "id_from": "operations"
+                },
+                "allow_none": true,
+                "none_means": "Ausschuss oder Herabstufung löscht die bisherige Operation."
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "selected_machine_id": {
+              "value": {
+                "value": {
+                  "id_from": "machines"
+                },
+                "allow_none": true,
+                "none_means": "Ausschuss oder Herabstufung löscht die bisherige Maschine."
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "processing_state": {
+              "value": {
+                "id_from": "products",
+                "special_values": [
+                  "unconfigured",
+                  "defect"
+                ]
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "defect_recovery_strategy": {
+              "value": [
+                "rework_on_defect_machine",
+                "rework_on_alternative_machine",
+                "downgrade",
+                "scrap"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "general_state": {
+              "value": [
+                "intact",
+                "defect",
+                "scrap"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "downgraded": {
+              "value": "bool",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "downgrade_product_type_id": {
+              "value": {
+                "id_from": "products"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "due_state": {
+              "value": [
+                "on-time",
+                "late"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "finish_process": {
+              "value": "bool",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "release_time": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "released": {
+              "value": "bool",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "sim_corridor_id": {
+              "value": {
+                "id_from": "corridors"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "corridor_index": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "sim_machine_id": {
+              "value": {
+                "id_from": "objects"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "machine_index": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "operation_id": {
+              "value": {
+                "id_from": "operations"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "planned_machine_id": {
+              "value": {
+                "id_from": "machines"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "tool_type_id": {
+              "value": {
+                "id_from": "tools"
+              },
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "total_life_units": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "consumed_life_units": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "remaining_life_units_before_operation": {
+              "value": "float",
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            },
+            "tool_setup_action": {
+              "value": [
+                "unmount_dummy_tool_and_mount_tool",
+                "unmount_and_mount_tool",
+                "replace_tool_same_type",
+                "keep_tool"
+              ],
+              "allow_missing": true,
+              "missing_means": "Dieses Payload-Feld wird für diese Aktion nicht verwendet."
+            }
+          }
+        },
+        "mask": "bool"
+      }
+    }
+  },
+  "baseline": {
+    "seeds": [
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "reference_values": {
+      "makespan": 746.8183793251992,
+      "total_tardiness": 7181.938123324726,
+      "total_transport_time": 888.5705195961564,
+      "tool_change_time": 121.46774584225844
+    },
+    "global_weights": {
+      "makespan": 5.0,
+      "total_tardiness": 4.0,
+      "total_transport_time": 1.0,
+      "tool_change_time": 1.0,
+      "rework_job_penalty": 3.0,
+      "scrap_job_penalty": 4.0,
+      "downgrade_job_penalty": 3.0
+    },
+    "heuristic_weights": {
+      "complete_job_weight": 1.0,
+      "wait_action_weight": 0.1,
+      "queue_priority_weight": 0.4,
+      "pick_source_storage_time_weight": 0.1,
+      "pick_short_transport_time_weight": 0.3,
+      "machine_pick_operation_duration_weight": 0.15,
+      "machine_pick_tool_match_weight": 0.15,
+      "machine_pick_tool_reserve_weight": 0.1,
+      "target_store_free_capacity_weight": 0.2,
+      "place_target_storage_time_weight": 0.15,
+      "place_short_transport_time_weight": 0.25,
+      "place_machine_queue_length_weight": 0.25,
+      "place_operation_duration_weight": 0.15,
+      "release_edd_weight": 0.7,
+      "release_average_route_duration_weight": 0.3,
+      "defect_recovery_machine_queue_length_weight": 0.3,
+      "defect_recovery_transport_time_weight": 0.2,
+      "defect_recovery_tool_match_weight": 0.2,
+      "defect_recovery_tool_reserve_weight": 0.2,
+      "product_downgrade_defect_severity_weight": 0.5,
+      "wait_defect_job_weight": 0.2,
+      "deadline_reached_downgrade_bonus_weight": 0.5,
+      "deadline_missed_wait_penalty_weight": 0.2,
+      "rework_defect_machine_deadline_penalty_weight": 0.5,
+      "rework_alternative_machine_deadline_penalty_weight": 0.5
+    },
+    "metrics_by_seed": [
+      {
+        "seed": 31,
+        "metrics": {
+          "makespan": 735.8392436945422,
+          "total_tardiness": 7144.982931490581,
+          "total_transport_time": 860.9731666464556,
+          "tool_change_time": 99.99276390730205,
+          "rework_job_count": 0,
+          "scrap_job_count": 5,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 16,
+          "total_defect_count": 8,
+          "total_rework_count": 0,
+          "downgraded_job_count": 3
+        }
+      },
+      {
+        "seed": 32,
+        "metrics": {
+          "makespan": 783.1646314438747,
+          "total_tardiness": 7943.239112113023,
+          "total_transport_time": 961.1289265041738,
+          "tool_change_time": 109.35926307065351,
+          "rework_job_count": 0,
+          "scrap_job_count": 2,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 21,
+          "total_defect_count": 3,
+          "total_rework_count": 0,
+          "downgraded_job_count": 1
+        }
+      },
+      {
+        "seed": 33,
+        "metrics": {
+          "makespan": 752.429534730096,
+          "total_tardiness": 7351.221375792755,
+          "total_transport_time": 892.1950234850086,
+          "tool_change_time": 133.23232779592533,
+          "rework_job_count": 0,
+          "scrap_job_count": 3,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 13,
+          "total_defect_count": 11,
+          "total_rework_count": 0,
+          "downgraded_job_count": 8
+        }
+      },
+      {
+        "seed": 34,
+        "metrics": {
+          "makespan": 720.0968885773419,
+          "total_tardiness": 7029.312840129336,
+          "total_transport_time": 879.5325609638961,
+          "tool_change_time": 130.1873175817381,
+          "rework_job_count": 0,
+          "scrap_job_count": 1,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 19,
+          "total_defect_count": 5,
+          "total_rework_count": 0,
+          "downgraded_job_count": 4
+        }
+      },
+      {
+        "seed": 35,
+        "metrics": {
+          "makespan": 727.9216660078511,
+          "total_tardiness": 7251.787018280242,
+          "total_transport_time": 875.6817498857116,
+          "tool_change_time": 137.9069925231468,
+          "rework_job_count": 0,
+          "scrap_job_count": 3,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 17,
+          "total_defect_count": 7,
+          "total_rework_count": 0,
+          "downgraded_job_count": 4
+        }
+      },
+      {
+        "seed": 36,
+        "metrics": {
+          "makespan": 736.0535569997367,
+          "total_tardiness": 6959.994494712698,
+          "total_transport_time": 870.2369231575778,
+          "tool_change_time": 115.01951010532912,
+          "rework_job_count": 0,
+          "scrap_job_count": 4,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 17,
+          "total_defect_count": 7,
+          "total_rework_count": 0,
+          "downgraded_job_count": 3
+        }
+      },
+      {
+        "seed": 37,
+        "metrics": {
+          "makespan": 713.6726462597122,
+          "total_tardiness": 6597.224282084782,
+          "total_transport_time": 869.9536618819758,
+          "tool_change_time": 140.57738274661097,
+          "rework_job_count": 0,
+          "scrap_job_count": 2,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 19,
+          "total_defect_count": 5,
+          "total_rework_count": 0,
+          "downgraded_job_count": 3
+        }
+      },
+      {
+        "seed": 38,
+        "metrics": {
+          "makespan": 752.6377707257784,
+          "total_tardiness": 7055.967312747153,
+          "total_transport_time": 850.5369547244504,
+          "tool_change_time": 104.22981475238754,
+          "rework_job_count": 0,
+          "scrap_job_count": 3,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 15,
+          "total_defect_count": 9,
+          "total_rework_count": 0,
+          "downgraded_job_count": 6
+        }
+      },
+      {
+        "seed": 39,
+        "metrics": {
+          "makespan": 737.2937998721708,
+          "total_tardiness": 7104.065404135302,
+          "total_transport_time": 925.8034461741668,
+          "tool_change_time": 113.67113544559533,
+          "rework_job_count": 0,
+          "scrap_job_count": 1,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 18,
+          "total_defect_count": 6,
+          "total_rework_count": 0,
+          "downgraded_job_count": 5
+        }
+      },
+      {
+        "seed": 40,
+        "metrics": {
+          "makespan": 809.0740549408882,
+          "total_tardiness": 7381.58646176138,
+          "total_transport_time": 899.6627825381472,
+          "tool_change_time": 130.50095049389543,
+          "rework_job_count": 0,
+          "scrap_job_count": 0,
+          "unfinished_jobs": 0,
+          "total_jobs": 24,
+          "completed_jobs": 24,
+          "intact_jobs": 16,
+          "total_defect_count": 8,
+          "total_rework_count": 0,
+          "downgraded_job_count": 8
+        }
+      }
+    ],
+    "elapsed_seconds": 157.5840257999953
+  },
+  "train_seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30
+  ],
+  "evaluation_seeds": [
+    49,
+    50
+  ],
+  "workers": 2,
+  "requested_workers": 2,
+  "requested_episodes": 1000,
+  "policy_kwargs": {
+    "embedding_dim": 32,
+    "hidden_dim": 64
+  },
+  "hyperparameters": {
+    "learning_rate": 0.0001,
+    "batch_size": 64,
+    "gamma": 1.0,
+    "episodes_per_update": 2,
+    "buffer_type": "growing",
+    "seed": 103
+  },
+  "trainer": "tianshou.trainer.OnPolicyTrainer",
+  "learning_rule": "tianshou.algorithm.modelfree.reinforce.Reinforce",
+  "training_mode": "on_policy_complete_episodes",
+  "training_limit_semantics": "terminal failure (-1); no timeout value bootstrap",
+  "versions": {
+    "torch": "2.11.0+cu128",
+    "tianshou": "2.0.1",
+    "gymnasium": "1.4.0",
+    "SpineML": "0.1.0"
+  },
+  "runtime": {
+    "requested_device": "cuda",
+    "actual_device": "cuda",
+    "torch_version": "2.11.0+cu128",
+    "torch_cuda_version": "12.8",
+    "cuda_available": true,
+    "gpu_name": "NVIDIA RTX A1000"
+  },
+  "training_state_version": 1,
+  "training_run_id": "92ab07f0c2e4447499b564dd0a35685c",
+  "training_checkpoint_file": "training_checkpoint.pt",
+  "training_settings": {
+    "algorithm": "monte-carlo",
+    "episodes": 1000,
+    "workers": 2,
+    "train_seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "baseline_seeds": [
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "evaluation_seeds": [
+      49,
+      50
+    ],
+    "seed": 103,
+    "max_simulation_time": 10000.0,
+    "device": "cuda",
+    "batch_size": 64,
+    "learning_rate": 0.0001,
+    "episodes_per_update": 2,
+    "checkpoint_every": 5
+  }
+}

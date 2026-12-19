@@ -1,0 +1,390 @@
+['.\\.venv\\Scripts\\python.exe', '-u', 'sources/tools/train_rl_policy.py', '--algorithm', 'monte-carlo', '--model', 'sources/examples/normal/example-5.py', '--output', 'rl_runs\\study\\mc_101', '--episodes', '1000', '--workers', '2', '--seed', '101', '--train-seeds', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '--baseline-seeds', '31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '--evaluation-seeds', '49', '50', '--checkpoint-every', '5']
+Tianshou 2.0.1: REINFORCE
+Referenzen aus vollständigen Standardheuristik-Läufen berechnen ...
+  Baseline-Seed 31
+  Baseline-Seed 32
+  Baseline-Seed 33
+  Baseline-Seed 34
+  Baseline-Seed 35
+  Baseline-Seed 36
+  Baseline-Seed 37
+  Baseline-Seed 38
+  Baseline-Seed 39
+  Baseline-Seed 40
+Schemaorientierte Netzeingabe: context, entities und candidates.
+Automatische Tabellenkapazitäten: {'max_actions': 37, 'max_entities': 43, 'max_stores': 35, 'max_operations': 12, 'max_products': 8, 'max_tools': 5, 'max_config_machines': 12, 'max_corridors': 3, 'max_layouts': 1, 'max_orders': 8, 'max_scenarios': 1, 'max_jobs': 24, 'max_routes': 3024, 'max_route_steps': 3}
+Tianshou REINFORCE: Ziel 1000 Episoden, davon 0 gelernt; bis zu 2 Simulationsprozessen; nach jeweils höchstens 2 Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.
+Netzberechnungen auf cuda; PyTorch 2.11.0+cu128.
+Trainingsstand gesichert: 0/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 10/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 20/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 30/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 40/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 50/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 60/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 70/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 80/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 90/1000 Episoden (training_checkpoint.pt).
+Process SpawnProcess-2:
+Traceback (most recent call last):
+  File ".\sources\SpineML\Control\RLPolicy\Shared\SpineRLEnv.py", line 275, in _next_transition
+    kind, value = episode.messages.get(timeout=self.response_timeout)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\queue.py", line 179, in get
+    raise Empty
+_queue.Empty
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\process.py", line 314, in _bootstrap
+    self.run()
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File ".\.venv\Lib\site-packages\tianshou\env\worker\subproc.py", line 108, in _worker
+    env_return = env.step(data)
+                 ^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\MonteCarlo\MonteCarloTraining.py", line 31, in step
+    observation, reward, terminated, truncated, info = self.env.step(action)
+                                                       ^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\Shared\TrainingSetup.py", line 368, in step
+    observation, reward, terminated, truncated, info = self.env.step(action)
+                                                       ^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\Shared\SpineRLEnv.py", line 225, in step
+    return self._next_transition()
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\Shared\SpineRLEnv.py", line 346, in _next_transition
+    raise TimeoutError("Keine neue RL-Entscheidung innerhalb des Zeitlimits erhalten.") from error
+TimeoutError: Keine neue RL-Entscheidung innerhalb des Zeitlimits erhalten.
+Traceback (most recent call last):
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\connection.py", line 328, in _recv_bytes
+    nread, err = ov.GetOverlappedResult(True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BrokenPipeError: [WinError 109] The pipe has been ended
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File ".\sources\tools\train_rl_policy.py", line 427, in <module>
+    main()
+  File ".\sources\tools\train_rl_policy.py", line 310, in main
+    _run_training(parser, args)
+  File ".\sources\tools\train_rl_policy.py", line 423, in _run_training
+    train(args, context, baseline_report, started_at)
+  File ".\sources\tools\monte_carlo_training.py", line 83, in train_monte_carlo
+    model.learn(args.episodes, resume=resuming, checkpoint_callback=save_checkpoint)
+  File ".\sources\SpineML\Control\RLPolicy\MonteCarlo\MonteCarloModel.py", line 227, in learn
+    statistics = trainer.execute_epoch()
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\trainer.py", line 588, in execute_epoch
+    training_step_result = self._training_step()
+                           ^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\trainer.py", line 915, in _training_step
+    collect_stats = self._collect_training_data()
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\trainer.py", line 944, in _collect_training_data
+    collect_stats = self.params.training_collector.collect(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\MonteCarlo\MonteCarloTraining.py", line 57, in collect
+    statistics = super().collect(*args, **kwargs)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\data\collector.py", line 503, in collect
+    collect_stats = self._collect(
+                    ^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\data\collector.py", line 877, in _collect
+    obs_next_RO, rew_R, terminated_R, truncated_R, info_R = self.env.step(
+                                                            ^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\env\venvs.py", line 285, in step
+    env_return = self.workers[j].recv()
+                 ^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\env\worker\subproc.py", line 225, in recv
+    result = self.parent_remote.recv()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\connection.py", line 250, in recv
+    buf = self._recv_bytes()
+          ^^^^^^^^^^^^^^^^^^
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\connection.py", line 337, in _recv_bytes
+    raise EOFError
+EOFError
+['.\\.venv\\Scripts\\python.exe', '-u', 'sources/tools/train_rl_policy.py', '--resume', 'rl_runs\\study\\mc_101']
+Tianshou 2.0.1: REINFORCE
+Vorhandenen Trainingsstand fortsetzen; keine neuen Baseline-Läufe.
+Tianshou REINFORCE: Ziel 1000 Episoden, davon 90 gelernt; bis zu 2 Simulationsprozessen; nach jeweils höchstens 2 Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.
+Netzberechnungen auf cuda; PyTorch 2.11.0+cu128.
+Trainingsstand gesichert: 90/1000 Episoden (training_checkpoint.pt).
+Process SpawnProcess-2:
+Traceback (most recent call last):
+  File ".\sources\SpineML\Control\RLPolicy\Shared\SpineRLEnv.py", line 275, in _next_transition
+    kind, value = episode.messages.get(timeout=self.response_timeout)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\queue.py", line 179, in get
+    raise Empty
+_queue.Empty
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\process.py", line 314, in _bootstrap
+    self.run()
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File ".\.venv\Lib\site-packages\tianshou\env\worker\subproc.py", line 108, in _worker
+    env_return = env.step(data)
+                 ^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\MonteCarlo\MonteCarloTraining.py", line 31, in step
+    observation, reward, terminated, truncated, info = self.env.step(action)
+                                                       ^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\Shared\TrainingSetup.py", line 368, in step
+    observation, reward, terminated, truncated, info = self.env.step(action)
+                                                       ^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\Shared\SpineRLEnv.py", line 225, in step
+    return self._next_transition()
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\Shared\SpineRLEnv.py", line 346, in _next_transition
+    raise TimeoutError("Keine neue RL-Entscheidung innerhalb des Zeitlimits erhalten.") from error
+TimeoutError: Keine neue RL-Entscheidung innerhalb des Zeitlimits erhalten.
+Traceback (most recent call last):
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\connection.py", line 328, in _recv_bytes
+    nread, err = ov.GetOverlappedResult(True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BrokenPipeError: [WinError 109] The pipe has been ended
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File ".\sources\tools\train_rl_policy.py", line 427, in <module>
+    main()
+  File ".\sources\tools\train_rl_policy.py", line 310, in main
+    _run_training(parser, args)
+  File ".\sources\tools\train_rl_policy.py", line 389, in _run_training
+    train(args, context, baseline_report, started_at)
+  File ".\sources\tools\monte_carlo_training.py", line 83, in train_monte_carlo
+    model.learn(args.episodes, resume=resuming, checkpoint_callback=save_checkpoint)
+  File ".\sources\SpineML\Control\RLPolicy\MonteCarlo\MonteCarloModel.py", line 227, in learn
+    statistics = trainer.execute_epoch()
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\trainer.py", line 588, in execute_epoch
+    training_step_result = self._training_step()
+                           ^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\trainer.py", line 915, in _training_step
+    collect_stats = self._collect_training_data()
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\trainer.py", line 944, in _collect_training_data
+    collect_stats = self.params.training_collector.collect(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\sources\SpineML\Control\RLPolicy\MonteCarlo\MonteCarloTraining.py", line 57, in collect
+    statistics = super().collect(*args, **kwargs)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\data\collector.py", line 503, in collect
+    collect_stats = self._collect(
+                    ^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\data\collector.py", line 877, in _collect
+    obs_next_RO, rew_R, terminated_R, truncated_R, info_R = self.env.step(
+                                                            ^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\env\venvs.py", line 285, in step
+    env_return = self.workers[j].recv()
+                 ^^^^^^^^^^^^^^^^^^^^^^
+  File ".\.venv\Lib\site-packages\tianshou\env\worker\subproc.py", line 225, in recv
+    result = self.parent_remote.recv()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\connection.py", line 250, in recv
+    buf = self._recv_bytes()
+          ^^^^^^^^^^^^^^^^^^
+  File "~\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\multiprocessing\connection.py", line 337, in _recv_bytes
+    raise EOFError
+EOFError
+['.\\.venv\\Scripts\\python.exe', '-u', 'sources/tools/train_rl_policy.py', '--resume', 'rl_runs\\study\\mc_101']
+Tianshou 2.0.1: REINFORCE
+Vorhandenen Trainingsstand fortsetzen; keine neuen Baseline-Läufe.
+Tianshou REINFORCE: Ziel 1000 Episoden, davon 90 gelernt; bis zu 2 Simulationsprozessen; nach jeweils höchstens 2 Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.
+Netzberechnungen auf cuda; PyTorch 2.11.0+cu128.
+Trainingsstand gesichert: 90/1000 Episoden (training_checkpoint.pt).
+Seed 19: nach 120.0s noch keine Entscheidung, warte bis 900.0s.
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 13426, in do_simulate
+    self.step()
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 11235, in step
+    c._process.send(return_value)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 386, in process
+    policy_snapshot = self.create_policy_observation(policy_triggers)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 257, in create_policy_observation
+    snapshot = self.build_policy_simulation_snapshot()
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 232, in build_policy_simulation_snapshot
+    observation = SimulationObjectObserver.observe_simulation_object(
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 32, in observe_simulation_object
+    return cls.observe_corridor_arm_robot(sender, time)
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 378, in observe_corridor_arm_robot
+    "sim_corridor_store_main": SimulationObjectObserver.observe_store(robot.store_out_main),
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 529, in observe_store
+    observation["job_summaries"].append(
+Seed 19: Simulation antwortet wieder.
+Trainingsstand gesichert: 100/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 110/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 120/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 130/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 140/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 150/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 160/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 170/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 180/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 190/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 200/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 210/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 220/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 230/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 240/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 250/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 260/1000 Episoden (training_checkpoint.pt).
+['.\\.venv\\Scripts\\python.exe', '-u', 'sources/tools/train_rl_policy.py', '--resume', 'rl_runs\\study\\mc_101']
+Tianshou 2.0.1: REINFORCE
+Vorhandenen Trainingsstand fortsetzen; keine neuen Baseline-Läufe.
+Tianshou REINFORCE: Ziel 1000 Episoden, davon 260 gelernt; bis zu 2 Simulationsprozessen; nach jeweils höchstens 2 Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.
+Netzberechnungen auf cuda; PyTorch 2.11.0+cu128.
+Trainingsstand gesichert: 260/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 270/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 280/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 290/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 300/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 310/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 320/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 330/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 340/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 350/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 360/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 370/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 380/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 390/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 400/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 410/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 420/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 430/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 440/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 450/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 460/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 470/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 480/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 490/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 500/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 510/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 520/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 530/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 540/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 550/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 560/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 570/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 580/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 590/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 600/1000 Episoden (training_checkpoint.pt).
+Seed 4: nach 120.0s noch keine Entscheidung, warte bis 900.0s.
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 13411, in run
+    self.do_simulate()
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 13426, in do_simulate
+    self.step()
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 11235, in step
+    c._process.send(return_value)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 386, in process
+    policy_snapshot = self.create_policy_observation(policy_triggers)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 257, in create_policy_observation
+    snapshot = self.build_policy_simulation_snapshot()
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 232, in build_policy_simulation_snapshot
+    observation = SimulationObjectObserver.observe_simulation_object(
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 34, in observe_simulation_object
+    return cls.observe_machine(sender, time)
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 391, in observe_machine
+    @staticmethod
+Seed 4: Simulation antwortet wieder.
+Trainingsstand gesichert: 610/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 620/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 630/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 640/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 650/1000 Episoden (training_checkpoint.pt).
+Seed 27: nach 120.0s noch keine Entscheidung, warte bis 900.0s.
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 11235, in step
+    c._process.send(return_value)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 406, in process
+    simulation_actions = self.create_simulation_actions(
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 310, in create_simulation_actions
+    simulation_action = SimulationAction(
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 823, in __init__
+    super().__init__(*args, **kwargs)
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 7119, in __init__
+    self.mode = _ModeMonitor(parent=self, name=self.name() + ".mode", level=True, initial_tally=mode, env=self.env)
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 3344, in __init__
+    super().__init__(*args, **kwargs)
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 426, in __init__
+    _check_overlapping_parameters(self, "__init__", "setup")
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 25142, in _check_overlapping_parameters
+    def _check_overlapping_parameters(obj, method_name0, method_name1, process=None):
+Seed 27: Simulation antwortet wieder.
+Trainingsstand gesichert: 660/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 670/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 680/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 690/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 700/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 710/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 720/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 730/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 740/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 750/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 760/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 770/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 780/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 790/1000 Episoden (training_checkpoint.pt).
+Seed 9: nach 120.0s noch keine Entscheidung, warte bis 900.0s.
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 11235, in step
+    c._process.send(return_value)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 386, in process
+    policy_snapshot = self.create_policy_observation(policy_triggers)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 257, in create_policy_observation
+    snapshot = self.build_policy_simulation_snapshot()
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 232, in build_policy_simulation_snapshot
+    observation = SimulationObjectObserver.observe_simulation_object(
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 34, in observe_simulation_object
+    return cls.observe_machine(sender, time)
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 509, in observe_machine
+    "input_storage": SimulationObjectObserver.observe_store(machine.store_in),
+  File ".\sources\SpineML\SimulationInterface\InterfaceTypes.py", line 521, in observe_store
+    "capacity": store.capacity(),
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 1015, in __call__
+    def __call__(self, t=None):
+Seed 9: Simulation antwortet wieder.
+Trainingsstand gesichert: 800/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 810/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 820/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 830/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 840/1000 Episoden (training_checkpoint.pt).
+Seed 6: nach 120.0s noch keine Entscheidung, warte bis 900.0s.
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 13426, in do_simulate
+    self.step()
+  File ".\.venv\Lib\site-packages\salabim\salabim.py", line 11235, in step
+    c._process.send(return_value)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 386, in process
+    policy_snapshot = self.create_policy_observation(policy_triggers)
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 257, in create_policy_observation
+    snapshot = self.build_policy_simulation_snapshot()
+  File ".\sources\SpineML\SimulationInterface\SimulationBridge.py", line 248, in build_policy_simulation_snapshot
+    generator.prepare_remaining_routes(snapshot)
+  File ".\sources\SpineML\Control\ActionGeneration\ActionGenerator.py", line 176, in prepare_remaining_routes
+    prepared[key] = self.remaining_routes_for_job(state, model)
+  File ".\sources\SpineML\Control\ActionGeneration\ActionGenerator.py", line 136, in remaining_routes_for_job
+    route_options = self._operation_machine_routes(
+  File ".\sources\SpineML\Control\ActionGeneration\ActionGenerator.py", line 64, in _operation_machine_routes
+    routes.append({
+Seed 6: Simulation antwortet wieder.
+Trainingsstand gesichert: 850/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 860/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 870/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 880/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 890/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 900/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 910/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 920/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 930/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 940/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 950/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 960/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 970/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 980/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 990/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 1000/1000 Episoden (training_checkpoint.pt).
+Modell und Berichte gespeichert: .\rl_runs\study\mc_101
+Prüfen: python sources/tools/evaluate_rl_policy.py --run-dir ".\rl_runs\study\mc_101"

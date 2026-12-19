@@ -5,7 +5,7 @@ Die fünf Ordner mc_101 bis mc_105 enthalten jeweils einen unabhängigen Trainin
 - model.pt und manifest.json gehören zusammen. Zum Auswerten den gesamten Laufordner angeben.
 - training_report.json unterscheidet regulär abgeschlossene Episoden und Episoden am Limit. Bei fortgesetzten Läufen beziehen sich Zeitangaben auf den letzten Aufruf.
 - training_checkpoint.pt, snapshot_*.pt und die beiden Backups in mc_101 enthalten Trainingsstände. Für weitere Trainings zuerst eine Arbeitskopie unter rl_runs anlegen.
-- SHA256SUMS enthält die Prüfsummen aller 44 Gewichtsdateien relativ zu diesem Ordner.
+- SHA256SUMS enthält die Prüfsummen aller 45 Gewichtsdateien inklusive Referenzmodell relativ zu diesem Ordner.
 
 ## Auswertung
 
@@ -17,6 +17,8 @@ python sources/tools/evaluate_rl_policy.py --run-dir trained_models/monte-carlo/
 
 ## Begleitdaten
 
-pilot_mc enthält einen separaten Vorversuch über zehn Episoden. reference-testgewichte-20261215 enthält die Auswertung der älteren Testgewichte. Diese Ergebnisse gehören zu keinem der fünf Hauptläufe. Die Protokolle enthalten auch frühere Abbrüche und Neustarts. Lokale Benutzerpfade wurden entfernt.
+pilot_mc enthält einen separaten Vorversuch über zehn Episoden. reference-testgewichte-20261215 enthält die älteren Testgewichte samt Manifest und Auswertung. Diese Ergebnisse gehören zu keinem der fünf Hauptläufe. Die Protokolle enthalten auch frühere Abbrüche und Neustarts. Lokale Benutzerpfade wurden entfernt.
 
-scripts archiviert die Windows-Hilfsskripte des Experiments. Sie setzen den Projektstamm als Ablageort, eine lokale .venv und für den Referenzlauf die alten Testgewichte unter rl_runs/downloaded_weights voraus. Die Skripte werden zum Laden der Modelle nicht benötigt.
+scripts archiviert die Windows-Hilfsskripte des Experiments. Sie setzen den Projektstamm als Ablageort, eine lokale .venv und für den Referenzlauf die alten Testgewichte unter rl_runs/downloaded_weights voraus. Für die Referenz den Ordner reference-testgewichte-20261215 nach rl_runs/downloaded_weights/monte-carlo-testgewichte-20261215 kopieren. study.py setzt SPINEML_WAIT_SECONDS auf 900. Bei einer verzögerten Simulationsantwort protokolliert die Umgebung nach dem regulären Timeout den Aufrufstapel und wartet die verbleibende Zeit ab. Ohne diese Variable gilt der reguläre Timeout.
+
+Die Skripte werden zum Laden der Modelle nicht benötigt.

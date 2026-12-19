@@ -3,6 +3,9 @@ from __future__ import annotations
 import copy
 import math
 import operator
+import os
+import sys
+import traceback
 import queue
 import random
 import threading
@@ -272,7 +275,19 @@ class SpineRLEnv(gym.Env):
             while True:
 
                 # RL-Umgebung liest die Nachricht von simulation
-                kind, value = episode.messages.get(timeout=self.response_timeout)
+                try:
+                    kind, value = episode.messages.get(timeout=self.response_timeout)
+                except queue.Empty:
+                    limit = float(os.environ.get("SPINEML_WAIT_SECONDS", self.response_timeout))
+                    if not math.isfinite(limit) or limit <= self.response_timeout:
+                        raise
+                    print(f"Seed {episode.seed}: nach {self.response_timeout}s noch keine Entscheidung, warte bis {limit}s.", flush=True)
+                    frame = sys._current_frames().get(episode.thread.ident)
+                    if frame is not None:
+                        traceback.print_stack(frame, limit=8)
+                    del frame
+                    kind, value = episode.messages.get(timeout=limit-self.response_timeout)
+                    print(f"Seed {episode.seed}: Simulation antwortet wieder.", flush=True)
 
                 
                 # Die Simulation fordert eine Aktionsauswahl an; value ist ein DecisionRequest mit drei Feldern:

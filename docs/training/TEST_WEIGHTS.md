@@ -2,7 +2,7 @@
 
 Die Monte-Carlo-Testgewichte gibt es im
 [Release `rl-test-weights-2026-12-15`](https://github.com/ghackenberg/SpineML/releases/tag/rl-test-weights-2026-12-15).
-Sie sind separate Release-Anhänge, nicht Bestandteil von **Code → Download ZIP**.
+Die entpackten Dateien sind auch im [Referenzordner](../../trained_models/monte-carlo/reference-testgewichte-20261215) des Branches enthalten. Die [fünf Hauptmodelle](../../trained_models/monte-carlo/README.md) wurden jeweils über 1.000 Episoden trainiert.
 Der passende Quellcode liegt auf dem Branch `Foroogh`, mindestens Commit `e52a591`.
 
 ## Downloads und bisheriger Lernumfang

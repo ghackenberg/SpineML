@@ -10,6 +10,10 @@ liegen mit Gewichten, Checkpoints und Trainingsberichten direkt im Repository.
 Die [Ladeanleitung](docs/training/TEST_WEIGHTS.md) beschreibt zusätzlich die
 älteren, separat veröffentlichten Testgewichte.
 
+Der aktuelle [Monte-Carlo-Prüfstand und die Fehlerbehebungen](#monte-carlo-fehlerbehebungen)
+beschreiben die RAM-Korrektur, die kalibrierten Zeitgrenzen, die Diagnose der
+Aktionsauswahl und die tatsächlich gemessenen Ergebnisse vom 19./20. Dezember 2026.
+
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
   wählt Aktionen; die Simulation führt diese aus.
@@ -41,6 +45,7 @@ Die [Ladeanleitung](docs/training/TEST_WEIGHTS.md) beschreibt zusätzlich die
   - [Parallele Ausführung und Rechenzeit](#parallele-optimierung-mit-mehreren-cpu-prozessen)
 
 - [RLPolicy: neuronale Kandidatenauswahl und Training](#rlpolicy-neuronale-kandidatenauswahl-und-training)
+- [Monte Carlo: Fehlerbehebungen und aktueller Prüfstand](#monte-carlo-fehlerbehebungen)
 - [Zusammenspiel von Trainer, Netz und RL-Umgebung](#zusammenspiel-von-trainer-netz-und-rl-umgebung)
 - [Trainierte Monte-Carlo-Netze](#trainierte-monte-carlo-netze)
 
@@ -3594,6 +3599,191 @@ unverändert deren gespeicherte Grenze. Die Entscheidungsanzahl ist nicht begren
 Bei eigener Umgebungsnutzung immer `close()` aufrufen, auch nach Fehlern.
 Salabim und Python-Zufall besitzen pro Prozess gemeinsame Zustände;
 gleichzeitig laufende Simulationen benötigen deshalb getrennte Prozesse.
+
+<a id="monte-carlo-fehlerbehebungen"></a>
+
+## Monte Carlo: Fehlerbehebungen und aktueller Prüfstand
+
+Stand: **20. Dezember 2026**. Dieser Abschnitt trennt Implementierungsfehler,
+bewusste Änderungen am Prüfverfahren und beobachtetes Policy-Verhalten.
+Nicht jedes schlechte Produktionsergebnis ist ein Programmfehler, und eine
+technische Korrektur beweist noch keine bessere Steuerung.
+
+### Was unser Monte-Carlo-Verfahren tatsächlich macht
+
+Wir verwenden **Tianshou REINFORCE**, kein eigenes Weltmodell und keinen Critic.
+Ein gemeinsamer PyTorch-Actor auf CUDA wählt aus den vom ActionGenerator
+angebotenen Kandidaten. Salabim bleibt die echte Simulationsumgebung auf der CPU.
+
+1. `train_rl_policy.py` bereitet Fabrik, Bewertung, Seeds und Zeitgrenze vor.
+2. `MonteCarloModel.learn()` lässt über Tianshous Collector und `SubprocVectorEnv`
+   vollständige neue Episoden in Worker-Prozessen sammeln. Der Actor zieht beim
+   Sammeln Aktionen zufällig aus seinen Auswahlwahrscheinlichkeiten;
+   seine Gewichte bleiben während der Sammlung unverändert.
+3. REINFORCE berechnet danach die Returns der gespeicherten Entscheidungen.
+   Bei Zwischenbelohnung `0` und `gamma=1` entspricht der Return jeder
+   Entscheidung der Endbelohnung ihrer Episode.
+4. Die Einträge werden gemischt und in Lern-Minibatches aufgeteilt. Für jeden
+   Minibatch laufen die Beobachtungen erneut durch denselben Actor.
+   Der Loss verwendet die damals gespeicherten Aktionen. `backward()` berechnet
+   Gradienten; Adam verändert anschließend die Netzgewichte.
+5. Nach der Lernphase werden die Einträge logisch geleert. Die nächste Sammlung
+   verwendet den aktualisierten Actor. Es wird nicht aus alten On-Policy-
+   Sammlungen erneut gelernt. Checkpoints sichern vollständige Lerngrenzen.
+
+Die genaue Aufrufkette steht im
+[Trainingsdiagramm](#zusammenspiel-von-trainer-netz-und-rl-umgebung) und im
+[Pseudocode](#trainingsablauf-als-pseudocode).
+
+### Welche Probleme wir behoben oder abgesichert haben
+
+| Problem oder Anforderung | Änderung und Nachweis |
+| --- | --- |
+| Große temporäre RAM-Kopie bei der Pufferprüfung | `GrowingVectorReplayBuffer.hasnull()` prüft dieselben belegten Einträge in Blöcken von höchstens 16. Die Nullwertprüfung wird nicht ausgeschaltet. [Code](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py), [sieben Regressionstests](tests/test_growing_buffer_nullcheck.py). |
+| Unnötige Kopien roher Debug-Snapshots bei der Auswertung | Die Auswertung erstellt `SpineRLEnv` mit `include_debug_info=False`. Ein [Regressionstest](tests/test_evaluation_debug_info.py) vergleicht die echten Beobachtungen, Rewards und Endflags mit eingeschalteten Debugdaten. Die Policy und ihre Gewichte ändern sich dadurch nicht. |
+| Frei gesetzte Episodenzeitgrenze für neue Trainings | Vollständige Heuristikläufe liefern die tatsächlichen Simulationsendzeiten. Daraus wird eine dokumentierte Grenze mit Reserve berechnet. [Kalibrierung](docs/training/LIMIT_CALIBRATION.md), [Tests](tests/test_limit_calibration.py). |
+| Reales Evaluator-Timeout und möglicherweise weiterlaufende Unterprozesse | Der [Prozesshelfer](sources/tools/evaluation_process.py) bereinigt den eigenen Prozessbaum vor dem Launcher. Bei unbestätigter Bereinigung wird kein weiterer Evaluator gestartet. Das ist unter Windows eine bestmögliche Bereinigung, keine garantierte Prozessisolation. [Tests](tests/test_evaluation_process.py). |
+| Ungültige Mittelwerte aus unvollständigen Vergleichen | Der Evaluator prüft die geplanten Kombinationen, Abschlussflags und endlichen Kosten. Bei fehlenden, doppelten oder begrenzten Läufen entsteht kein günstiger Mittelwert nur aus den übrigen Daten. Teilberichte und Fehler bleiben sichtbar. [Code](sources/tools/evaluate_rl_policy.py), [Tests](tests/test_evaluation_policy_seeds.py). |
+| Simulationszufall und Policy-Zufall unabhängig prüfen | `--stochastic --policy-seeds ...` erweitert nur die Netzläufe um die angegebenen Zufallsfolgen. `reset(seed=...)` behält den jeweiligen Simulations-Seed; die Referenzen laufen weiterhin einmal je Simulations-Seed. Das ist eine neue Prüfmöglichkeit, keine Behauptung, dass vorher alle Seeds falsch waren. |
+| Veröffentlichte relative Fabrikpfade beim Laden | Eine ausdrücklich mit `--model` angegebene lokale Datei darf einen gespeicherten relativen Pfad ersetzen, aber nur bei identischer SHA-256-Prüfsumme und passendem Schema. Das macht die Trainingswiederaufnahme nicht beliebig portabel. [Tests](tests/test_training_context_paths.py). |
+
+### Der konkrete RAM-Fehler und die Wiederaufnahme
+
+Der erste Anlauf des neuen 50-Episoden-Piloten scheiterte nach 20 gesammelten
+Episoden. Der letzte **vollständig gelernte** Checkpoint enthielt erst 18
+Episoden. Die beiden zusätzlich gesammelten Episoden waren noch nicht gelernt.
+
+Der Trace führte über `buffer.hasnull()` zu Tianshous Nullwertprüfung und
+rekursiven `deepcopy`-Aufrufen. Eine zusätzliche Kopie der `stores`-Tabelle
+scheiterte im **CPU-RAM**, nicht im GPU-Speicher:
+
+```text
+MemoryError: Unable to allocate 604. MiB for an array
+with shape (1733, 35, 2609) and data type float32
+```
+
+Unsere Korrektur prüft die belegten Pufferdaten blockweise. Dabei bleiben
+auch abgeleitete Folgebeobachtungen und die bisherige Erkennung von
+`NaN`, `None` und `NaT` berücksichtigt. Die **16 Prüfeinträge** sind weder
+die Lern-Minibatchgröße noch ein neues Episoden-, Entscheidungs- oder Pufferlimit.
+
+Der Fehlversuch wurde archiviert. Danach wurde vom unveränderten sicheren
+**18-Episoden-Checkpoint** mit denselben Lernparametern fortgesetzt, statt die
+zwei noch nicht gelernten Episoden als Erfolg mitzuzählen. Das Training erreichte
+schließlich 50 reguläre Abschlüsse. Die Korrektur beseitigt diese konkrete
+Kopierspitze; Pufferwachstum und andere Kopien können weiterhin viel RAM benötigen.
+
+### Zeitgrenzen: Was geändert wurde und was nicht
+
+Für neue Trainings gilt ohne manuelle Überschreibung:
+
+```text
+Zeitgrenze = ceil(längste tatsächliche Heuristik-Simulationsendzeit × Reservefaktor)
+```
+
+Zehn vollständige Heuristikläufe mit Seeds 31–40 lieferten hier eine längste
+Endzeit von **811 h**. Mit Faktor `2` ergaben sich **1622 simulierte Stunden**.
+Gemessen wird `env.now()`, nicht die Kennzahl `makespan`. Bei unvollständiger
+Produktion kann `makespan` nur bereits abgeschlossene Jobs beschreiben.
+
+Es gibt weiterhin **kein Entscheidungslimit**. `decision_count` zählt nur;
+`max_actions` beschreibt Kandidatenplätze je Entscheidung. Die gespeicherten
+Grenzen alter Modelle werden durch die neue Kalibrierung nicht geändert.
+
+Davon getrennt sind `response_timeout=120` reale Sekunden für eine Antwort
+beziehungsweise das Threadende sowie ein ausdrücklich gewähltes reales
+Evaluator-Prozessbudget. Die früheren 1800 Sekunden galten für einen ganzen
+Evaluator einschließlich seiner Seeds und Referenzen, nicht je Episode.
+Das ist kein automatisches 30-Minuten-Limit jedes Trainings.
+
+Der alte `mc_101`-Pilot blieb unvollständig. Insbesondere lässt sich seine
+fehlende Endmeldung für Seed 62 ohne gesicherten Endecode nicht rückwirkend
+einem bestimmten Fehler zuordnen. Der [Zwischenbericht](docs/training/MC101_INTERIM_20261219.md)
+bleibt als solcher erhalten; es wird daraus keine vollständige Rangfolge erstellt.
+
+### Warum argmax wartete, während Sampling weiterarbeitete
+
+Für das eingefrorene **50-Episoden-Modell** wurde ein konkreter Unterschied
+nachgewiesen: Die Warteaktion hatte einen etwas höheren Einzelwert als jede
+einzelne Abholaktion. Bei einer protokollierten Auswahl gab es 24 Abholkandidaten
+und eine Warteaktion:
+
+- Warten: rund **4,37 %**, aber der größte Einzelwert.
+- Höchste einzelne Abholwahrscheinlichkeit: rund **3,99 %**.
+- Alle Abholaktionen zusammen: rund **95,63 %**.
+
+`argmax` vergleicht die Einzelkandidaten und wählt deshalb Warten. Sampling
+zieht dagegen aus der gesamten Verteilung. Das ist ein nachgewiesener
+Verhaltensunterschied, **kein nachgewiesener Index-, Masken- oder Gleichstandsfehler**.
+Alle 400 Datensätze der vier Diagnosepräfixe hatten gültige Zuordnungen und
+eindeutige Maxima. Die Ursache dafür, warum das Netz diese konkreten Werte
+gelernt hat, ist damit noch nicht erklärt.
+
+Die vollständigen Prüfungen auf Seeds 81/82 endeten mit argmax **0/2** und
+stochastisch **2/2** regulären Abschlüssen bei unveränderten Gewichten.
+Die Diagnosepräfixe selbst umfassten nur je 100 Entscheidungen und belegen
+nicht das Episodenende. Details: [Aktionsauswahl-Diagnose](docs/training/ACTION_SELECTION_DIAGNOSIS.md).
+
+Deshalb wird für weitere stochastische Vergleiche `--stochastic` ausdrücklich
+gesetzt; beim direkten Policy-Einsatz entsprechend `deterministic=False`.
+Der globale Standard bleibt unverändert. Wir haben weder Warten pauschal
+verboten noch Reward, Netzarchitektur oder Lernrate anhand dieser Diagnose verändert.
+
+### Tatsächlich geprüfte Ergebnisse
+
+Es sind drei verschiedene Modellstände beziehungsweise Vorhaben auseinanderzuhalten:
+
+| Stand | Was tatsächlich vorliegt |
+| --- | --- |
+| Veröffentlichte `mc_101` bis `mc_105` | Fünf ältere Trainingsstände mit jeweils 1000 Episoden. Gewichte und gespeicherte Grenzen bleiben unverändert. Ihr größerer gemeinsamer Vergleich ist nicht vollständig durchgeführt. |
+| Separater neuer 50-Episoden-Pilot | Nach Checkpoint-Wiederaufnahme: 50 reguläre Episoden, keine Limit-Episode, 41.553 Entscheidungen, 25 Lernphasen und 636 Adam-Updates. Kein ununterbrochener 50-Episoden-Lauf. |
+| Besprochener neuer 1000-Episoden-Lauf | Noch nicht gestartet. Für diesen neuen Lauf gibt es noch kein Trainingsergebnis. |
+
+Das 50-Episoden-Netz wurde anschließend auf den Simulations-Seeds **83–87**
+mit jeweils den Policy-Seeds **501–503** stochastisch geprüft. Random und
+Standardheuristik liefen je einmal pro Simulations-Seed. Alle **25 geplanten
+Läufe** schlossen regulär ab; keine Kombination fehlt und kein Zeitlimit trat auf.
+
+Niedrigere globale Kosten sind günstiger. Die Qualitätszahlen sind Mittelwerte
+je Lauf mit 24 Jobs und keine Garantie, dass jeder abgeschlossene Job intakt ist.
+
+| Steuerung | Vollständige Läufe | Mittlere Kosten | Intakt | Ausschuss | Herabgestuft |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Netz, stochastisch | 15/15 | 16,499 | 20,07 | 3,07 | 0,87 |
+| Random | 5/5 | 15,290 | 20,80 | 2,40 | 0,80 |
+| Standardheuristik | 5/5 | 12,046 | 15,00 | 4,40 | 4,60 |
+
+Das Netz erzielt in dieser Prüfung **noch keine niedrigeren Gesamtkosten als
+die Referenzen**. Gegenüber der Heuristik liefert es allerdings mehr intakte
+Produkte. Ein regulärer Abschluss ist deshalb ebenso wenig ein Beweis für
+Überlegenheit wie ein einzelner niedriger Trainings-Loss.
+
+Die drei Netzläufe werden zuerst innerhalb eines Simulations-Seeds gemittelt,
+danach gleich gewichtet über die fünf Simulations-Seeds. Es sind **fünf
+Umweltfälle**, nicht 15 unabhängige Fabrikfälle. Die Referenzen haben nur eine
+Policy-Zufallsfolge pro Fall. Diese explorative Prüfung ist kein allgemeiner
+Zuverlässigkeitsnachweis und keine Auswahl des günstigsten Netzes.
+
+[Ergebnisbericht](docs/training/STOCHASTIC_VALIDATION_20261220.md) und
+[numerische Daten aller 25 Läufe](docs/training/results/stochastic_validation_20261220.json)
+sind im Repository enthalten. Die lokalen Pilotgewichte und vollständigen
+Originalprotokolle unter `rl_runs` sind nicht Teil dieses Messdatenexports.
+Alle 45 veröffentlichten Modell-/Sicherungsdateien wurden unverändert gegen
+ihre Prüfsummen bestätigt.
+
+### Tests und verbleibende Grenzen
+
+Der zuletzt geprüfte Stand besteht **146 automatisierte Tests**. Dazu gehören
+Nullwertprüfung und Speicherblöcke, unveränderte Beobachtungen ohne Debugkopien,
+Zeitkalibrierung, Prozessbereinigung, Modellpfade sowie vollständige
+Simulations-/Policy-Seed-Kombinationen und Fehlerberichte. Frühere Angaben
+von 60, 99, 106 oder 135 Tests in datierten Zwischenberichten beschreiben den
+damaligen Stand, nicht einen aktuellen Testausfall.
+
+Die Korrekturen sind kein Beweis gegen jeden späteren Speicherfehler, kein
+Versprechen einer besseren Policy nach längerem Lernen und keine nachträgliche
+Reparatur ungünstiger Messergebnisse. Für neue Trainings werden neue Berichte
+erstellt; alte Gewichte, Grenzen und Ergebnisse werden nicht still überschrieben.
 
 ## Zusammenspiel von Trainer, Netz und RL-Umgebung
 

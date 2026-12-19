@@ -64,7 +64,7 @@ def main() -> None:
     training_seeds = (set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
                       | set(manifest.get("validation_seeds") or []))
     if set(seeds) & training_seeds:
-        parser.error("Für diesen Vergleich sind nur Seeds außerhalb von Training, Weltmodellprüfung und Baseline zulässig.")
+        parser.error("Für diesen Vergleich sind nur Seeds außerhalb von Training, Baseline und gespeicherten Prüfläufen zulässig.")
     if not checkpoint.is_file():
         parser.error(f"Modell-Checkpoint fehlt: {checkpoint}")
     try:

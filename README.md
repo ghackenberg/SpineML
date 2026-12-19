@@ -4,7 +4,11 @@ SpineML modelliert und simuliert Fabriken mit einem zentralen Transportkorridor
 und Seitenkorridoren. Roboter transportieren Jobs zwischen Lagern, Puffern und
 Maschinen. Diese README beschreibt den Zweig `Foroogh`.
 
-Die [Ladeanleitung](docs/training/TEST_WEIGHTS.md) beschreibt die separat veröffentlichten Monte-Carlo-Testgewichte.
+Der RL-Trainingspfad verwendet **Monte Carlo mit Tianshou REINFORCE**.
+Die [fünf trainierten Monte-Carlo-Netze](trained_models/monte-carlo/README.md)
+liegen mit Gewichten, Checkpoints und Trainingsberichten direkt im Repository.
+Die [Ladeanleitung](docs/training/TEST_WEIGHTS.md) beschreibt zusätzlich die
+älteren, separat veröffentlichten Testgewichte.
 
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
@@ -37,6 +41,8 @@ Die [Ladeanleitung](docs/training/TEST_WEIGHTS.md) beschreibt die separat veröf
   - [Parallele Ausführung und Rechenzeit](#parallele-optimierung-mit-mehreren-cpu-prozessen)
 
 - [RLPolicy: neuronale Kandidatenauswahl und Training](#rlpolicy-neuronale-kandidatenauswahl-und-training)
+- [Zusammenspiel von Trainer, Netz und RL-Umgebung](#zusammenspiel-von-trainer-netz-und-rl-umgebung)
+- [Trainierte Monte-Carlo-Netze](#trainierte-monte-carlo-netze)
 
 <a id="ausführung-bewertung-und-gewichtssuche"></a>
 
@@ -2896,9 +2902,10 @@ nicht automatisch für die vollständige Optimierung.
 
 ## RLPolicy: neuronale Kandidatenauswahl und Training
 
-- **[Monte Carlo](#was-lernt-reinforce):** Tianshous fertiger REINFORCE-Algorithmus
-  trainiert den Actor direkt aus vollständigen Salabim-Episoden. Er lernt kein
-  Modell der Fabrik.
+Dieser Bereich enthält ausschließlich den
+**[Monte-Carlo-Trainingspfad mit REINFORCE](#was-lernt-reinforce)**.
+Tianshous Lernalgorithmus trainiert den Actor direkt aus vollständigen
+Salabim-Episoden; die Fabrik wird weiterhin in Salabim simuliert.
 
 Die Monte-Carlo-Steuerung nutzt die Simulationsanbindung aus `Shared` für Beobachtungen, Aktionskandidaten und Produktionsziele. Die Simulation, der ActionGenerator sowie Heuristik und
 Zufallspolicy bleiben unverändert. Alte Netzstände vor der aktuellen
@@ -2925,8 +2932,8 @@ Aktionen aus vollständigen neuen Episoden. Eine Episode ist ein Simulationslauf
 bis zum regulären Ende oder einem Sicherheitslimit.
 
 Das ist **keine Monte-Carlo-Q-Control** mit Q-Schätzung, Policy Evaluation,
-Policy Improvement und Epsilon-Greedy. Es gibt keinen Critic, keine Q-Targets,
-kein gelerntes Weltmodell und kein erneutes Lernen aus alten Replay-Episoden.
+Policy Improvement und Epsilon-Greedy. Es gibt keinen Critic, keine Q-Targets
+und kein erneutes Lernen aus alten Replay-Episoden.
 
 ```mermaid
 flowchart TD
@@ -4124,4 +4131,14 @@ Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
 
 ## Trainierte Monte-Carlo-Netze
 
-[Modelle, Trainingsberichte und Checkpoints für Example 5](trained_models/monte-carlo/README.md)
+Die fünf unabhängigen Läufe `mc_101` bis `mc_105` für Example 5 liegen unter
+[`trained_models/monte-carlo`](trained_models/monte-carlo/README.md).
+Ihre Trainingsberichte dokumentieren jeweils 1.000 Episoden.
+Zum Laden eines Netzes gehören `model.pt` und `manifest.json` desselben
+Laufordners zusammen; Checkpoints und Zwischenstände sind ebenfalls enthalten.
+
+Die [Modellübersicht](trained_models/monte-carlo/README.md) beschreibt Dateien,
+Prüfsummen und Auswertungsbefehl. Abgeschlossenes Training allein belegt noch
+keine bessere Steuerung: Dafür sind
+[Vergleiche auf getrennten Test-Seeds](#auf-getrennten-test-seeds-vergleichen)
+mit Zufall, Standardheuristik und gegebenenfalls optimierter Heuristik nötig.

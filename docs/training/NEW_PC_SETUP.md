@@ -1,6 +1,6 @@
 # Training auf einem anderen PC starten
 
-Stand: 15. Dezember 2026. Diese Anleitung ist für einen **neuen Trainingslauf**,
+Stand: 19. Dezember 2026. Diese Anleitung ist für einen **neuen Trainingslauf**,
 nicht für die Übernahme eines alten Trainingsordners. Alle Befehle werden in
 PowerShell im heruntergeladenen Projektordner ausgeführt.
 
@@ -19,7 +19,9 @@ cd SpineML
 Ohne Git auf GitHub zuerst `Foroogh` auswählen, dann **Code → Download ZIP**.
 ZIP entpacken und den entpackten Ordner in VS Code öffnen.
 
-Das Repository enthält Code, Fabrikbeispiele, Dokumentation und Tests. Lokale
+Das Repository enthält Code, Fabrikbeispiele, Dokumentation, Tests und die
+[fünf trainierten Monte-Carlo-Netze](../../trained_models/monte-carlo/README.md).
+Lokale
 Python-Umgebungen, private Word-Dokumente und der Ordner `rl_runs` mit unseren
 bisherigen Netzgewichten und Episodendaten werden nicht mitgeliefert.
 Für neues Training werden diese alten Ergebnisse nicht benötigt.
@@ -30,8 +32,8 @@ Die [Ladeanleitung](TEST_WEIGHTS.md) beschreibt das optionale Monte-Carlo-Paket 
 
 - Ein aktuelles Windows-System und Python **3.12, 64 Bit**; nicht Windows 7.
 - Eine vom CUDA-PyTorch-Paket unterstützte NVIDIA-GPU und ein passender Treiber.
-- Genügend freier RAM, GPU-Speicher und Festplattenplatz. Die hier beschriebenen
-  Die benötigten Ressourcen hängen von der Workerzahl und der Batchgröße ab.
+- Genügend freier RAM, GPU-Speicher und Festplattenplatz. Die benötigten
+  Ressourcen hängen von der Workerzahl und der Batchgröße ab.
 
 VS Code ist der Editor, ersetzt aber weder Python noch die Trainingspakete.
 Für gemeinsame Arbeit kann zusätzlich die offizielle Codex-Erweiterung verwendet

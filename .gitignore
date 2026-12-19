@@ -8,7 +8,7 @@ __pycache__
 .venv/
 .venv-gpu/
 .venv-reinforce/
-.venv-dreamer/
+
 __pycache__/
 *.pyc
 sources/SpineML.egg-info/

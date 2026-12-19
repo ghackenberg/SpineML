@@ -352,7 +352,6 @@ class EpisodeSeedWrapper(gym.Wrapper):
     # episode_index wird in step() am Episodenende erhöht, nicht hier in reset().
     def reset(self, *, seed=None, options=None):
         if self.use_supplied_seed and seed is not None:
-            # Dreamer ordnet Seeds zentral den Episoden zu, unabhängig vom Worker-Tempo.
             episode_seed = _validated_seeds((seed,))[0]
         else:
             episode_seed = self.seeds[(self.worker_number + self.episode_index) % len(self.seeds)]

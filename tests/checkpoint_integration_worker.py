@@ -13,7 +13,7 @@ import sys
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--algorithm", choices=("monte-carlo", "dreamer"), required=True)
+    parser.add_argument("--algorithm", choices=("monte-carlo",), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--resume", action="store_true")
     options = parser.parse_args()
@@ -23,14 +23,8 @@ def main():
     if options.resume:
         sys.argv = ["train_rl_policy.py", "--resume", str(options.output)]
     else:
-        if options.algorithm == "monte-carlo":
-            from tools import monte_carlo_training as training
-            extra = ["--episodes-per-update", "1", "--batch-size", "8", "--max-simulation-time", "10"]
-        else:
-            from tools import dreamer_training as training
-            extra = ["--episodes-per-round", "1", "--batch-size", "1", "--sequence-length", "2",
-                     "--imagination-horizon", "2", "--world-model-updates", "1", "--imagination-updates", "1",
-                     "--max-simulation-time", "0.01", "--validation-seeds", "41", "42"]
+        from tools import monte_carlo_training as training
+        extra = ["--episodes-per-update", "1", "--batch-size", "8", "--max-simulation-time", "10"]
         original_factory = training.checkpoint_callback
 
         def interrupt_after_first_boundary(*args, **kwargs):
@@ -38,7 +32,7 @@ def main():
 
             def on_checkpoint(model):
                 save(model)
-                completed = model.rounds_completed if options.algorithm == "dreamer" else model.collections_completed
+                completed = model.collections_completed
                 if completed == 1:
                     print("Integration test: intentional interruption after first complete learning phase.", flush=True)
                     raise KeyboardInterrupt

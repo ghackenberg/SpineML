@@ -1,4 +1,4 @@
-"""Vergleicht eine Monte-Carlo- oder Dreamer-Policy auf unbenutzten Test-Seeds."""
+"""Vergleicht eine Monte-Carlo-Policy auf unbenutzten Test-Seeds."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def main() -> None:
         checkpoint = training_checkpoint_path(directory, manifest, checkpoint_file=args.checkpoint)
         algorithm_class, policy_class = training_algorithm_classes(manifest)
     except (ImportError, ValueError) as error:
-        extra = "rl-dreamer" if manifest.get("algorithm") == "Dreamer" else "rl-training"
+        extra = "rl-training"
         parser.error(f'{error}\nPakete installieren: python -m pip install -e ".[{extra}]"')
     seeds = args.seeds
     if not seeds:
@@ -62,7 +62,7 @@ def main() -> None:
     if len(set(seeds)) != len(seeds):
         parser.error("Mindestens ein Test-Seed ist erforderlich; keine Duplikate verwenden.")
     training_seeds = (set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
-                      | set(manifest.get("validation_seeds", [])))
+                      | set(manifest.get("validation_seeds") or []))
     if set(seeds) & training_seeds:
         parser.error("Für diesen Vergleich sind nur Seeds außerhalb von Training, Weltmodellprüfung und Baseline zulässig.")
     if not checkpoint.is_file():
@@ -79,7 +79,7 @@ def main() -> None:
         from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
         from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
     except ImportError as error:
-        extra = "rl-dreamer" if manifest.get("algorithm") == "Dreamer" else "rl-training"
+        extra = "rl-training"
         parser.error(f'Trainingspakete fehlen. Installieren: python -m pip install -e ".[{extra}]"\n{error}')
     if not torch.cuda.is_available():
         parser.error("NN-Vorhersagen benötigen eine CUDA-GPU und CUDA-PyTorch. Kein CPU-Fallback.")
@@ -92,7 +92,7 @@ def main() -> None:
         parser.error(f"Die CUDA-GPU ist für NN-Vorhersagen nicht verfügbar. Die Auswertung wurde nicht gestartet.\n{error}")
     gpu_index = torch.cuda.current_device()
     algorithm = manifest["algorithm"]
-    policy_name = "RL (Dreamer)" if algorithm == "Dreamer" else "RL (Tianshou REINFORCE)"
+    policy_name = "RL (Tianshou REINFORCE)"
     torch.set_num_threads(1)
     context = manifest["artifact_context"]
     model_path, evaluation, env_config = validate_training_context(context, args.model)

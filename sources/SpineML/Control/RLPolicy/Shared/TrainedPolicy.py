@@ -41,12 +41,7 @@ def training_algorithm_classes(manifest: Mapping):
         return MonteCarloModel, MonteCarloPolicy
     
     
-    if algorithm == "Dreamer" and policy_class in ("DreamerPolicy", "CandidateDreamerPolicy"):
-        from ..Dreamer.DreamerModel import DreamerModel
-        from ..Dreamer.DreamerNetworks import DreamerPolicy
-
-        return DreamerModel, DreamerPolicy
-    raise ValueError("Unterstützt werden Tianshou REINFORCE und Dreamer. Ältere Q-Netze müssen neu trainiert werden.")
+    raise ValueError("Erwartet wird ein Monte-Carlo-Modell mit Tianshou REINFORCE.")
 
 
 
@@ -119,7 +114,7 @@ class TrainedCandidatePolicy(Policy):
             algorithm_class, policy_class = training_algorithm_classes(manifest)
         except ImportError as error:
             
-            extra = "rl-dreamer" if manifest.get("algorithm") == "Dreamer" else "rl-training"
+            extra = "rl-training"
             
             
             raise ImportError(
@@ -254,7 +249,7 @@ class TrainedCandidatePolicy(Policy):
             # Übergibt die kodierte Beobachtung an das geladene Netz und erhält den Kandidatenindex; kein Training.
             action, self._recurrent_state = self.model.predict(
                 observation,
-                state=self._recurrent_state,  # Bisheriges internes Gedächtnis; Dreamer verwendet es, Monte Carlo nicht.
+                state=self._recurrent_state,
                 deterministic=self.deterministic,  # True: wahrscheinlichsten Kandidaten wählen; False: gemäß Wahrscheinlichkeiten ziehen.
             )
             # Merkt sich die neue Position der Policy-Zufallsfolge für die nächste Aktionsauswahl.

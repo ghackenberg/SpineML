@@ -10,12 +10,11 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
 
-_ALGORITHMS = {"TianshouREINFORCE": "monte-carlo", "Dreamer": "dreamer"}
+_ALGORITHMS = {"TianshouREINFORCE": "monte-carlo"}
 _SETTINGS = (
     "algorithm", "episodes", "workers", "train_seeds", "baseline_seeds",
     "evaluation_seeds", "seed", "max_simulation_time", "device", "batch_size",
-    "learning_rate", "episodes_per_update", "episodes_per_round", "validation_seeds",
-    "sequence_length", "imagination_horizon", "world_model_updates", "imagination_updates",
+    "learning_rate", "episodes_per_update",
     "checkpoint_every",
 )
 
@@ -120,18 +119,18 @@ def validate_resumed_model(model, manifest, observation_space, action_space, net
     if (model.observation_space != observation_space or model.action_space != action_space
             or model.network_schema != network_schema):
         raise ValueError("Die Trainingssicherung passt nicht zur Fabrik oder zur Netzeingabe.")
-    for name in ("batch_size", "learning_rate", "episodes_per_update", "sequence_length", "imagination_horizon", "seed"):
+    for name in ("batch_size", "learning_rate", "episodes_per_update", "seed"):
         if name in manifest["training_settings"] and hasattr(model, name):
             if getattr(model, name) != manifest["training_settings"][name]:
                 raise ValueError(f"Die Trainingssicherung widerspricht der gespeicherten Einstellung {name!r}.")
 
 
-def checkpoint_callback(args, manifest, *, dreamer=False):
+def checkpoint_callback(args, manifest):
     """Schreibt nur vollständige Sammlungen/Runden; eine alte Sicherung bleibt bis dahin gültig."""
     from SpineML.Control.RLPolicy.Shared.TrainingCheckpoint import atomic_write
 
     def save(model):
-        completed = model.rounds_completed if dreamer else model.collections_completed
+        completed = model.collections_completed
         if (completed and completed % getattr(args, "checkpoint_every", 1)
                 and model.episodes_collected < args.episodes):
             return

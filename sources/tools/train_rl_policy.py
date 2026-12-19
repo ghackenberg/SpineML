@@ -1,4 +1,4 @@
-"""Trainiert Monte Carlo oder Dreamer mit der Salabim-Fabrikumgebung."""
+"""Trainiert Monte Carlo mit der Salabim-Fabrikumgebung."""
 
 from __future__ import annotations
 
@@ -41,12 +41,12 @@ def parse_arguments():
     # Zuerst nur das Verfahren lesen, damit seine Parameter eine eigene Hilfe bekommen.
     selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     selector.add_argument(
-        "--algorithm", choices=("monte-carlo", "dreamer"), default=None,
+        "--algorithm", choices=("monte-carlo",), default=None,
         help="Lernverfahren auswählen. Standard: monte-carlo.",
     )
     selector.add_argument(
         "--resume", type=Path,
-        help="Eigenen Trainingsordner ab letzter sicherer Sammlung/Runde fortsetzen; Einstellungen bleiben unverändert.",
+        help="Eigenen Trainingsordner ab letzter sicherer Sammlung fortsetzen; Einstellungen bleiben unverändert.",
     )
     selection, _ = selector.parse_known_args()
     resume_manifest = None
@@ -67,7 +67,7 @@ def parse_arguments():
 
     # #################### GEMEINSAME PARAMETER ####################
     common = parser.add_argument_group("Gemeinsame Parameter")
-    default_output = Path("rl_runs/reinforce" if selection.algorithm == "monte-carlo" else "rl_runs/dreamer")
+    default_output = Path("rl_runs/reinforce")
     common.add_argument(
         "--model", type=Path,
         help="Datei mit der Fabrikkonfiguration (Layout und Szenario), nicht das trainierte Netz. "
@@ -80,9 +80,7 @@ def parse_arguments():
     )
     common.add_argument(
         "--episodes", type=positive_int, default=100,
-        help=("Gesamtzahl echter Lern-Episoden über alle Runden. Prüfepisoden und der anfängliche/abschließende "
-              "Salabim-Test kommen zusätzlich hinzu; Sicherheitsabbrüche zählen mit. Standard: 100."
-              if selection.algorithm == "dreamer" else
+        help=(
               "Gesamtzahl realer Simulationsepisoden; eine Episode ist ein Simulationslauf. "
               "Sicherheitsabbrüche zählen mit, Baseline-Läufe nicht. Standard: 100."),
     )
@@ -94,9 +92,7 @@ def parse_arguments():
     )
     common.add_argument(
         "--train-seeds", type=nonnegative_int, nargs="+", default=list(range(1, 11)),
-        help=("Simulations-Seeds für die Lern-Episoden; über alle Runden zyklisch verwendet, "
-              "unabhängig davon, welcher Worker eine Episode ausführt. Standard: 1 bis 10."
-              if selection.algorithm == "dreamer" else
+        help=(
               "Simulations-Zufallsstartwerte (Seeds) für alle Worker und ihre Trainingsepisoden, z. B. "
               "--train-seeds 1 2 3. Die Liste wird zyklisch verwendet; Worker starten versetzt. Standard: 1 bis 10."),
     )
@@ -107,9 +103,7 @@ def parse_arguments():
     )
     common.add_argument(
         "--evaluation-seeds", type=nonnegative_int, nargs="+",
-        help=("Mindestens zwei reservierte Test-Seeds: gleicher Salabim-Vergleich des anfänglichen und fertigen Actors, "
-              "ohne Lernen auf diesen Daten. Standard: TEST_SEEDS aus der Optimierungsanwendung."
-              if selection.algorithm == "dreamer" else
+        help=(
               "Reservierte Simulations-Seeds für spätere Tests, hier nur gespeichert; getrennt von Trainings- und Baseline-Seeds. "
               "Standard: TEST_SEEDS aus der Optimierungsanwendung."),
     )
@@ -122,7 +116,7 @@ def parse_arguments():
     )
     common.add_argument(
         "--checkpoint-every", type=positive_int, default=1,
-        help="Nach so vielen vollständig gelernten Sammlungen (Monte Carlo) bzw. Runden (Dreamer) "
+        help="Nach so vielen vollständig gelernten Sammlungen "
              "den Trainingszustand sichern. Keine feste Zeitspanne. Standard: 1.",
     )
 
@@ -143,75 +137,24 @@ def parse_arguments():
 
 
     # #################### MONTE CARLO ####################
-    if selection.algorithm == "monte-carlo":
-        monte_carlo = parser.add_argument_group("Monte-Carlo-Parameter")
-        monte_carlo.add_argument(
-            "--episodes-per-update", type=positive_int,
-            help="Anzahl neuer abgeschlossener Episoden vor jeder Lernphase; die letzte Gruppe darf kleiner sein. "
-                 "Begrenzt auch die Worker-Anzahl. Standard: kleinere Zahl aus --workers und --episodes.",
-        )
-        
-        monte_carlo.add_argument(
-            "--batch-size", type=positive_int, default=64,
-            help="Gewünschte Anzahl Entscheidungseinträge pro Minibatch für einen Adam-Schritt. "
-                 "Ein letzter Rest kann den vorherigen Minibatch vergrößern. Standard: 64.",
-        )
-        
-        
-        monte_carlo.add_argument(
-            "--learning-rate", type=positive_float, default=0.0001,
-            help="Positive Lernrate für Adam; skaliert die Anpassungen der Actor-Netzgewichte. Standard: 0.0001.",
-        )
+    monte_carlo = parser.add_argument_group("Monte-Carlo-Parameter")
+    monte_carlo.add_argument(
+        "--episodes-per-update", type=positive_int,
+        help="Anzahl neuer abgeschlossener Episoden vor jeder Lernphase; die letzte Gruppe darf kleiner sein. "
+             "Begrenzt auch die Worker-Anzahl. Standard: kleinere Zahl aus --workers und --episodes.",
+    )
 
-    # #################### DREAMER ####################
-    else:
-        
-        
-        dreamer = parser.add_argument_group(
-            "Dreamer-Parameter",
-            "Neue echte Erfahrungen sammeln, Weltmodell und Actor/Critic weitertrainieren, dann erneut sammeln.",
-        )
-        dreamer.add_argument(
-            "--episodes-per-round", type=positive_int,
-            help="Maximale neue Lern-Episoden pro Sammel-/Lernrunde; muss kleiner als --episodes sein. "
-                 "Standard: kleinere Zahl aus --workers und der halben Gesamtzahl (mindestens 1).",
-        )
-        dreamer.add_argument(
-            "--validation-seeds", type=nonnegative_int, nargs="+",
-            help="Mindestens zwei getrennte Simulations-Seeds für feste Weltmodell-Prüfepisoden, nie Lerndaten. "
-                 "Standard: drei freie Seeds, verschieden von Trainings-, Baseline- und Test-Seeds.",
-        )
-        dreamer.add_argument(
-            "--sequence-length", type=positive_int, default=32,
-            help="Maximale Anzahl aufeinanderfolgender Entscheidungen pro Abschnitt; jeder Abschnitt stammt aus genau einer Episode. "
-                 "Am Episodenende kann der Abschnitt kürzer sein. Standard: 32.",
-        )
-        dreamer.add_argument(
-            "--batch-size", type=positive_int, default=1,
-            help="Anzahl solcher Abschnitte, die gemeinsam für einen Adam-Schritt (ein Netzupdate) verwendet werden. "
-                 "Die Abschnitte können aus unterschiedlichen Episoden stammen; ihre Länge bestimmt --sequence-length. Standard: 1.",
-        )
-        dreamer.add_argument(
-            "--learning-rate", type=positive_float, default=0.0003,
-            help="Positive Lernrate für Adam; skaliert die Anpassungen von Weltmodell, Actor und Critic. Standard: 0.0003.",
-        )
-        dreamer.add_argument(
-            "--imagination-horizon", type=positive_int, default=15,
-            help="Training von Actor und Critic: Anzahl vorgestellter Schritte pro Startzustand. "
-                 "Standard: 15. Der Actor wählt Aktionen; das Weltmodell sagt Folgezustände und Zeitkennzahlen voraus. "
-                 "Die feste RLReward berechnet die Belohnung, ohne Salabim. Das Horizontende ist kein Episodenende.",
-        )
-        dreamer.add_argument(
-            "--world-model-updates", type=positive_int, default=10,
-            help="Gewichtsupdates des Weltmodells pro Runde mit bisherigen und neuen echten Lern-Episoden. "
-                 "Pro Update wird ein Fensterbatch gezogen. Standard: 10 Updates pro Runde.",
-        )
-        dreamer.add_argument(
-            "--imagination-updates", type=positive_int, default=10,
-            help="Actor-/Critic-Updateversuche pro Runde anhand vorgestellter Abläufe; das Weltmodell bleibt fest. "
-                 "Ungültige vorhergesagte Zustände führen zu gezählten Auslassungen ohne Gewichtsupdate. Standard: 10 Versuche pro Runde.",
-        )
+    monte_carlo.add_argument(
+        "--batch-size", type=positive_int, default=64,
+        help="Gewünschte Anzahl Entscheidungseinträge pro Minibatch für einen Adam-Schritt. "
+             "Ein letzter Rest kann den vorherigen Minibatch vergrößern. Standard: 64.",
+    )
 
+
+    monte_carlo.add_argument(
+        "--learning-rate", type=positive_float, default=0.0001,
+        help="Positive Lernrate für Adam; skaliert die Anpassungen der Actor-Netzgewichte. Standard: 0.0001.",
+    )
     if resume_manifest is not None:
         parser.set_defaults(**resume_manifest["training_settings"])
         parser.set_defaults(
@@ -232,14 +175,6 @@ def parse_arguments():
     # Bricht ab, wenn Monte Carlo gewählt wurde, aber Python älter als Version 3.11 ist.
     if args.algorithm == "monte-carlo" and sys.version_info < (3, 11):
         parser.error("Tianshou 2 benötigt Python ab 3.11. Bitte die .venv-reinforce mit Python 3.12 verwenden.")
-    # Mindestens zwei Lern-Episoden ermöglichen mehrere Sammel-/Lernrunden.
-    if args.algorithm == "dreamer" and args.episodes < 2:
-        parser.error("Dreamer benötigt mindestens zwei Lern-Episoden für mehrere Runden.")
-    if args.algorithm == "dreamer":
-        if args.episodes_per_round is None:
-            args.episodes_per_round = min(args.workers, max(1, args.episodes // 2))
-        if args.episodes_per_round >= args.episodes:
-            parser.error("--episodes-per-round muss kleiner als --episodes sein, damit mehrere Runden stattfinden.")
     # Setzt nur bei Monte Carlo einen Standardwert, falls --episodes-per-update nicht angegeben wurde.
     if args.algorithm == "monte-carlo" and args.episodes_per_update is None:
         # Wählt die kleinere Zahl aus angeforderten Workern und gesamtem Episodenbudget.
@@ -268,16 +203,6 @@ def _configure_seed_groups(parser, args, configuration):
         args.evaluation_seeds = list(configuration["test_seeds"])
 
     groups = [args.train_seeds, args.baseline_seeds, args.evaluation_seeds]
-    if args.algorithm == "dreamer":
-        if args.validation_seeds is None:
-            occupied = set().union(*map(set, groups))
-            args.validation_seeds = []
-            candidate = 0
-            while len(args.validation_seeds) < 3:
-                if candidate not in occupied:
-                    args.validation_seeds.append(candidate)
-                candidate += 1
-        groups.append(args.validation_seeds)
 
     for seeds in groups:
         if not seeds or len(set(seeds)) != len(seeds):
@@ -287,13 +212,6 @@ def _configure_seed_groups(parser, args, configuration):
                 parser.error("Simulations-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
     if set(args.evaluation_seeds) & (set(args.train_seeds) | set(args.baseline_seeds)):
         parser.error("Test-Seeds müssen von Trainings- und Baseline-Seeds getrennt sein.")
-    if args.algorithm == "dreamer":
-        if len(args.validation_seeds) < 2 or len(args.evaluation_seeds) < 2:
-            parser.error("Dreamer benötigt mindestens zwei verschiedene Prüf-Seeds und zwei verschiedene Test-Seeds.")
-        if set(args.validation_seeds) & (
-            set(args.train_seeds) | set(args.baseline_seeds) | set(args.evaluation_seeds)
-        ):
-            parser.error("Prüf-Seeds müssen von Trainings-, Baseline- und Test-Seeds getrennt sein.")
 
 
 def main() -> None:
@@ -322,18 +240,9 @@ def _run_training(parser, args):
         import torch
         
         
-        if args.algorithm == "monte-carlo":
-            import tianshou
-            from tools.monte_carlo_training import train_monte_carlo as train
-            trainer_name = f"Tianshou {tianshou.__version__}: REINFORCE"
-        
-        
-        else:
-            from SpineML.Control.RLPolicy.Dreamer.DreamerModel import DreamerModel
-            from tools.dreamer_training import train_dreamer as train
-            trainer_name = "Dreamer: Weltmodell und darauf trainierter Actor/Critic"
-        
-        
+        import tianshou
+        from tools.monte_carlo_training import train_monte_carlo as train
+        trainer_name = f"Tianshou {tianshou.__version__}: REINFORCE"
         from SpineML.Control.RLPolicy.Shared.TrainingSetup import (
             build_training_context, calibrate_references, load_app_configuration, validate_training_context,
         )
@@ -343,7 +252,7 @@ def _run_training(parser, args):
     
     
     except ImportError as error:
-        extra = "rl-training" if args.algorithm == "monte-carlo" else "rl-dreamer"
+        extra = "rl-training"
         parser.error(f'Trainingspakete fehlen: python -m pip install -e ".[{extra}]"\n{error}')
     
     
@@ -371,8 +280,7 @@ def _run_training(parser, args):
     
     # train_seeds: Simulations-Zufallsstartwerte für die Episoden, aus denen das Netz lernt.
     # baseline_seeds: Simulations-Zufallsstartwerte für Standardheuristik-Läufe vor dem Training zur Berechnung der Zeitreferenzen.
-    # evaluation_seeds: reservierte Salabim-Testläufe ohne Lernen (bei Dreamer: Anfangs- und fertiger Actor).
-    # validation_seeds (nur Dreamer): feste Weltmodell-Prüfepisoden, getrennt von Lernen und abschließendem Test.
+    # evaluation_seeds: reservierte Salabim-Testläufe ohne Lernen.
     # seed: Zufallsstartwert für Netz-Anfangsgewichte, zufällige Aktionsauswahl und Mischen/Ziehen der Lerndaten.
     _configure_seed_groups(parser, args, configuration)
     
@@ -420,7 +328,7 @@ def _run_training(parser, args):
     args.output.mkdir(parents=True, exist_ok=True)
 
 
-    # Startet den ausgewählten Trainingsablauf (Monte Carlo oder Dreamer): Modell erstellen, Episoden sammeln und lernen.
+    # Startet den ausgewählten Trainingsablauf (Monte Carlo): Modell erstellen, Episoden sammeln und lernen.
     train(args, context, baseline_report, started_at)
 
 

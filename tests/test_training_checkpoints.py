@@ -119,20 +119,18 @@ class ResumeCliTests(unittest.TestCase):
         with patch("sys.argv", ["train_rl_policy.py", *arguments]):
             return train_rl_policy.parse_arguments()
 
-    def _manifest(self, *, dreamer=False):
-        arguments = ["--algorithm", "dreamer" if dreamer else "monte-carlo",
+    def _manifest(self):
+        arguments = ["--algorithm", "monte-carlo",
                      "--output", str(self.root), "--episodes", "4", "--workers", "1",
                      "--train-seeds", "10", "11", "--baseline-seeds", "1",
                      "--evaluation-seeds", "20", "21"]
-        if dreamer:
-            arguments += ["--validation-seeds", "30", "31"]
         _, args = self._parse(*arguments)
         self.root.mkdir()
         manifest = {
-            "algorithm": "Dreamer" if dreamer else "TianshouREINFORCE",
+            "algorithm": "TianshouREINFORCE",
             "artifact_context": {"model_file": str(self.root / "factory.py")},
             "baseline": {"seeds": [1], "elapsed_seconds": 0.1},
-            **checkpoint_manifest(args, ".zip" if dreamer else ".pt"),
+            **checkpoint_manifest(args, ".pt"),
         }
         (self.root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         checkpoint_path(self.root, manifest).write_bytes(b"unit-test-placeholder")
@@ -146,27 +144,24 @@ class ResumeCliTests(unittest.TestCase):
         self.assertEqual((self.root / "keep.txt").read_text(encoding="utf-8"), "keep")
 
     def test_resume_restores_algorithm_and_all_settings(self):
-        for dreamer in (False, True):
-            with self.subTest(dreamer=dreamer):
-                self.root = Path(self.temporary.name) / ("dreamer" if dreamer else "mc")
-                manifest = self._manifest(dreamer=dreamer)
-                _, args = self._parse("--resume", str(self.root))
-                self.assertEqual(args.algorithm, manifest["training_settings"]["algorithm"])
-                self.assertEqual(args.output, self.root.resolve())
-                for name, value in manifest["training_settings"].items():
-                    self.assertEqual(getattr(args, name), value)
+        manifest = self._manifest()
+        _, args = self._parse("--resume", str(self.root))
+        self.assertEqual(args.algorithm, manifest["training_settings"]["algorithm"])
+        self.assertEqual(args.output, self.root.resolve())
+        for name, value in manifest["training_settings"].items():
+            self.assertEqual(getattr(args, name), value)
 
     def test_resume_does_not_allow_changing_workers_seeds_or_budget(self):
         self._manifest()
         for change in (("--workers", "2"), ("--episodes", "100"), ("--seed", "99"),
-                       ("--train-seeds", "40", "41"), ("--algorithm", "dreamer"),
+                       ("--train-seeds", "40", "41"), ("--algorithm", "unsupported"),
                        ("--output", str(self.root.parent / "other"))):
             with self.subTest(change=change), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self._parse("--resume", str(self.root), *change)
 
     def test_inference_only_old_runs_are_not_silently_resumed(self):
         self.root.mkdir()
-        (self.root / "manifest.json").write_text(json.dumps({"algorithm": "Dreamer"}), encoding="utf-8")
+        (self.root / "manifest.json").write_text(json.dumps({"algorithm": "TianshouREINFORCE"}), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "ältere Lauf"):
             read_resume_manifest(self.root)
 

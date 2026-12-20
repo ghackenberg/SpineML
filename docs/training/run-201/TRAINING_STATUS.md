@@ -1,5 +1,11 @@
 # Monte Carlo für Example 5 · Seed 201
 
+Stand 20.12.2026 13:07:12 MEZ. Nach kontrollierter Unterbrechung und Sicherung bei 38 Episoden wurde derselbe Lauf mit zwei Workern auf CUDA fortgesetzt. Letzter protokollierter Stand **38/1.000**.
+
+Die CPU-Prüfung der gesicherten ersten 38 Episoden ergab 38 reguläre Abschlüsse und 0 Zeitabbrüche. Spätere Episoden sind darin nicht enthalten. Die Reserveseeds bleiben bis zum Abschluss unberührt. [Prüfbericht](TRAINING_REVIEW.md) · [Log](TRAINING_LOG.md)
+
+## Frühere Aufnahme
+
 Stand vom 20.12.2026 um 12:45:13 MEZ. Diese Momentaufnahme aktualisiert sich nicht automatisch.
 
 **12 von 1.000 Episoden** sind im letzten Checkpoint erfasst. Noch 988 Episoden bis zum Trainingsbudget. Auch Episoden am Zeitlimit zählen dazu. Wie viele Produktionsläufe regulär abgeschlossen wurden, geht aus diesem Log nicht hervor.

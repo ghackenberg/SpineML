@@ -28,3 +28,30 @@ Trainingsstand gesichert: 8/1000 Episoden (training_checkpoint.pt).
 Trainingsstand gesichert: 10/1000 Episoden (training_checkpoint.pt).
 Trainingsstand gesichert: 12/1000 Episoden (training_checkpoint.pt).
 ```
+
+## Auszüge vom 20.12.2026 13:07:12 MEZ
+
+Unter rl_runs/logs liegen mc1000_201.log und run201_resume_1306.log. Beide zugehörigen .err-Dateien waren leer.
+
+```text
+Trainingsstand gesichert: 14/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 16/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 18/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 20/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 22/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 24/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 26/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 28/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 30/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 32/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 34/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 36/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 38/1000 Episoden (training_checkpoint.pt).
+Training unterbrochen; aktuellen Netzstand speichern ...
+Tianshou 2.0.1: REINFORCE
+Vorhandenen Trainingsstand fortsetzen; keine neuen Baseline-Läufe.
+Tianshou REINFORCE: Ziel 1000 Episoden, davon 38 gelernt; bis zu 2 Simulationsprozessen; nach jeweils höchstens 2 Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.
+Netzberechnungen auf cuda; PyTorch 2.11.0+cu128.
+Trainingsstand gesichert: 38/1000 Episoden (training_checkpoint.pt).
+
+```

@@ -3059,15 +3059,40 @@ nur die aktuelle Datengruppe, keine alten Trainingsgruppen zum späteren Wiederv
 
 ### Kandidaten, Beobachtung und Aktionsmaske
 
-Das Netz erfindet keine Aktionen. Es wählt den **Index eines angebotenen
-Kandidaten**, etwa `step(0)` für den ersten Eintrag der aktuellen Liste.
-Bei der nächsten Auswahl kann derselbe Index eine andere Aktion bezeichnen.
+**Das Netz wählt aus einer Liste. Die Policy sammelt diese Auswahlen, bevor
+die Simulation sie ausführt.** Das Netz erfindet dabei keine neuen Aktionen.
 
-[`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py)
-verbindet diese Auswahl mit dem gemeinsamen ActionGenerator und der Bridge.
-Einzelne Kandidaten werden automatisch übernommen. Nur eine Auswahl aus
-mehreren Kandidaten zählt als externe Entscheidung. Mehrere `step()`-Aufrufe
-können nötig sein, bevor die Bridge die vorgemerkten Aktionen gemeinsam zustellt.
+1. **Der Index bezeichnet nur einen Listenplatz.**
+
+   Aktuelle Kandidaten:
+
+   ```text
+   0: Job A abholen
+   1: Warten
+   ```
+
+   Das Netz liefert `0`; der Trainer ruft `step(0)` auf. Bei einer späteren
+   Anfrage kann auf Platz `0` beispielsweise „Job B ablegen“ stehen.
+
+2. **Gibt es für ein Objekt nur einen Kandidaten, braucht man keine Auswahl.**
+
+   Die [`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py)
+   übernimmt diese einzige Aktion automatisch, ohne das Netz zu fragen.
+
+3. **Warten mehrere Objekte, können mehrere Auswahlen nötig sein.**
+
+   Beispielsweise warten zwei Roboter:
+
+   ```text
+   Auswahl für Roboter A → step(0) → Aktion für A vormerken
+   Auswahl für Roboter B → step(1) → Aktion für B vormerken
+   Alle Auswahlen fertig → Aktionen an die Bridge zurückgeben
+   Bridge stellt jedem Objekt seine Aktion zu → Simulation läuft weiter
+   ```
+
+**Wichtig:** Ein `step()` kann bei uns zunächst nur die nächste Auswahl für
+denselben Snapshot zurückgeben. Die zuvor gewählte Aktion ist dann vorgemerkt,
+aber noch nicht ausgeführt.
 
 Der [Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)
 übersetzt die fachlichen Daten der `PolicyObservation` und des

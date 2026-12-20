@@ -3062,6 +3062,11 @@ nur die aktuelle Datengruppe, keine alten Trainingsgruppen zum späteren Wiederv
 **Das Netz wählt aus einer Liste. Die Policy sammelt diese Auswahlen, bevor
 die Simulation sie ausführt.** Das Netz erfindet dabei keine neuen Aktionen.
 
+Die Policy ist hier die Steuerung. Der Trainer verbindet das Netz mit der
+Trainingsumgebung. Die Bridge gibt die gewählten Aktionen an die Simulation
+weiter. Ein **Snapshot** ist eine gemeinsame Momentaufnahme der Daten, die
+die Fabrik gerade bereitstellt.
+
 1. **Der Index bezeichnet nur einen Listenplatz.**
 
    Aktuelle Kandidaten:
@@ -3094,53 +3099,69 @@ die Simulation sie ausführt.** Das Netz erfindet dabei keine neuen Aktionen.
 denselben Snapshot zurückgeben. Die zuvor gewählte Aktion ist dann vorgemerkt,
 aber noch nicht ausgeführt.
 
-Der [Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)
-übersetzt die fachlichen Daten der `PolicyObservation` und des
-`DecisionRequest` nach einer gemeinsamen
-[Feldbeschreibung](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py)
-in Zahlen. Er wählt keine eigenen Bewertungskriterien aus und erzeugt keine
-zusätzlichen Dringlichkeitswerte, Entfernungen oder Produktionsquoten.
+Für die Auswahl braucht das Netz Zahlen. Der
+[Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py) ist
+der Programmteil, der die bereitgestellten Daten in Zahlen umrechnet.
+**Kodierung** bedeutet hier genau diese Umrechnung.
 
-Das Actor-Netz erhält weiterhin **ein `observation`-Dictionary mit drei Gruppen**:
+Die Regeln dafür stehen in einer gemeinsamen
+[Feldbeschreibung](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
+Der Encoder berechnet keine zusätzlichen Dringlichkeitswerte, Entfernungen
+oder Produktionsquoten. Er bewertet auch keine Aktion.
 
-| Gruppe | Fachlicher Inhalt |
+Ein **Dictionary** speichert benannte Werte, zum Beispiel `{"released": True}`.
+Eine **ID** ist die Kennung eines bestimmten Objekts, zum Beispiel
+`"Main robot"`. Der **Payload** enthält die Angaben zu einer Aktion:
+Beim Abholen steht dort etwa, welcher Job aus welchem Store geholt werden soll.
+Ein Store ist ein Lager oder Puffer.
+
+Das Netz für die Aktionsauswahl heißt bei uns **Actor**. Es bekommt ein
+`observation`-Dictionary mit drei Gruppen:
+
+| Gruppe | Was steht darin? |
 | --- | --- |
-| `context` | Die aktuelle Entscheidung mit Zeit, `current_object_id` und den auslösenden Objektkennungen. Die Objektkennung verweist auf den passenden Zustand unter `entities`. |
-| `entities` | Die beobachteten Simulationsobjekte, Stores und Konfigurationseinträge sowie bereits ausgewählte Aktionen. |
-| `candidates` | Die aktuell vom Generator angebotenen Aktionen mit ihrem `action_type`, ihrem vollständigen beschriebenen `payload` und ihrer Kandidatenmaske. |
+| `context` | Angaben zur aktuellen Auswahl: Zeit, ID des gerade betrachteten Objekts (`current_object_id`) und die IDs der Objekte, die den Snapshot ausgelöst haben. |
+| `entities` | Tabellen mit Objektzuständen, Stores, Konfigurationen, Rest-Routen und bereits vorgemerkten Aktionen. Die ID aus `context` führt zur passenden Objektzeile. |
+| `candidates` | Die angebotenen Aktionen. Jede hat einen Aktionstyp (`action_type`) und ihren Payload. Eine Maske zeigt, welche Plätze wirklich belegt sind. |
 
-Die Heuristik liest diese fachlichen Angaben unmittelbar aus Dictionaries.
-Das Netz bekommt dieselben beschriebenen Angaben numerisch dargestellt:
-keine laufenden Salabim-Objekte und keine Python-Dictionaries mit unverarbeiteten
-Textwerten.
+Eine **Maske** ist hier eine Folge von `0` und `1`: `1` bedeutet „dieser Platz
+ist belegt“, `0` bedeutet „dieser Platz ist nur zum Auffüllen da“.
+Die Heuristik liest die bereitgestellten Angaben direkt aus Dictionaries.
+Das Netz erhält sie als Zahlen. Es erhält keine laufenden Salabim-Objekte und
+keine unverarbeiteten Textwerte.
 
 #### Vom DecisionRequest zur numerischen Netzeingabe
 
-**Die Kodierung ist eine feste Umrechnung der Beobachtung in Zahlen, kein
-neuronales Netz und kein Lernschritt.** Erst danach verarbeitet unser
-Monte-Carlo-Actor diese Zahlen mit seinen trainierbaren Netzschichten.
+**Der Encoder rechnet nach festen Regeln um. Er lernt dabei nichts.** Erst
+danach verarbeitet der Actor die Zahlen mit seinen trainierbaren Netzschichten.
 
-Die Eingabe des Encoders ist ein `DecisionRequest` mit drei Bestandteilen:
+Die Anfrage an den Encoder heißt im Code `DecisionRequest`. Sie enthält:
 
-- `observation`: der aktuelle Fabrik-Snapshot und die ID des Objekts, das eine
-  Aktion benötigt, beispielsweise `"Main robot"`.
-- `candidates`: die jetzt angebotenen Aktions-Dictionaries mit Aktionstyp und
-  Payload. Ein Kandidat kann beispielsweise einen bestimmten Job zum Abholen
-  bezeichnen; ein anderer Kandidat kann Warten sein.
-- `selected_actions`: bereits für **denselben Snapshot** gewählte Aktionen
-  anderer Objekte. Das ist nicht die Historie aller Aktionen der Episode.
+- `observation`: den Snapshot und die ID des Objekts, das eine Aktion braucht,
+  zum Beispiel `"Main robot"`.
+- `candidates`: die aktuell angebotenen Aktionen mit Aktionstyp und Payload.
+  Eine Aktion kann „Job A abholen“ sein, eine andere „Warten“.
+- `selected_actions`: die schon für **denselben Snapshot** gewählten Aktionen
+  anderer Objekte. Das ist nicht die gesamte Aktionsgeschichte der Episode.
 
-Im Training sendet die Simulation diese Anfrage an `SpineRLEnv`. Dort steht
-in `_next_transition()` der Aufruf `self.encoder.encode(value)`;
-`value` ist hier noch die rohe Anfrage, nicht bereits das Zahlenarray.
-Die Aufrufkette innerhalb der Kodierung lautet:
+Im Training sendet die Simulation diese Anfrage an `SpineRLEnv`, unsere
+Trainingsumgebung. Deren Methode `_next_transition()` ruft
+`self.encoder.encode(value)` auf. `value` ist dabei die Anfrage mit den
+ursprünglichen Daten. Es ist noch kein Zahlenarray.
+
+Ein **Array** ist ein Speicher für Zahlen. Ein 1D-Vektor ist hier eine Reihe
+von Zahlen. Eine 2D-Matrix hat Zeilen und Spalten wie eine Tabelle.
+Die Python-Bibliothek NumPy stellt diese Arrays bereit. `np.float32` ist ihr
+Zahlenformat mit 32 Bit; es hat eine begrenzte Genauigkeit.
+
+Die folgenden Aufrufe zeigen, wie aus der Anfrage die Zahlen entstehen:
 
 ```text
 RLObservationEncoder.encode(request)
 └─ _encode(request, allow_empty_candidates=False)
    ├─ _source_rows(request)
-   │  └─ (snapshot, rows): geprüfte Rohdaten, noch keine Zahlenmatrizen
-   ├─ empty_observation(): vorbereitete Nullarrays und Zeilenmasken
+   │  └─ (snapshot, rows): Daten prüfen und den Tabellen zuordnen
+   ├─ empty_observation(): Nullarrays und Zeilenmasken vorbereiten
    ├─ FieldEncoder.encode(CONTEXT_FIELDS, context)
    ├─ für jeden Datensatz jeder Entitätstabelle:
    │  └─ FieldEncoder.encode(Tabellenschema, Datensatz)
@@ -3148,46 +3169,51 @@ RLObservationEncoder.encode(request)
       └─ FieldEncoder.encode(ACTION_FIELDS, Kandidat)
 
 FieldEncoder.encode(schema, value)
-├─ width(schema): benötigte Spaltenzahl aus der Feldbeschreibung bestimmen
-├─ np.zeros(..., dtype=np.float32): einen 1D-Vektor vorbereiten
-└─ _write(...): Felder und Unterfelder rekursiv in diesen Vektor schreiben
+├─ width(schema): benötigte Zahlenspalten bestimmen
+├─ np.zeros(..., dtype=np.float32): einen 1D-Vektor mit Nullen anlegen
+└─ _write(...): Felder und Unterfelder in diesen Vektor schreiben
 ```
 
-`_source_rows()` prüft die Anfrage und ordnet ihre Rohdaten den Tabellen zu:
-Objektzustände nach `objects`, eindeutige Store-Datensätze nach `stores`,
-Konfigurationsdaten in ihre jeweiligen Tabellen, Rest-Routen aller Jobs des
-Snapshots nach `routes` und vorgemerkte Aktionen nach `selected_actions`.
-Mehrfach gelieferte Beschreibungen desselben Stores werden über seine ID
-zusammengeführt; widersprüchliche Beschreibungen werden abgelehnt.
+`_source_rows()` teilt die Daten auf: Objektzustände kommen nach `objects`,
+Stores nach `stores`, Konfigurationen in ihre eigenen Tabellen und die
+Rest-Routen aller Jobs nach `routes`. Die vorgemerkten Aktionen stehen unter
+`selected_actions`.
 
-Danach ist das Ergebnis weiterhin ein **Dictionary**, kein einziger riesiger
-flacher Vektor. `context` ist ein 1D-Vektor; jede Entitätstabelle und die
-Kandidatentabelle sind eigene 2D-Matrizen. Die Masken sind eigene 1D-Vektoren.
+Derselbe Store kann in mehreren Objektbeschreibungen vorkommen. Seine ID
+sorgt dafür, dass er trotzdem nur eine Zeile in der Store-Tabelle bekommt.
+Widersprechen sich zwei Beschreibungen desselben Stores, meldet der Encoder
+einen Fehler.
 
-Für einen reinen Snapshot ohne aktuelle Aktionswahl gibt es außerdem
-`encode_snapshot(snapshot)`: Es verwendet denselben Strukturaufbau, erlaubt
-aber `current_object_id=None` und eine leere Kandidatenliste. Deren Maske
-bleibt vollständig null; daraus darf keine neue Aktion ausgewählt werden.
+Das Ergebnis ist weiterhin ein **Dictionary mit getrennten Arrays**.
+Es wird nicht alles zu einem einzigen langen Vektor zusammengeklebt:
+`context` ist ein 1D-Vektor. Die Entitätstabellen und die Kandidatentabelle
+sind 2D-Matrizen. Ihre Masken sind eigene 1D-Vektoren.
 
-| Baustein | Aufgabe bei dieser Umrechnung |
+Ein Snapshot kann auch nur den Zustand zeigen, ohne eine neue Aktion
+anzufordern. Dafür gibt es `encode_snapshot(snapshot)`. Es verwendet denselben
+Aufbau, erlaubt aber `current_object_id=None` und eine leere Kandidatenliste.
+Die Kandidatenmaske enthält dann nur Nullen. Aus dieser Eingabe darf keine
+neue Aktion gewählt werden.
+
+| Baustein | Aufgabe |
 | --- | --- |
-| `ObservationSchema.py` | Beschreibt die erlaubten Felder, Datentypen, Kategorien, Verweise und die Zulässigkeit fehlender Werte. |
-| `RLObservationEncoder` | Prüft und ordnet die Anfrage, bereitet Tabellen vor und kodiert Kontext, Tabellenzeilen und Kandidaten über den `FieldEncoder`. |
-| `FieldEncoder` | Rechnet einzelne Feldwerte nach festen Regeln in Zahlen um. `_write()` bearbeitet auch verschachtelte Felder. |
-| Gymnasium-`spaces` | Beschreiben Form, Datentyp und Wertebereich der fertigen Eingabe. Sie kodieren die Rohdaten nicht selbst. |
-| `network_schema` | Beschreibt Maskennamen und ID-Spaltenverweise zwischen Kontext, Kandidaten und Entitätstabellen. Es enthält keine aktuellen Zustandswerte. |
+| `ObservationSchema.py` | Beschreibt die Felder und ihre Umrechnung: Zahlen, Wahrheitswerte, Kategorien, IDs und erlaubte fehlende Werte. |
+| `RLObservationEncoder` | Prüft die Anfrage, ordnet die Daten den Tabellen zu und lässt Kontext, Tabellenzeilen und Kandidaten kodieren. |
+| `FieldEncoder` | Rechnet die einzelnen Felder in Zahlen um. `_write()` bearbeitet auch Unterfelder. |
+| Gymnasium-`spaces` | Beschreiben die fertige Eingabe: ihre Form, ihren Datentyp und den erlaubten Zahlenbereich. Sie rechnen die Daten nicht selbst um. |
+| `network_schema` | Beschreibt, welche Maske zu welcher Tabelle gehört und welche ID-Spalten zusammenpassen. Aktuelle Zustandswerte stehen nicht darin. |
 
 #### Gemeinsame Feldbeschreibung statt ausgewählter Merkmale
 
-`ObservationSchema.py` beschreibt die Quellfelder mit ihren Datentypen und
-Zuordnungen: Zahlen, Wahrheitswerte, Zustände, Objektverweise, verschachtelte
-Datensätze, Listen und Dictionaries mit IDs als Schlüsseln. Diese Beschreibung legt
-für alle Einträge dieselbe Umrechnung fest. Daraus werden die Spaltenfolge,
-die Zahlenfelder, das Gymnasium-Eingabeformat und die Referenzzuordnungen
-für das Actor-Netz erzeugt.
+Ein **Schema** ist hier ein Bauplan für die Daten. Es sagt zum Beispiel:
+„`released` ist ein Wahrheitswert“ oder „`selected_machine_id` verweist auf
+eine Maschine“. Dieser Bauplan steht in `ObservationSchema.py`.
 
-Die Feldbeschreibung verwendet normale Python-Dictionaries statt zusätzlicher
-`{"kind": ...}`-Hüllen und Konstruktorfunktionen wie `record()` oder `enum()`:
+Aus ihm entstehen die Reihenfolge der Zahlenspalten, das Eingabeformat und
+die ID-Verbindungen für den Actor. Es gibt also nicht für jede Tabelle eine
+andere, von Hand geschriebene Umrechnung.
+
+Die Feldbeschreibung besteht aus normalen Python-Dictionaries:
 
 ```python
 # Ausschnitt aus der Feldbeschreibung, nicht das vollständige Job-Schema.
@@ -3202,122 +3228,156 @@ JOB_FIELDS = {
 }
 ```
 
-Verschachtelte Dictionaries beschreiben weitere Felder. Listen werden mit
-`items` und `max_length`, Dictionaries mit ID-Schlüsseln mit `keys_from` und
-`values` beschrieben. `members_from` bezeichnet eine ungeordnete ID-Sammlung.
-Alle drei Sammlungsarten nennen ihre Kapazität über `max_length`. Der
-`FieldEncoder` erhält dafür nur eine gemeinsame Zuordnung `capacities`;
-eine zweite Zuordnung derselben Größen nach ID-Verzeichnis ist nicht nötig.
-Zusätze wie `allow_none` und `allow_missing` erlauben ausdrücklich `None`
-beziehungsweise ein fehlendes Feld. Der Encoder liest diese Angaben direkt;
-die ID-Zuordnungen für das Netz bleiben erhalten. Auch beim Speichern wird
-keine alte `kind`-Darstellung mehr erzeugt: `float` und `bool` werden als
-Textnamen gespeichert, Tupel als Listen. Die übrigen Dictionaries bleiben
-in ihrer Struktur erhalten. Beim Laden werden Felder, Datentypen und ihre
-Reihenfolge geprüft. Ältere Metadaten mit der früheren Darstellung werden
-nicht als aktuelles Dictionary-Format akzeptiert. Die numerische Kodierung
-und der Aufbau der Netze ändern sich dadurch nicht.
+`bool` bedeutet Wahrheitswert: `True` oder `False`. `float` bezeichnet hier
+ein Zahlenfeld. Das Tupel bei `general_state` nennt die erlaubten Kategorien:
+`"intact"`, `"defect"` oder `"scrap"`. `id_from` nennt das passende
+ID-Verzeichnis. Die Hülle aus `value` und `allow_none` erlaubt in diesem
+Beispiel auch „noch keine Maschine gewählt“, also `None`.
 
-`observation_schema()` beschreibt nur die drei Netzeingaben `context`,
-`entities` und `candidates`, einschließlich ihrer Masken. Tabellenfelder
-gelten für jede Zeile der jeweiligen Tabelle. Formatangaben, Prüfregeln und
-Erklärungen zur Kodierung sind keine zusätzlichen Eingabefelder.
+Für größere Daten gibt es weitere Beschreibungen:
 
-Ein neues oder unbekanntes Quellfeld wird nicht stillschweigend ignoriert.
-Der Encoder meldet es mit seinem Feldpfad; die zentrale Feldbeschreibung
-muss dann um seine fachliche Bedeutung ergänzt werden. Ebenso führen
-unbekannte Kennungen oder zu kleine Kapazitäten zu einem Fehler statt zu
-abgeschnittenen Daten.
+- Ein verschachteltes Dictionary beschreibt Unterfelder.
+- `items` beschreibt die Einträge einer Liste.
+- `keys_from` und `values` beschreiben ein Dictionary mit IDs als Schlüsseln,
+  etwa die Restlebensdauer je Werkzeug.
+- `members_from` beschreibt eine ungeordnete Auswahl von IDs, etwa die
+  Objekte, die einen Snapshot ausgelöst haben.
 
-Die Feldbeschreibung ist keine Liste frei ausgewählter Dispatching-Merkmale.
-Sie beschreibt das bereitgestellte Datenformat. Die numerische Kodierung
-bleibt notwendig, auch wenn keine manuelle Merkmalsauswahl mehr erfolgt.
-Die Feldnamen und Datentypen werden dabei weiterhin im Schema gepflegt;
-neue Observer-Felder werden nicht automatisch erkannt und übernommen.
+Bei den drei Sammlungsarten nennt `max_length` den Schlüssel für die
+Kapazität. **Kapazität** heißt: so viele Plätze werden vorbereitet.
+Die tatsächlichen Größen stehen gemeinsam in `capacities`. Der
+`FieldEncoder` braucht dafür keine zweite Liste nach ID-Verzeichnissen.
+
+`allow_none` erlaubt einen ausdrücklich gesetzten Wert `None`.
+`allow_missing` erlaubt, dass das Feld fehlt. Das ist nicht dasselbe.
+Die Zahlenbeispiele dazu stehen weiter unten.
+
+Beim Speichern muss die Beschreibung als JSON darstellbar sein. Deshalb
+werden `float` und `bool` als Textnamen gespeichert und Tupel als Listen.
+Die übrige Dictionary-Struktur bleibt erhalten. Beim Laden werden Felder,
+Datentypen und Reihenfolge mit der erwarteten Beschreibung verglichen.
+Die frühere Beschreibung mit `{"kind": ...}` sowie Funktionen wie `record()`
+oder `enum()` wird nicht mehr als aktuelles Format akzeptiert.
+Diese andere Schreibweise der Beschreibung allein ändert weder die
+Zahlenkodierung noch den Netzaufbau.
+
+`observation_schema()` beschreibt nur die drei Eingabegruppen `context`,
+`entities` und `candidates` mit ihren Masken. Die Felder einer Tabelle gelten
+für jede ihrer Zeilen. Erklärtexte und Prüfregeln sind keine zusätzlichen
+Eingabewerte für das Netz.
+
+Der Encoder ignoriert keine unbekannten Felder. Er meldet das betreffende
+Feld, zum Beispiel `objects[...].selected_machine_id`. Neue Observer-Felder
+müssen deshalb zuerst in der zentralen Beschreibung ergänzt werden.
+Auch unbekannte IDs oder zu kleine Kapazitäten führen zu einem Fehler.
+Es werden keine Daten still abgeschnitten.
+
+Das Schema beschreibt die bereitgestellten Daten. Es wählt nicht einige
+wenige Dispatching-Merkmale aus, also selbst zusammengestellte Kriterien
+für die nächste Aktion. Trotzdem müssen die Feldnamen und Datentypen im
+Schema gepflegt werden. Neue Daten werden nicht automatisch übernommen.
 
 #### Entitäten, aktuelles Objekt und Aktionen
 
-Unter `entities` stehen getrennte Tabellen für die laufenden Objekte,
-Stores und möglichen Rest-Routen sowie die Konfiguration von Produkten,
-Werkzeugen, Operationen, Maschinen, Korridoren, Layouts, Aufträgen und Szenarien. Die Felder behalten
-ihre Quellbedeutung. Beispielsweise bleibt die erlaubte Werkzeugliste einer
-Maschine eine Werkzeugzuordnung; sie wird nicht durch das gerade montierte
-Werkzeug ersetzt.
+**Entitäten** sind hier die Dinge und Datensätze, die das Netz betrachtet.
+Unter `entities` stehen getrennte Tabellen für laufende Objekte, Stores und
+Rest-Routen. Dazu kommen die Konfigurationen von Produkten, Werkzeugen,
+Operationen, Maschinen, Korridoren, Layouts, Aufträgen und Szenarien.
 
-Die Jobbeobachtung und ihre Zusammenfassungen enthalten außerdem die echten
-Zähler `defect_count`, `rework_count` und `scrap_count` aus dem Job.
-Die Felder `remaining_operation_count` und `remaining_machine_count` stehen
-dagegen ausschließlich bei den einzelnen Rest-Routen. Sie werden nicht
-zusätzlich am Job, an Robotern, Maschinen oder in Jobzusammenfassungen ergänzt.
-Die gemeinsame Routenaufbereitung des ActionGenerators stellt im Snapshot unter
-`remaining_routes_by_job_id` für jeden Job die möglichen Operations- und
-Maschinenfolgen mit beiden Restanzahlen bereit. `remaining_machine_count`
-zählt Maschineneinsätze in der Folge, nicht unterschiedliche physische
-Maschinen: Zwei Operationen auf derselben Maschine sind zwei Einsätze.
+Eine Angabe behält dabei ihre Bedeutung. Die Liste der erlaubten Werkzeuge
+einer Maschine bleibt diese Liste. Sie wird nicht durch das gerade montierte
+Werkzeug ersetzt. Ebenso sind Produktzustand und Qualität getrennt:
+Ein poliertes Teil kann gleichzeitig defekt sein.
 
-Eine Route mit zwei Operationen und eine andere mit vier Operationen behalten
-jeweils ihre eigene genaue Restanzahl. Ein zusätzlicher gemeinsamer Einzelwert
-am Job entfällt. So bleiben unterschiedliche Wege sichtbar, ohne ein weiteres
-Feld mit einer gemeinsamen Zahl oder `None` zu führen.
+Jobs und ihre Zusammenfassungen enthalten die tatsächlichen Zähler aus dem
+Job: `defect_count`, `rework_count` und `scrap_count` für Defekte, Nacharbeit
+und Ausschuss. Die beiden Restanzahlen stehen dagegen **nur an einer Route**:
 
-Die numerische Tabelle `entities["routes"]` enthält die Routen einmal mit
-ihrer Jobkennung, Operationsfolge, Maschinenfolge und beiden Restanzahlen.
-Die vollständigen Folgen werden nicht in jede Jobzusammenfassung oder
-Storezeile kopiert. **„Einmal“ bedeutet hier einmal pro aktueller Netzeingabe,
-nicht einmal am Simulationsanfang.** Jeder neue Snapshot wird aus dem aktuellen
-Zustand aufbereitet. Die Routenabfragen werden innerhalb dieses Snapshots mit
-der Place-Erzeugung geteilt; ihre Kapazitäts- und Verfügbarkeitsprüfungen bleiben
-erhalten. Noch laufende Bearbeitung zählt bis zum tatsächlichen
-Operationsabschluss zur verbleibenden Folge. Eine bereits gewählte nächste
-Operation beziehungsweise Maschine wird bei der Aufbereitung berücksichtigt.
-Die Routen beschreiben technische Möglichkeiten für Layout, Maschinentyp
-und Werkzeug. Sie sind keine Zusicherung, dass Maschinen und Puffer gerade
-frei sind; das prüft weiterhin die konkrete Aktionserzeugung.
-Die normale Routensuche berücksichtigt endliche Folgen ohne wiederholten
-Produktzustand. Die ausdrücklich gewählte Nacharbeit wird gesondert aus
-dem Eingangsprodukt der defektverursachenden Operation aufgebaut.
+- `remaining_operation_count`: so viele Operationen enthält diese Rest-Route.
+- `remaining_machine_count`: so viele Maschineneinsätze enthält diese Folge.
+  Zwei Operationen auf derselben Maschine zählen als zwei Einsätze, nicht als
+  eine unterschiedliche Maschine.
 
-Diese Angaben werden vor der Policy-Auswahl gemeinsam vorbereitet, nicht
-erst im heuristischen Evaluator. Dessen bisherigen Bewertungsformeln lesen
-die beiden Restanzahlfelder nicht; ihre Gewichte und Formeln werden durch
-diese Datenkorrektur nicht geändert.
+Eine Rest-Route ist ein möglicher weiterer Weg des Jobs durch Operationen
+und Maschinen. Unterschiedliche Wege behalten ihre eigenen Anzahlen.
+Hat eine Route zwei Operationen und eine andere vier, werden beide Werte
+getrennt gespeichert. Die Kapazität der jeweiligen Fabrik muss diese Folgen
+aufnehmen können. Es gibt dafür keinen zusätzlichen gemeinsamen Restwert
+am Job, am Roboter, an der Maschine oder in einer Jobzusammenfassung.
 
-Verschachtelte Datensätze, Listen und Mappings werden nach ihrem Schema
-kodiert. Reihenfolge und Zuordnung bleiben dabei erkennbar. Wiederholte
-Storebeschreibungen verweisen auf den über seine ID eindeutig bezeichneten
-Store. Bereits gewählte Aktionen behalten ihr Zielobjekt und ihren Payload.
+Der ActionGenerator bereitet die Wege vor der Auswahl auf. Sie stehen im
+Snapshot unter `remaining_routes_by_job_id`. Der Encoder übernimmt sie in
+`entities["routes"]`, jeweils mit Job-ID, Operationsfolge, Maschinenfolge
+und den beiden Restanzahlen. Er sucht keinen besten Weg aus.
 
-Der Kontext enthält keine zweite, von Hand zusammengestellte Kopie des
-aktuellen Jobs oder Roboters. Das Actor-Netz ordnet `current_object_id`
-gezielt der passenden Objektzeile zu. Ebenso beschreiben die Kandidaten
-ihre tatsächlich gelieferten Payload-Felder: Ein ausdrücklich gesetztes
-`None` ist etwas anderes als ein fehlendes Feld oder eine vorher am Job
-gespeicherte Route.
+**Jede Route steht dort einmal je aktueller Netzeingabe.** Das bedeutet nicht,
+dass alle Routen nur am Simulationsanfang berechnet werden. Für einen neuen
+Snapshot wird der aktuelle Zustand erneut aufbereitet. Die vollständigen
+Folgen werden nicht zusätzlich in jede Jobzusammenfassung oder Storezeile
+kopiert.
 
-Die Konfiguration beschreibt vorhandene Möglichkeiten, nicht automatisch
-die aktuell ausführbaren Aktionen. Technisch mögliche Kandidaten erzeugt
-weiterhin der ActionGenerator. Auch die möglichen Rest-Routen werden dort
-vorbereitet. Der Encoder erzeugt keine zusätzlichen Aktionen und übernimmt
-die gelieferten Routen, statt selbst eine Route auszuwählen.
+Für die Routen gelten außerdem diese Regeln:
+
+- Die Routensuche und die Erzeugung von Ablageaktionen teilen sich ihre
+  Ergebnisse innerhalb desselben Snapshots. Die Prüfungen auf Kapazität und
+  Verfügbarkeit bleiben dabei erhalten.
+- Eine laufende Bearbeitung gehört bis zu ihrem tatsächlichen Abschluss
+  noch zur verbleibenden Folge. Eine schon gewählte nächste Operation oder
+  Maschine wird berücksichtigt.
+- Ein Weg muss zu Layout, Maschinentyp und Werkzeug passen. Das sagt noch
+  nicht, dass die Maschinen und Puffer gerade frei sind. Ob eine konkrete
+  Aktion jetzt möglich ist, prüft weiterhin der ActionGenerator.
+- Die normale Suche betrachtet endliche Folgen, in denen sich ein
+  Produktzustand nicht wiederholt. Eine ausdrücklich gewählte Nacharbeit
+  wird getrennt aufgebaut: Ausgangspunkt ist das Eingangsprodukt der
+  Operation, bei der der Defekt entstanden ist.
+
+Diese Daten liegen schon vor der Policy-Auswahl bereit. Sie werden nicht
+erst von der Heuristik berechnet. Deren bisherige Bewertungsformeln lesen
+die beiden Restanzahlen nicht. Ihre Gewichte und Formeln werden durch diese
+Bereitstellung der Daten nicht geändert.
+
+Listen und Unterfelder bleiben nach ihrem Schema zugeordnet. Wiederholte
+Storebeschreibungen verweisen über dieselbe Store-ID auf dieselbe
+Storezeile. Vorgemerkte Aktionen behalten ihr Zielobjekt und ihren Payload.
+
+`context` enthält keine zweite, von Hand zusammengestellte Kopie des
+aktuellen Jobs oder Roboters. Stattdessen verweist `current_object_id` auf
+die passende Zeile in `objects`.
+
+Auch ein Kandidat enthält nur seine tatsächlich gelieferten Payload-Felder.
+Ein fehlendes Feld ist nicht dasselbe wie `None` und nicht dasselbe wie eine
+noch am Job gespeicherte Route. Die Konfiguration zeigt grundsätzlich
+vorhandene Möglichkeiten. Sie ersetzt nicht die Prüfung, welche Aktionen
+im aktuellen Zustand tatsächlich möglich sind.
 
 #### Zahlen, fehlende Werte und Masken
 
-Jedes Feld beginnt mit zwei Kennzeichnungen: **`present`** bedeutet „Feld
-vorhanden“, **`known`** bedeutet „Wert nicht `None`“. Danach folgt der
-kodierte Feldinhalt. Das gilt auch für ein verschachteltes Dictionary oder eine
-Liste. Eine `allow_none`-/`allow_missing`-Hülle erzeugt dagegen keine zusätzlichen
-Kennzeichnungen; sie erlaubt nur den betreffenden Sonderfall.
+Jedes Feld beginnt mit zwei Kennzeichnungen:
 
-Für ein einzelnes Zahlenfeld ist die Spaltenfolge:
+- **`present`**: Ist das Feld vorhanden?
+- **`known`**: Hat es einen Wert, der nicht `None` ist?
+
+Danach folgen die Zahlen für den Feldinhalt. Das gilt auch für ein ganzes
+Dictionary oder eine Liste mit Unterfeldern. Eine Hülle mit `allow_none`
+oder `allow_missing` fügt keine weiteren Kennzeichnungen hinzu. Sie erlaubt
+nur den jeweiligen Sonderfall.
+
+Ein einzelnes Zahlenfeld hat diese fünf Spalten:
 
 ```text
 [present, known, skalierter_Wert, positiv_unendlich, negativ_unendlich]
 ```
 
-Endliche Zahlen werden einzeln mit **`x / (1 + abs(x))`** skaliert, nicht über
-eine im Training gelernte Normalisierung. Es werden dafür keine Mittelwerte
-oder Standardabweichungen geschätzt. Beispiele: `1 → 0,5`, `3 → 0,75`,
-`−3 → −0,75`. `float32` begrenzt die numerische Genauigkeit.
+**Skalieren** heißt hier, einen Zahlenwert nach einer festen Formel in
+einen kleineren Zahlenbereich umzurechnen. Für jede endliche Zahl gilt
+**`x / (1 + abs(x))`**. `abs(x)` ist der Betrag ohne Vorzeichen.
+Zum Beispiel wird `3` zu `3 / 4 = 0,75`, und `−3` wird zu `−0,75`.
+Auch `1 → 0,5` folgt derselben Regel.
+
+Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
+Mittelwerte oder Standardabweichungen aus Trainingsdaten. Durch `float32`
+bleibt die Genauigkeit der gespeicherten Zahl begrenzt.
 
 | Quellwert und Feldtyp | Kodierter Ausschnitt |
 | --- | --- |
@@ -3331,58 +3391,75 @@ oder Standardabweichungen geschätzt. Beispiele: `1 → 0,5`, `3 → 0,75`,
 | Boolean `True` | `[1, 1, 1]` |
 | Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")` | `[1, 1, 0, 1, 0]` |
 
-Die Ausschnitte zeigen jeweils **ein einzelnes Feld**, nicht die vollständige
-Objektzeile. Ein Boolean benötigt drei Spalten, ein Zahlenfeld fünf und eine
-Zustandsauswahl mit drei Kategorien ebenfalls fünf. Die Kategorie selbst wird
-one-hot dargestellt; davor stehen weiterhin `present` und `known`.
-`NaN` wird abgelehnt, nicht als unbekannter Wert in das Netz übernommen.
+`+inf` und `−inf` bedeuten positiv und negativ unendlich. Dafür gibt es
+eigene Kennzeichnungen. `NaN` bedeutet keinen gültigen Zahlenwert und wird
+abgelehnt. Es wird nicht wie ein unbekannter Wert behandelt.
 
-Verschachtelte Datensätze werden in der Reihenfolge des Schemas hintereinander
-geschrieben. Eine Liste erhält feste Plätze bis zu ihrer Kapazität; ihre
-Reihenfolge bleibt erhalten. Unbenutzte Listenplätze bleiben null.
-Bei einem ID-zu-Wert-Dictionary bestimmt das ID-Verzeichnis den festen Platz
-jedes Eintrags, nicht die Einfügereihenfolge. Eine `members_from`-Sammlung ist
-dagegen eine ungeordnete Mehrfachauswahl mit einem 0/1-Platz je möglicher ID;
-Reihenfolge und Wiederholungen sind dabei bewusst ohne Bedeutung.
+Die Beispiele zeigen jeweils **nur ein einzelnes Feld**. Vor der ganzen
+Objektzeile und vor verschachtelten Datensätzen können weitere
+Kennzeichnungen stehen. Ein Boolean braucht drei Spalten, ein Zahlenfeld
+fünf. Die Auswahl aus drei Zuständen braucht ebenfalls fünf Spalten:
+`present`, `known` und drei Kategorieplätze.
 
-Fehlendes Feld, ausdrücklich gesetztes `None`, `False` und ein tatsächlicher
-Zahlenwert `0` dürfen nicht miteinander verwechselt werden. Die
-schemaorientierte Darstellung unterscheidet diese Fälle.
+Die Kategorie wird **one-hot** dargestellt: Genau ihr Platz enthält `1`,
+die anderen enthalten `0`. Beim Beispiel `"defect"` ist deshalb der mittlere
+der drei Kategorieplätze gesetzt.
 
-Jede Feldbeschreibung legt fest, ob das Feld vorhanden sein muss und ob
-`None` zulässig ist. Standardmäßig ist ein Feld erforderlich und darf nicht
-`None` sein. `allow_missing=True` erlaubt ein fehlendes Feld; `allow_none=True`
-erlaubt ein ausdrücklich gesetztes `None`. Ein fehlendes Pflichtfeld oder
-ein unzulässiges `None` beendet die Verarbeitung mit einer Fehlermeldung
-einschließlich des Feldpfades, statt als unbemerkte Datenlücke ins Netz zu gehen.
-Ein noch nicht gesetzter Terminstatus oder eine noch nicht ausgewählte
-Maschine darf dagegen ausdrücklich `None` sein. Bei Aktionen sind nur die
-für diese Aktionsart vorgesehenen Payload-Felder belegt. Leere Auffüllplätze
-sind keine fehlenden Pflichtfelder.
+Für größere Daten gelten feste Regeln:
 
-`candidates["features"]` enthält eine Zeile je angebotener Aktion.
-`candidates["mask"]` markiert die tatsächlich vorhandenen Kandidaten:
-`1` bedeutet angeboten, `0` einen leeren Auffüllplatz. Bei der nächsten
-Entscheidung kann derselbe Kandidatenindex eine andere Aktion bezeichnen.
+- Unterfelder eines Datensatzes werden in der Reihenfolge des Schemas
+  hintereinander geschrieben.
+- Eine Liste hat feste Plätze bis zu ihrer Kapazität. Ihre Reihenfolge
+  bleibt erhalten. Nicht benutzte Plätze bleiben null.
+- Bei einem ID-zu-Wert-Dictionary bestimmt das ID-Verzeichnis den Platz,
+  nicht die Reihenfolge, in der Einträge eingefügt wurden.
+- Bei `members_from` gibt es einen `0`/`1`-Platz je möglicher ID. Es zählt nur,
+  ob die ID enthalten ist. Reihenfolge und Wiederholungen spielen keine Rolle.
 
-Auch die Entitätstabellen besitzen Zeilenmasken. Ein leerer Store ist eine
-echte Storezeile mit Belegung `0`, kein leerer Auffüllplatz. Die festen
-Kapazitäten werden aus der Konfiguration und dem gewählten Produktionsfall
-ermittelt und für dieses Netz gespeichert. Dazu gehören `max_routes` für
-die gesamte Routentabelle und `max_route_steps` für die Länge einer Folge.
+Standardmäßig muss ein Feld vorhanden sein und darf nicht `None` sein.
+`allow_missing=True` erlaubt ein fehlendes Feld. `allow_none=True` erlaubt
+ein vorhandenes Feld mit `None`. Ein noch nicht gesetzter Terminstatus oder
+eine noch nicht gewählte Maschine kann so ausdrücklich `None` sein.
+Fehlt dagegen ein Pflichtfeld oder ist `None` dort verboten, meldet der
+Encoder einen Fehler mit dem betroffenen Feldnamen.
 
-Nicht vorhandene Objekte und Routen erhalten Kapazität `0`, keine künstliche
-Mindestanzahl `1`. Ihre Tabellen und Masken sind entsprechend leer. Gibt es
-keine Bearbeitungsfolge, ist auch `max_route_steps = 0`. Die Netze verarbeiten
-diese leeren Tabellen; es wird kein Ersatzobjekt angelegt.
+So bleiben vier Fälle unterscheidbar: **Feld fehlt, Wert ist `None`, Wert
+ist `False` und Zahlenwert ist `0`**. Bei Aktionen sind nur die Payload-Felder
+belegt, die zu dieser Aktion gehören. Ein unbenutzter Auffüllplatz ist kein
+fehlendes Pflichtfeld.
+
+Die Tabellen sind für eine feste Höchstzahl von Zeilen vorbereitet.
+**Auffüllen**, auch *Padding* genannt, bedeutet: Nicht benutzte Plätze
+bleiben null. Eine Zeilenmaske sagt dem Netz, welche Zeilen echte Daten
+enthalten. Sie ist etwas anderes als `present` und `known` eines Feldes.
+
+`candidates["features"]` enthält die Zahlenzeilen der angebotenen Aktionen.
+In `candidates["mask"]` bedeutet `1` „angebotener Kandidat“ und `0`
+„Auffüllplatz“. Auch die Entitätstabellen haben solche Masken. Ein leerer
+Store bleibt eine echte Storezeile mit Belegung `0`; er ist kein Auffüllplatz.
+
+Die Kapazitäten werden aus der Fabrikkonfiguration und dem Produktionsfall
+ermittelt und für das Netz gespeichert. `max_routes` ist die Kapazität der
+gesamten Routentabelle. `max_route_steps` begrenzt die Länge einer einzelnen
+Folge. Unbekannte IDs oder zu viele Einträge werden nicht abgeschnitten,
+sondern als Fehler gemeldet.
+
+Sind in einer Konfiguration keine entsprechenden Objekte oder Routen
+vorhanden, darf ihre Kapazität `0` sein. Es wird kein Ersatzobjekt angelegt,
+nur um eine Zeile zu füllen. Ohne Bearbeitungsfolge kann auch
+`max_route_steps=0` sein. Das Netz kann diese leeren Tabellen verarbeiten.
 
 #### Wie Text-IDs und ihre Verweise kodiert werden
 
-Beim ersten Kodieren erstellt der Encoder für jede ID-Gruppe ein Verzeichnis,
-beispielsweise für Objekte, Stores oder Werkzeuge. Die tatsächlich vorhandenen
-IDs werden nach ihren Textschlüsseln sortiert (`sorted`). Bei `N` IDs erhält die ID an Position `i`
-die Kennung **`(i + 1) / (N + 1)`**, wobei `i` bei null beginnt.
-Maßgeblich ist die Anzahl registrierter IDs, nicht die maximale Zeilenkapazität.
+Eine ID benennt ein bestimmtes Objekt. Für das Netz wird aus diesem Namen
+eine Zahlenkennung. Beim **ersten Kodieren** legt der Encoder dafür pro
+ID-Gruppe ein Verzeichnis an, zum Beispiel für Objekte, Stores oder
+Werkzeuge. Er sortiert die tatsächlich vorhandenen IDs nach ihren
+Textschlüsseln mit `sorted`.
+
+Bei `N` IDs erhält die ID an Position `i` die Kennung
+**`(i + 1) / (N + 1)`**. `i` beginnt bei null. Entscheidend ist die Zahl
+registrierter IDs, nicht die maximale Kapazität der Tabelle.
 
 Ein bewusst kleines Verzeichnis mit drei IDs sähe so aus:
 
@@ -3392,32 +3469,41 @@ Ein bewusst kleines Verzeichnis mit drei IDs sähe so aus:
 "Job C" → 0.75
 ```
 
-Ein normales ID-Feld mit `"Job B"` wird dann als `[1, 1, 0.50]` kodiert.
-Diese Kennung ist **kein Score, kein Abstand und kein gelerntes Embedding**.
-IDs werden auch nicht wie die oben beschriebenen Zustandskategorien one-hot
-kodiert. Null bleibt als nicht belegte Kennung frei. Ausdrücklich im Schema
-zugelassene Sondertexte wie `"unconfigured"` erhalten zusätzliche eigene
-0/1-Spalten statt einer normalen ID-Kennung.
+Ein normales ID-Feld mit `"Job B"` wird damit zu `[1, 1, 0.50]`.
+Die Kennung bewertet den Job nicht. Sie ist **kein Score und kein Abstand**.
+Sie ist auch kein gelerntes Embedding, also kein vom Netz gelernter
+Merkmalsvektor. Normale IDs werden nicht wie Zustandskategorien one-hot
+kodiert. Null bleibt als nicht belegte Kennung frei.
 
-Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** verwenden denselben
-Zahlenwert. Derselbe Text in verschiedenen Verzeichnissen muss dagegen nicht
-dieselbe Kennung erhalten. So kann das
-Netz über `network_schema` beispielsweise `context.current_object_id` der
-passenden Zeile in `entities["objects"]` zuordnen. Das Verzeichnis wird nicht
-bei jeder Aktion neu durcheinandergewürfelt; eine unbekannte ID wird abgelehnt.
+Einige ID-Felder erlauben außerdem Sondertexte, etwa `"unconfigured"`.
+Diese erhalten eigene `0`/`1`-Spalten statt einer normalen ID-Kennung.
+Welche Sondertexte erlaubt sind, steht im Schema.
 
-**Zeilen und Spalten folgen unterschiedlichen Regeln:** Die Tabellenzeilen
-werden nach ihren Rohdatenschlüsseln sortiert, die Spalten nach der festen
-Feldreihenfolge des Schemas. Kandidaten werden dagegen nicht sortiert:
-Ihre Angebotsreihenfolge bleibt erhalten, damit ein zurückgegebener Index
-weiterhin genau die angebotene Aktion bezeichnet.
+Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** erhalten
+denselben Zahlenwert. Der gleiche Text in einem anderen Verzeichnis muss
+dagegen nicht dieselbe Kennung bekommen.
+
+Diese Zuordnung verbindet die Tabellen. Beispielsweise findet das Netz über
+`network_schema` zu `context.current_object_id` die passende Zeile in
+`entities["objects"]`. Die Verzeichnisse werden nicht bei jeder Aktion neu
+vergeben. Eine später unbekannte ID führt zu einem Fehler.
+
+**Zeilen und Spalten werden unterschiedlich geordnet:** Tabellenzeilen
+werden nach ihren ursprünglichen Schlüsseln sortiert. Zahlenspalten folgen
+der Reihenfolge des Schemas. Kandidaten werden dagegen nicht sortiert.
+Sie behalten die Angebotsreihenfolge. Nur so bezeichnet der zurückgegebene
+Index weiterhin genau die angebotene Aktion.
 
 #### Konkrete Eingabeformen für Example 5
 
-Die folgenden Formen wurden aus der aktuellen Fabrikkonfiguration mit
-`observation_capacities()` und `RLObservationEncoder` ermittelt, ohne eine
-Simulation oder ein Netztraining zu starten. Sie gelten für **eine Beobachtung**
-von `sources/examples/normal/example-5.py`, nicht allgemein für jede Fabrik.
+Die folgenden Formen gelten für **eine Beobachtung** der aktuellen Datei
+`sources/examples/normal/example-5.py`. Sie wurden mit
+`observation_capacities()` und `RLObservationEncoder` aus der Konfiguration
+ermittelt. Dafür wurde weder eine Simulation noch ein Netztraining gestartet.
+Andere Fabriken können andere Formen brauchen.
+
+Die Schreibweise `(43, 1597)` bedeutet zum Beispiel: 43 vorbereitete Zeilen
+mit je 1597 Zahlenspalten. `(55,)` bezeichnet nur eine Reihe mit 55 Zahlen.
 
 | Eingabefeld | Form | Bedeutung |
 | --- | --- | --- |
@@ -3434,31 +3520,34 @@ von `sources/examples/normal/example-5.py`, nicht allgemein für jede Fabrik.
 | `entities["scenarios"]` | `(1, 31)` | Szenariokonfiguration. |
 | `entities["configuration_maxima"]` | `(1, 22)` | Beschriebene Konfigurationsmaxima. |
 | `entities["selected_actions"]` | `(43, 144)` | Vorgemerkte Aktionen dieses Snapshots; häufig sind noch keine Plätze belegt. |
-| `entities["routes"]` | `(3024, 37)` | Kapazität für die Rest-Routen aller Jobs, nicht zwingend 3024 vorhandene Routen. |
+| `entities["routes"]` | `(3024, 37)` | Plätze für die Rest-Routen aller Jobs, nicht zwingend 3024 vorhandene Routen. |
 | `candidates["features"]` | `(37, 141)` | Bis zu 37 angebotene Aktionen; pro Kandidat ein 1D-Vektor mit 141 Zahlen. |
 | `candidates["mask"]` | `(37,)` | Ein Gültigkeitswert pro Kandidatenplatz. |
 
-Jede Entitätstabelle hat zusätzlich eine eigene Zeilenmaske, etwa
-`entities["objects_mask"]` mit Form `(43,)` oder `entities["routes_mask"]`
-mit Form `(3024,)`. Zahlenfelder werden als `np.float32`, Masken als
-`np.int8` mit Werten `0` oder `1` ausgegeben. Die Kapazität ist die Zahl
-vorbereiteter Plätze, nicht die aktuelle Belegung.
+Jede Entitätstabelle hat zusätzlich eine Zeilenmaske.
+`entities["objects_mask"]` hat zum Beispiel die Form `(43,)` und
+`entities["routes_mask"]` die Form `(3024,)`.
 
-Bei vier angebotenen Aktionen sieht nur die Kandidatenmaske beispielsweise
-so aus; die weiteren 33 Plätze sind keine auswählbaren Aktionen:
+Die Zahlenarrays verwenden `np.float32`. Masken verwenden `np.int8`, also
+ein Ganzzahlformat mit 8 Bit, und enthalten nur `0` oder `1`. Die Zahl der
+vorbereiteten Plätze ist nicht die Zahl der gerade vorhandenen Einträge.
+
+Bei vier angebotenen Aktionen sieht die Kandidatenmaske beispielsweise
+so aus. Die restlichen 33 Plätze sind keine auswählbaren Aktionen:
 
 ```python
 np.array([1, 1, 1, 1] + [0] * 33, dtype=np.int8)
 ```
 
-Eine angebotene Warteaktion ist dabei ein belegter Kandidat mit Maske `1`,
-auch wenn ihr Payload keine einzelnen Werte benötigt. Ebenso bleibt ein
-leerer Store eine echte Storezeile. **Zeilenmaske** und die Kennzeichnungen
-`present`/`known` einzelner Felder sind unterschiedliche Dinge.
+Eine angebotene Warteaktion ist ein echter Kandidat mit Maske `1`, auch
+wenn ihr Payload keine einzelnen Werte braucht. Ein leerer Store bleibt
+ebenfalls eine echte Zeile. Die Maske bezeichnet also ganze Zeilen;
+`present` und `known` beschreiben einzelne Felder darin.
 
-Die Spaltenzahl ist nicht einfach die Anzahl fachlicher Feldnamen:
-Ein Feld kann mehrere Zahlenplätze benötigen. Für eine Route in Example 5
-mit höchstens drei Operations-/Maschinenschritten ergibt sich beispielsweise:
+Ein Feld kann mehrere Zahlenspalten brauchen. Deshalb ist die Spaltenzahl
+nicht einfach die Zahl der Feldnamen. Eine Route in Example 5 darf höchstens
+drei Operations- und Maschinenschritte enthalten. Daraus entstehen ihre
+37 Spalten:
 
 ```text
 2       Kennzeichnungen des gesamten Routendatensatzes
@@ -3470,501 +3559,729 @@ mit höchstens drei Operations-/Maschinenschritten ergibt sich beispielsweise:
 = 37    Zahlenspalten je Routenzeile
 ```
 
-Auch der Kontext mit 55 Zahlen entsteht nachvollziehbar: zwei Kennzeichnungen
-des Datensatzes, fünf Zahlen für `time`, drei für `current_object_id` und
-zwei plus 43 Mitgliedschaftsplätze für `policy_trigger_sender_ids`.
-Ein Zahlenfeld `time=1.0` liefert darin den Ausschnitt `[1, 1, 0.5, 0, 0]`;
-es ersetzt nicht den ganzen Kontextvektor.
+Auch die 55 Zahlen im Kontext lassen sich so zählen: zwei Kennzeichnungen
+für den ganzen Datensatz, fünf für `time`, drei für `current_object_id`
+und zwei plus 43 Mitgliedschaftsplätze für `policy_trigger_sender_ids`.
+Für `time=1.0` stehen darin die fünf Zahlen `[1, 1, 0.5, 0, 0]`.
+Das ist nur ein Ausschnitt und nicht der ganze Kontextvektor.
 
 #### Von den NumPy-Arrays zum Monte-Carlo-Actor
 
-Die Kodierung findet zunächst auf der CPU statt. Beim Actor-Aufruf übernimmt
-`MonteCarloPolicy._convert_observation()` die Arrays mit
-`torch.as_tensor(..., device=self.device)` auf das Rechengerät des Netzes,
-im regulären Trainingspfad also CUDA. Zahlen werden als Gleitkommatensoren,
-Masken als Bool-Tensoren verwendet.
+Bis hier hat die CPU die Daten in NumPy-Arrays umgerechnet. Beim Aufruf des
+Actors bringt `MonteCarloPolicy._convert_observation()` die Arrays auf das
+Rechengerät des Netzes. Der Code verwendet dafür
+`torch.as_tensor(..., device=self.device)`.
+Im regulären Trainingspfad ist dieses Gerät die CUDA-GPU.
 
-Bei mehreren Einträgen kommt vorne die Batch-Dimension `B` hinzu:
+PyTorch nennt seine Zahlenarrays **Tensoren**. Das Netz verarbeitet die
+Zahlen als Gleitkommatensoren und die Masken als Bool-Tensoren, also mit
+`True` oder `False`.
+
+Oft werden mehrere Beobachtungen zusammen verarbeitet. Diese Gruppe heißt
+**Batch**. Ihre Größe `B` steht als zusätzliche erste Zahl in der Form:
 Kontext `(B, 55)`, Objekte `(B, 43, 1597)` und Kandidaten `(B, 37, 141)`.
-Beim Sammeln bezeichnet `B` die zusammen ausgewerteten Worker-Beobachtungen;
-beim Lernen die Einträge des jeweiligen Lern-Minibatches. Es ist nicht die
-Anzahl der Minibatches.
+Beim Sammeln sind das die zusammen ausgewerteten Worker-Beobachtungen.
+Beim Lernen sind es die Einträge des jeweiligen Lern-Minibatches.
+`B` ist nicht die Zahl der Minibatches.
 
-Erst hier berechnen gelernte Teilnetze aus den kodierten Zeilen weitere
-Merkmalsvektoren. Innerhalb einer Tabelle wird dasselbe Teilnetz auf jede Zeile
-angewendet; es wird nicht pro Objekt ein neues Netz erzeugt. Zeilenmasken
-schließen Auffüllplätze aus der Zusammenfassung aus. Das Auswahlteilnetz
-liefert einen Logit pro Kandidatenplatz; ungültige Plätze werden auf `-inf`
-gesetzt und erhalten bei der Auswahl keine Wahrscheinlichkeit.
+Nun berechnen gelernte Teilnetze aus den Zahlenzeilen Merkmalsvektoren.
+Innerhalb einer Tabelle wird dasselbe Teilnetz für jede Zeile verwendet.
+Es wird nicht für jedes Objekt ein neues Netz erzeugt. Die Zeilenmasken
+sorgen dafür, dass Auffüllplätze nicht in die Zusammenfassung eingehen.
 
-Es ist keine Rückübersetzung des Zahlenvektors in eine Aktion nötig:
-Liefert die Auswahl beispielsweise den Index `2`, verwendet
-`RLSimulationPolicy` die noch vorhandene ursprüngliche Aktion
-`available_actions[2]` mit ihrem vollständigen Payload. Der Index bezeichnet
-nur die dritte Aktion dieser konkreten Anfrage, keine dauerhafte Aktionsklasse.
+Am Ende bekommt jeder Kandidatenplatz einen **Logit**, also einen gelernten
+Auswahlwert. Das ist noch keine Wahrscheinlichkeit. Ungültige Plätze
+erhalten `-inf` und damit bei der Auswahl keine Wahrscheinlichkeit.
+
+Der gewählte Index reicht aus, um die ursprüngliche Aktion wiederzufinden.
+Es muss kein Zahlenvektor zurück in einen Payload übersetzt werden.
+Liefert das Netz etwa `2`, verwendet `RLSimulationPolicy` die noch vorhandene
+Aktion `available_actions[2]` mit ihrem vollständigen Payload.
+Das ist die dritte Aktion **dieser Anfrage**, keine dauerhafte Aktionsklasse.
 
 #### Netz und gespeicherte Modelle
 
 Der [Monte-Carlo-Actor](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py)
-verarbeitet die drei Gruppen gemeinsam. Teilnetze berechnen gelernte
-Merkmale aus den Zahlenfeldern. Die in der Feldbeschreibung genannten
-Referenzen verbinden Kontext und Kandidaten mit den passenden Entitäten.
-Das Auswahlteilnetz liefert **einen Logit pro Kandidat**, noch keine
-Wahrscheinlichkeit.
+verarbeitet `context`, `entities` und `candidates` gemeinsam. Seine Teilnetze
+lernen Merkmale aus den Zahlen. Die beschriebenen ID-Verbindungen führen
+von Kontext und Kandidaten zu den passenden Entitätszeilen. Daraus entsteht
+ein Logit pro Kandidat. Trainiert wird dieser Actor mit REINFORCE.
 
-Der Monte-Carlo-Actor wird mit REINFORCE trainiert und verarbeitet
-die Schema-6-Beobachtung. Salabim läuft weiterhin auf der CPU;
-Netzberechnungen erfolgen auf der CUDA-GPU.
+Salabim läuft dabei weiter auf der CPU. Die Berechnungen des Netzes laufen
+auf der CUDA-GPU.
 
-Die fachliche Kodierung verwendet **Schema 6**. Feldbeschreibung, Formen,
-Kapazitäten und Referenzzuordnungen müssen zum gespeicherten Netz passen.
-Die entfernten zusammenfassenden Restanzahlfelder ändern die Eingabeformen.
-Modelle aus Schema 1 bis 5 müssen deshalb neu trainiert werden; vorhandene
-Modelldateien bleiben gespeichert und werden nicht umgeschrieben.
+Unser Eingabeformat heißt **Schema 6**. Beim Laden eines gespeicherten
+Netzes müssen Feldbeschreibung, Formen, Kapazitäten und ID-Verbindungen
+dazu passen. Die Restanzahlen stehen in diesem Format nur noch bei den
+Routen. Das hat auch die Eingabeformen geändert.
+Netze aus Schema 1 bis 5 müssen deshalb neu trainiert werden. Ihre alten
+Dateien werden nicht in das neue Format umgeschrieben.
 
-Die Eingabe bildet die fachlichen, von der Bridge bereitgestellten Daten
-ab, nicht sämtliche internen Salabim-Attribute. Technische Ereigniskennungen
-und Zustandsversionen sind ausdrücklich als technische Metadaten abgegrenzt.
-Skalierung, `float32` und die anschließende Zusammenfassung im Netz bleiben
-eine numerische Annäherung, keine verlustfreie Speicherung. Nicht beobachtete
-Restdauern und zukünftige Zufallsergebnisse werden nicht erfunden. Der
-[Snapshot-Abgleich](RL_ENCODER_ABGLEICH.md) dokumentiert Quellen und Grenzen.
-Die vollständigere Datenanbindung garantiert keine bessere Steuerungsqualität.
+Die Eingabe enthält die fachlichen Daten, die die Bridge bereitstellt.
+Sie enthält nicht jedes interne Salabim-Attribut. Technische
+Ereigniskennungen und Zustandsversionen sind ausdrücklich davon getrennt
+und werden nicht als fachliche Eingabewerte kodiert.
+
+Die Zahlenkodierung ist keine verlustfreie Kopie: Die Skalierung,
+die begrenzte Genauigkeit von `float32` und die Zusammenfassung im Netz
+können Unterschiede verkleinern oder zusammenfassen. Nicht beobachtete
+Restdauern und zukünftige Zufallsergebnisse werden nicht erfunden.
+Der [Snapshot-Abgleich](RL_ENCODER_ABGLEICH.md) beschreibt Quellen und Grenzen.
+Mehr bereitgestellte Daten garantieren keine bessere Steuerungsqualität.
 
 ### Reward und Episodenende
 
-[`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py)
-stellt die Gymnasium-Schnittstelle bereit: `reset(seed=...)` startet eine
-Episode und liefert `(observation, info)`; `step(index)` liefert
-`(observation, reward, terminated, truncated, info)`. Salabim simuliert
-dahinter unverändert die Fabrik.
+**Die Simulation liefert den Zustand. Der Reward bewertet das Ergebnis.**
+Mit Reward ist die Belohnungszahl gemeint, aus der das Netz später lernt.
 
-[`RLReward`](sources/SpineML/Control/RLPolicy/Shared/RLReward.py) verwendet
-dieselben globalen Kosten, Referenzwerte und Zielgewichte wie die Heuristik:
+[`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) macht
+unsere Salabim-Simulation für den Trainer bedienbar:
 
-| Verlauf | Belohnung |
+- `reset(seed=...)` startet eine neue Episode. Zurück kommen die erste
+  Beobachtung und Zusatzinformationen: `(observation, info)`.
+- `step(index)` übergibt den gewählten Kandidatenindex. Zurück kommen
+  `(observation, reward, terminated, truncated, info)`.
+- `terminated` und `truncated` sagen, ob und wie die Episode beendet wurde.
+  `info` enthält zusätzliche Angaben, etwa den Abbruchgrund.
+
+Ein `step()` kann zunächst die nächste Auswahl für denselben Snapshot liefern.
+Die zuvor gewählte Aktion ist dann erst vorgemerkt. Salabim führt die Aktionen
+aus, nachdem die Policy ihre Auswahl für die wartenden Objekte fertig hat.
+
+Während die Episode noch läuft, gibt die Umgebung den Reward `0` zurück.
+Erst am Episodenende berechnet
+[`RLReward`](sources/SpineML/Control/RLPolicy/Shared/RLReward.py) die
+Endbelohnung. Es verwendet dieselben globalen Bewertungsgewichte und
+Zeitreferenzen wie der Vergleich mit der Heuristik.
+
+| Was ist passiert? | Reward |
 | --- | --- |
-| Episode läuft weiter | `0` |
-| Alle Jobprozesse beendet | `1 / (1 + global_cost)` |
-| Simulationszeitlimit bei unfertigen Jobs | `-1` |
+| Die Episode läuft weiter. | `0` |
+| Alle Jobprozesse sind beendet. | `1 / (1 + global_cost)` |
+| Das Simulationszeitlimit ist erreicht und Jobs sind noch unfertig. | `-1` |
 
-Kleinere globale Kosten ergeben eine höhere Abschlussbelohnung.
-Beispielsweise ergeben Kosten von `3` den Reward `0.25`, Kosten von `1`
-den Reward `0.5`. Regulär beendete Läufe können Ausschuss oder herabgestufte
-Jobs enthalten; diese gehen in die globale Bewertung ein.
+`global_cost` ist die gewichtete Gesamtbewertung des Produktionslaufs.
+Niedrigere Kosten ergeben eine höhere Endbelohnung:
 
-Die direkte Umgebung meldet einen regulären Abschluss mit `terminated=True`
-und einen Limitabbruch mit `truncated=True`. Im Training behandelt
-`EpisodeSeedWrapper` den Zeitlimitabbruch ausdrücklich als endgültigen Fehlschlag:
-`terminated=True`, `truncated=False`, Endbelohnung `-1`. Der Abbruchgrund
-bleibt gespeichert. Es wird kein geschätzter späterer Erfolg hinzugerechnet.
-Timeouts und Simulationsfehler bleiben dagegen echte Fehler.
+```text
+global_cost = 3  →  Reward = 1 / (1 + 3) = 0.25
+global_cost = 1  →  Reward = 1 / (1 + 1) = 0.50
+```
+
+**„Regulär beendet“ bedeutet nicht „alle Produkte sind intakt“.** Auch ein
+verschrotteter oder herabgestufter Job kann seinen Prozess beendet haben.
+Ausschuss und Herabstufung gehen deshalb zusätzlich in die Kosten ein.
+
+Bei den Endflags muss man die eigentliche Umgebung von ihrer Trainingshülle
+unterscheiden:
+
+| Situation | Direkte `SpineRLEnv` | Rückgabe der Trainingshülle `EpisodeSeedWrapper` |
+| --- | --- | --- |
+| Regulärer Abschluss | `terminated=True`, `truncated=False` | dieselben Endflags |
+| Simulationszeitlimit mit unfertigen Jobs | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False`, Reward `-1` |
+
+Die Trainingshülle behandelt das Zeitlimit also als endgültigen Fehlschlag.
+Das bedeutet nicht, dass die Jobs doch fertig geworden sind: Der ursprüngliche
+Abbruchgrund bleibt in den Zusatzinformationen erhalten. Das Training rechnet
+keinen möglichen späteren Erfolg nach dem Limit hinzu.
+Ein technischer Timeout oder ein Simulationsfehler bleibt dagegen ein Fehler.
+Er wird nicht als regulärer Produktionsabschluss ausgegeben.
 
 ### Kalibrierung und Seeds
 
-Vor dem Training berechnet `calibrate_references()` aus vollständigen
-Standardheuristik-Läufen feste positive Referenzwerte für die globale Bewertung.
-Das trainiert noch kein Netz; die Rechenzeit wird getrennt ausgewiesen.
-Fabrikdatei, Prüfsumme, Bewertungsgewichte und Referenzen werden gespeichert.
+**Kalibrierung heißt hier: Vor dem Lernen Vergleichsläufe messen.**
+`calibrate_references()` lässt die Standardheuristik vollständige
+Produktionsläufe ausführen. Dabei lernt noch kein neuronales Netz.
 
-Bei neuen Trainingsläufen wird außerdem die simulierte Episodenzeitgrenze aus
-denselben vollständigen Läufen berechnet: längste tatsächliche Simulationsendzeit
-mal `--limit-safety-factor` (Standard `2.0`, also 100 % Reserve), auf volle Stunden
-aufgerundet. Dafür werden standardmäßig zehn Heuristik-Seeds verwendet.
-Kein Entscheidungslimit wird eingeführt. Die Reserve ist eine nachvollziehbare
-Festlegung, keine Garantie für alle anderen Seeds oder noch unerfahrene Policies.
-Details und ein reiner Kalibrierungsaufruf ohne Netztraining stehen unter
-[Heuristikbasierte Zeitgrenze](docs/training/LIMIT_CALIBRATION.md).
+Aus diesen Läufen entstehen die vier positiven Zeitreferenzen für
+Produktionsdauer, Gesamtverspätung, Transportzeit und Werkzeugwechselzeit.
+Die Zeitkennzahlen späterer Läufe werden durch diese Referenzen geteilt.
+So können die globalen Gewichte verschiedene Zeitgrößen gemeinsam bewerten.
+Die Referenzen und Gewichte bleiben für diesen Trainingslauf fest.
 
-Fabrikdatei, Bewertungsgewichte und Test-Seed-Vorgaben stammen aus der
+Dieselben Heuristikläufe liefern bei einem neuen Training auch die
+Simulationszeitgrenze:
+
+```text
+Zeitgrenze = längste tatsächliche Heuristik-Endzeit × Reservefaktor
+Das Ergebnis wird auf volle Stunden aufgerundet; eine bereits ganze Stundenzahl bleibt unverändert.
+
+Beispiel: 811 simulierte Stunden × 2 = 1622 simulierte Stunden
+```
+
+Der Standardfaktor ist `2.0`: Es gibt 100 Prozent Reserve gegenüber dem
+längsten gemessenen Heuristiklauf. Dafür werden normalerweise zehn
+unterschiedliche Baseline-Seeds verwendet. Mindestens zwei vollständige
+Läufe sind für die Automatik nötig. Die Regel ist eine begründete Reserve,
+keine Garantie, dass jede unerfahrene Policy innerhalb dieser Zeit fertig wird.
+Es wird kein zusätzliches Entscheidungslimit eingeführt.
+
+Eine manuell gesetzte `--max-simulation-time` ersetzt diese Automatik.
+Die [Kalibrierungsanleitung](docs/training/LIMIT_CALIBRATION.md) zeigt auch,
+wie man die Heuristikmessungen ohne Netztraining ausführen kann.
+
+Ein **Seed** ist ein Zufallsstartwert. In diesem Projekt haben die Seed-Gruppen
+verschiedene Aufgaben:
+
+| Einstellung | Wofür wird sie benutzt? | Standard bei einem neuen Lauf |
+| --- | --- | --- |
+| `--train-seeds` | Zufall der Simulationen, aus denen das Netz lernt. | `1` bis `10` |
+| `--baseline-seeds` | Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze. | `31` bis `40` |
+| `--evaluation-seeds` | Zurückgehaltene Simulationsfälle für spätere Tests, nicht für das Lernen. | `[101, 102, 103, 104, 105]` aus der Anwendung |
+| `--seed` | Netz-Anfangsgewichte, zufällige Aktionsauswahl und Mischen der Lerndaten. Nicht der Simulations-Seed. | `0` |
+
+Fabrikdatei, globale Bewertungsgewichte und die voreingestellten Test-Seeds
+stammen aus der
 [Optimierungsanwendung](sources/apps/heuristic_optimization_app.py).
-Für neue Trainingsläufe gelten:
+Die Baseline-Seeds neuer Trainings sind unabhängig davon standardmäßig 31–40.
 
-- Baseline/Kalibrierung: `31` bis `40`, änderbar mit `--baseline-seeds`;
-  getrennt von Trainings- und Test-Seeds. Automatische Zeitgrenzen benötigen
-  mindestens zwei unterschiedliche vollständig abgeschlossene Läufe.
-- Training: `1` bis `10`, änderbar mit `--train-seeds`. Worker wiederholen
-  diese Liste mit unterschiedlichen Startpositionen.
-- Test: `[101, 102, 103, 104, 105]`, änderbar mit `--evaluation-seeds`.
-  Test-Seeds dürfen weder in Baseline noch Training vorkommen.
-- `--seed` steuert Netzinitialisierung und zufällige Aktionsauswahl.
-  Innerhalb einer Seed-Liste sind keine Duplikate erlaubt.
+Jede Seed-Liste muss nichtleer sein und darf keine doppelten Werte enthalten.
+Trainings-, Baseline- und Test-Seeds werden getrennt gehalten. Die Worker
+wiederholen die Trainingsliste zyklisch und beginnen an versetzten Positionen.
 
-Gleiche Seeds sind kein allgemeiner Nachweis bitgenau gleicher Trainingsläufe.
-Die Auswertung eines gespeicherten Netzes verändert seine Gewichte nicht.
+**Standardeinstellungen und ein konkreter Lauf sind nicht dasselbe.**
+Der dokumentierte [Run 201](docs/training/run-201/README.md) verwendet
+ausdrücklich Trainings-Seeds 1–30 und Test-Seeds 91–100. Seine tatsächlichen
+Einstellungen stehen in seinem Manifest, nicht in der Standardspalte oben.
+
+Gleiche Seeds erleichtern das Wiederholen von Versuchen. Sie garantieren aber
+nicht auf beliebigen Rechnern und mit verschiedenen Paketversionen bitweise
+gleiche Ergebnisse. Auch verschiedene Aktionen können zu verschiedenen
+Simulationsabläufen führen. Eine Auswertung verändert die Netzgewichte nicht.
 
 ### Training starten
 
-Für einen anderen Windows-PC mit NVIDIA-GPU gibt es eine kompakte
-[Installations- und Übergabeanleitung](docs/training/NEW_PC_SETUP.md).
-Sie enthält den vollständigen neuen 1000-Episoden-Aufruf, Logdateien,
-Wiederaufnahme und die spätere stochastische Auswertung. Dieser Langlauf
-wurde hier noch nicht gestartet.
-Sie beschreibt den aktuellen Branch `Foroogh`, den getesteten Paketstand,
-GPU-Prüfung und kleine Funktionstests vor einem längeren Lauf.
+**Die folgenden Installations- und Startbefehle gelten für einen neuen Lauf.**
+Nicht gleichzeitig mit einem bestehenden Run 201 noch ein Training starten
+oder dessen Python-Pakete ändern. Für den bestehenden Lauf gilt die
+[Prüf- und Wiederaufnahmeanleitung](docs/training/run-201/NEXT_STEPS.md).
+Sein dokumentierter Fortschritt steht in der datierten
+[Statusaufnahme](docs/training/run-201/TRAINING_STATUS.md); das ist keine
+automatisch aktualisierte Live-Anzeige.
 
-Tianshou `2.0.1` benötigt Python ab `3.11`. Dafür wird hier ausdrücklich
-das installierte Python `3.12` in einer eigenen Umgebung verwendet.
-Die vorhandene `.venv` mit Python `3.10` bleibt unverändert.
-Die Paketgruppe `rl-training` installiert Gymnasium, PyTorch und Tianshou.
+Die vollständige [Installationsanleitung](docs/training/NEW_PC_SETUP.md)
+enthält GPU-Test, kleine Funktionstests und den 1000-Episoden-Aufruf.
+Tianshou `2.0.1` benötigt Python ab `3.11`. Das folgende Installationsbeispiel
+verwendet die zuvor getestete Kombination mit Python `3.12` und CUDA-PyTorch
+`2.8.0`. Eine getrennte virtuelle Umgebung hält diese Pakete vom übrigen
+Python-System fern. Eine vorhandene Python-3.10-Umgebung wird dadurch nicht
+umgestellt.
 
 ```console
 py -3.12 -m venv .venv-reinforce
-.\.venv-reinforce\Scripts\python.exe -m pip install -e ".[rl-training]"
+.\.venv-reinforce\Scripts\python.exe -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu126
+.\.venv-reinforce\Scripts\python.exe -m pip install -c docs/training/constraints-monte-carlo-tested.txt -e ".[rl-training]"
 ```
 
-Vor dem Training muss in dieser Umgebung eine CUDA-fähige PyTorch-Version
-installiert sein. Dazu die [offizielle PyTorch-Installationsauswahl](https://pytorch.org/get-started/locally/)
-für Windows, Pip, Python und CUDA verwenden und den Installationsbefehl mit
-`.\.venv-reinforce\Scripts\python.exe -m pip` ausführen.
+Der [offizielle PyTorch-Befehl für Version 2.8](https://pytorch.org/get-started/previous-versions/#v280)
+nennt diese CUDA-Variante. Sie muss zur GPU und zum Treiber passen.
+Vor einem echten Training zuerst den GPU-Rechentest und die Funktionstests
+aus der Installationsanleitung ausführen. Eine andere bereits geprüfte
+Umgebung wird nicht allein wegen anderer Versionsnummern während des Laufens
+auf dieses Beispiel zurückgestellt.
 
-Danach das Training starten:
+Die Installation startet noch kein Training. Dieser zusätzliche Befehl startet
+beispielsweise einen **neuen Lauf mit 100 Episoden**, nicht den bestehenden
+Run 201:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
 ```
 
-Die Installation startet kein Training. Der Trainingsbefehl muss bewusst
-ausgeführt werden. Ohne `--model` gilt `EXAMPLE_FILE` der Anwendung,
-derzeit [example-5.py](sources/examples/normal/example-5.py).
-Ohne `--output` gilt `rl_runs/reinforce`. Der Ausgabeordner muss neu oder
-leer sein. `--help` zeigt die Optionen ohne Simulationsstart.
-`--algorithm monte-carlo` ist der Standard.
+Ohne `--model` wird `EXAMPLE_FILE` aus der Anwendung verwendet, derzeit
+[example-5.py](sources/examples/normal/example-5.py). Ohne `--output` wird
+`rl_runs/reinforce` verwendet. Der neue Ausgabeordner muss leer oder noch
+nicht vorhanden sein. Bereits gespeicherte Netze werden nicht als neue
+Ausgabe überschrieben. `--help` zeigt nur die Optionen und startet keine
+Simulation. `monte-carlo` ist das voreingestellte Verfahren.
 
-| Einstellung | Standard | Bedeutung |
+| Einstellung | Standard | Einfach erklärt |
 | --- | --- | --- |
-| `--episodes` | `100` | Episodenbudget einschließlich Sicherheitsabbrüchen. |
-| `--workers` | höchstens `4`, begrenzt durch `os.cpu_count()` | Angeforderte Simulationsprozesse. |
-| `--episodes-per-update` | `min(workers, episodes)` | Höchstens so viele neue vollständige Episoden je Lernphase. |
-| `--batch-size` | `64` | Entscheidungen je Minibatch der Gewichtsänderung. |
-| `--learning-rate` | `0.0001` | Adam-Schrittweite. |
-| `--seed` | `0` | Zufall des Lernverfahrens. |
-| `--max-simulation-time` | automatisch | Längste Heuristik-Endzeit × Reserve; positiver expliziter Wert ersetzt die Automatik. |
-| `--limit-safety-factor` | `2.0` | Reservefaktor für die automatische Zeitgrenze; größer als 1. |
-| `--device` | `cuda` | Netztraining und Vorhersagen verwenden ausschließlich CUDA. Kein CPU-Fallback. |
-| `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen den vollständigen Trainingsstand sichern. |
+| `--episodes` | `100` | Anzahl der Episoden insgesamt, einschließlich Limitabbrüchen. Nicht pro Worker. |
+| `--workers` | kleinere Zahl aus `4` und `os.cpu_count()` | Höchstens so viele Simulationsprozesse anfordern. |
+| `--episodes-per-update` | `min(workers, episodes)` | Erst so viele neue Episoden insgesamt sammeln, dann daraus lernen. |
+| `--batch-size` | `64` | Gewünschte Eintragszahl pro Lern-Minibatch für einen Adam-Schritt. Ein Eintrag gehört zu einer Entscheidung, nicht zu einer ganzen Episode. |
+| `--learning-rate` | `0.0001` | Lernrate: Sie skaliert Adams Änderungen an den Netzgewichten. |
+| `--seed` | `0` | Zufallsstartwert für das Lernen und die Aktionsauswahl. |
+| `--max-simulation-time` | automatisch | Simulierte Stunden pro Episode begrenzen. Ein ausdrücklich gesetzter positiver Wert ersetzt die Kalibrierung. |
+| `--limit-safety-factor` | `2.0` | Reservefaktor der automatischen Zeitgrenze; er muss größer als 1 sein. |
+| `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. Kein automatischer Wechsel auf die CPU. |
+| `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen sichern. Keine feste Minutenzahl. |
 
-Aktiv sind `min(workers, episodes, episodes_per_update)` getrennte
-CPU-Prozesse über Tianshous
-[`SubprocVectorEnv`](https://tianshou.org/en/stable/03_api/env/venvs.html).
-Der Actor und die Gewichtsänderung liegen im Hauptprozess. Sammlung und
-Lernen wechseln sich ab; es gibt keinen eigenen asynchronen Episodenrunner.
-Mehr Worker garantieren keine bestimmte Beschleunigung oder bessere Steuerung.
+Tatsächlich gestartet werden
+`min(workers, episodes, episodes_per_update)` Worker-Prozesse.
+Beispiel: Acht Worker anzufordern, aber nur zwei Episoden je Lernphase zu
+sammeln, ergibt zwei aktive Worker. Tianshous
+[`SubprocVectorEnv`](https://tianshou.org/en/stable/03_api/env/venvs.html)
+startet und bedient diese Prozesse. Jede Worker-Umgebung simuliert ihre
+Episoden auf der CPU. Der gemeinsame Actor und Adam arbeiten im Hauptprozess
+auf CUDA. Sammlung und Lernen wechseln sich ab; es gibt hier keinen eigenen
+asynchronen Episodenrunner. Mehr Worker sind nicht automatisch schneller.
 
-Der Sammelpuffer wächst während der aktuellen Sammlung, bevor vorhandene
-Einträge überschrieben würden. Vollständige Episoden bleiben dadurch bis zur
-Return-Berechnung erhalten; nach der Lernphase wird die Sammlung logisch
-geleert. Die bereits allokierte Pufferkapazität bleibt für die nächste Sammlung
-wiederverwendbar; der belegte RAM wird dabei nicht automatisch freigegeben.
-Die Prüfung auf fehlende Werte erfolgt blockweise, damit Tianshou dafür nicht
-die gesamte Sammlung mehrfach als verschachtelte Arrays kopiert. Alle belegten
-Einträge einschließlich der abgeleiteten Folgebeobachtungen werden geprüft;
-diese Prüfblöcke sind keine Lern-Minibatches und begrenzen keine Episode.
-Eine vorher festgelegte Puffergröße oder ein Entscheidungslimit gibt es nicht
-mehr. Die simulierte Zeitgrenze bleibt erhalten.
+Der **Sammelpuffer** ist der RAM-Zwischenspeicher für die Entscheidungen der
+aktuellen Sammlung. Er wächst, bevor seine bisherigen Einträge überschrieben
+würden. So bleiben die vollständigen Episoden für die Return-Berechnung
+erhalten. Nach dem Lernen gelten die Einträge als geleert; die bereits
+reservierte RAM-Kapazität bleibt für die nächste Sammlung verfügbar.
 
-Mitwachsend bedeutet nicht unendlich: Lange Episoden, viele Episoden pro
-Lernphase und große Beobachtungen können viel Arbeitsspeicher benötigen.
-Worker und Trainingskopien benötigen zusätzlichen Speicher. Reicht der
-Arbeitsspeicher nicht aus, kann der Lauf fehlschlagen; bei Bedarf die Zahl der
-Episoden pro Lernphase oder der Worker reduzieren. Es werden keine
-Episodenteile stillschweigend entfernt, um Speicher zu sparen.
+Die Nullwertprüfung liest die belegten Daten in kleinen Prüfblöcken. Das
+vermeidet eine bestimmte große Kopie der ganzen Sammlung. Es werden trotzdem
+alle belegten Einträge samt abgeleiteten Folgebeobachtungen geprüft. Diese
+Prüfblöcke sind keine Lern-Minibatches. Sie begrenzen weder die Episode noch
+die Puffergröße oder die Anzahl der Entscheidungen.
 
-Training und Vorhersagen des neuronalen Netzes verwenden ausschließlich die CUDA-GPU.
-Dafür sind eine NVIDIA-GPU und eine passende CUDA-PyTorch-Installation nötig.
-Ist CUDA nicht verfügbar, bricht der Start vor den Baseline-Läufen ab;
-es wird nicht auf die CPU umgeschaltet. Auch das Laden und Auswerten
-gespeicherter Netze verlangt CUDA. Salabim und die parallelen
-Simulationsprozesse bleiben auf der CPU.
-Ein GPU-Geschwindigkeitsvorteil oder eine bessere Produktionssteuerung wird
-nicht zugesichert.
+**Mitwachsend heißt nicht unbegrenzt.** Lange Episoden, große Beobachtungen
+und viele Episoden je Lernphase benötigen viel RAM. Auch Worker und Kopien
+beim Lernen brauchen Speicher. Bei Speichermangel kann der Lauf fehlschlagen;
+der Code entfernt nicht heimlich Episodenteile, um doch weiterzulaufen.
+Für einen neuen, getrennt geplanten Lauf kann man weniger Worker oder weniger
+Episoden pro Lernphase wählen. Bei einer Wiederaufnahme bleiben dagegen die
+gespeicherten Einstellungen erhalten; das Manifest nicht nachträglich ändern.
+
+Ohne nutzbares CUDA bricht der Trainingsstart schon vor den Baseline-Läufen
+ab. Auch Vorhersagen mit einem geladenen neuronalen Netz verlangen hier CUDA.
+Salabim bleibt auf der CPU. Daher garantiert eine schnellere GPU weder ein
+entsprechend schnelleres Gesamttraining noch eine bessere Steuerung.
+Konsole, freien Speicher, Kühlung und Standby bei langen Läufen überwachen;
+ein normaler Startbefehl übernimmt diese Überwachung nicht automatisch.
 
 ### Gespeicherte Dateien
 
-Für Monte Carlo werden diese Dateien geschrieben:
+**Fabrikdatei und trainiertes Netz sind verschiedene Dateien.**
+`example-5.py` beschreibt Layout und Aufträge. `model.pt` enthält die
+gelernten Netzgewichte. Der Trainingsordner enthält außerdem die folgenden
+Begleitdateien:
 
-| Datei | Inhalt |
+| Datei | Wofür braucht man sie? |
 | --- | --- |
-| `manifest.json` | Zum Laden benötigte Konfiguration: Fabrikdatei mit SHA-256-Prüfsumme, Beobachtungsschema, Bewertung, Seed-Listen, Hyperparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. |
-| `model.pt` | Actor-Gewichte sowie Eingabegrößen und Netzbreiten; kein Optimizerzustand oder vollständiger Zustand zum Fortsetzen eines Trainings. |
-| `training_checkpoint.pt` | Letzte sichere Monte-Carlo-Lerngrenze: Actor, Adam, Hyperparameter, Episoden-/Updatezähler, Worker-Seed-Fortschritt und Zufallszustände. |
-| `training_report.json` | Abschlussstatus, angeforderte und erfasste Episoden, regulär beendete und durch Limits abgebrochene Episoden, Entscheidungen, Optimizer-Schritte, letzter Loss, mittlere globale Kosten der regulär beendeten Episoden, Worker-Prozess-IDs und Rechenzeiten. |
+| `manifest.json` | Beschreibt diesen Lauf: Fabrikdatei und deren SHA-256-Prüfsumme, Eingabeschema, Bewertung, Seeds, Lernparameter, Paketversionen und Rechengerät. `checkpoint_file` zeigt auf `model.pt`. |
+| `model.pt` | Enthält den Actor für Vorhersagen: Gewichte, Eingabegrößen und Netzbreiten. Der vollständige Adam- und Trainingszustand ist hier nicht enthalten. |
+| `training_checkpoint.pt` | Enthält den letzten sicheren Lernstand zum Fortsetzen: Actor, Adam, Zähler, Lernparameter, Worker-Seed-Fortschritt und Zufallszustände. |
+| `training_report.json` | Beschreibt den Abschluss oder einen Fehler: Episodenzahlen, reguläre/Limit-Abschlüsse, Entscheidungen, Adam-Schritte, letzter Loss, mittlere Trainingskosten, Worker-IDs und Laufzeiten. |
 
-Standardmäßig wird nach jeder vollständig gelernten Sammlung ein Trainingsstand
-gesichert; `--checkpoint-every` kann den Abstand in ganzen Sammlungen vergrößern.
-Die Sicherung wird zunächst in eine Hilfsdatei geschrieben und ersetzt erst danach
-den bisherigen Stand. Ein Fehler während des Schreibens lässt die vorherige
-vollständige Sicherung bestehen. Es werden keine alten On-Policy-Einträge
-wiederverwendet: Beim Fortsetzen beginnt eine neue Sammlung mit den gesicherten
-Gewichten und dem gesicherten Adam-Zustand.
+Der **Loss** ist die aus der REINFORCE-Lernregel berechnete Zielzahl für die
+Gewichtsänderung. Er ist weder die Produktionskostenbewertung noch der Reward.
+Die genaue Berechnung steht unten bei den nummerierten Trainingsschritten.
 
-Fabrikmodell und Netz sind verschieden: Die Python-Fabrikdatei beschreibt
-Layout und Aufträge, `model.pt` enthält die gelernten Netzgewichte.
-Beim Laden werden Prüfsumme, Beobachtungsschema und Ein-/Ausgabegrößen geprüft.
-Beim Laden zur Vorhersage darf `--model` eine identische Fabrikdatei an einem
-anderen Ort angeben, aber kein anderes Fabrikmodell. Für das Fortsetzen per
-Trainings-CLI gelten die zusätzlichen Pfadbedingungen im folgenden Abschnitt.
+Nach jeder vollständig gelernten Sammlung wird standardmäßig der Checkpoint
+gesichert. `--checkpoint-every` kann den Abstand in ganzen Sammlungen vergrößern.
+Es entsteht nicht automatisch eine neue Archivdatei pro Sammlung: Die letzte
+vollständige Sicherung ersetzt die vorherige.
+
+Der Code schreibt zuerst eine Hilfsdatei. Erst wenn diese vollständig
+geschrieben ist, ersetzt sie den bisherigen Checkpoint. Scheitert das
+Schreiben, bleibt die vorherige vollständige Sicherung bestehen.
+`model.pt` wird am Ende oder bei einer abgefangenen Unterbrechung exportiert;
+während eines noch laufenden Trainings kann dieser Vorhersageexport also
+noch fehlen.
+
+Beim Laden prüft das Programm Fabrik-Prüfsumme, Eingabeschema und passende
+Ein-/Ausgabegrößen. Eine andere Fabrikdatei wird nicht allein deshalb akzeptiert,
+weil sie denselben Dateinamen hat. Bei Vorhersagen darf `--model` auf eine
+identische Fabrikdatei an einem anderen Ort zeigen. Für `--resume` gelten die
+strengeren Pfadbedingungen im nächsten Abschnitt.
 Nur eigene oder vertrauenswürdige Netzdateien laden.
 
 #### Ein abgebrochenes Training fortsetzen
 
-Mit dem ursprünglichen Trainingsordner starten; Verfahren und Einstellungen
-werden aus seinem Manifest übernommen:
+**Fortsetzen bedeutet: am letzten vollständig gelernten Checkpoint
+weitermachen, nicht wieder mit neuen Gewichten beginnen.**
+
+Zuerst den ursprünglichen Trainer und seine Worker kontrolliert beenden und
+Laufordner sowie externe Logs sichern. Danach den tatsächlich vorhandenen
+Laufordner angeben. Das folgende Beispiel setzt voraus, dass dieser Ordner
+wirklich `rl_runs/reinforce` heißt:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --resume rl_runs/reinforce
 ```
 
+Für Run 201 den [wirklichen Pfad prüfen](docs/training/run-201/NEXT_STEPS.md),
+nicht aus dem Seed einen Ordnernamen raten. Zum Fortsetzen gehören
+`training_checkpoint.pt` und `manifest.json` desselben Laufs zusammen.
+`model.pt` allein reicht nicht aus.
 
-`--resume` berechnet keine neuen Baselines. Fabrikdatei und Prüfsumme, Schema,
-Seeds, Workerzahl, Hyperparameter und gesamtes Episodenziel müssen zum
-ursprünglichen Lauf passen. Die bereits gelernten Episoden zählen weiterhin
-zum ursprünglichen Ziel. Für Vorhersagen dient `model.pt`, für die Wiederaufnahme `training_checkpoint.pt`.
+Die Wiederaufnahme berechnet keine neuen Baselines. Sie übernimmt Fabrik,
+Prüfsumme, Eingabeschema, Seeds, Workerzahl, Lernparameter, Zeitgrenze und
+ursprüngliches Episodenziel. Beispiel: Ein Stand von 38/1000 wird bis zum
+Gesamtziel 1000 fortgesetzt, nicht um weitere 1000 Episoden verlängert.
+Ein bereits fertiger 50-Episoden-Lauf wird mit `--resume` nicht zu einem
+1000-Episoden-Lauf.
 
-Eine unterbrochene Sammlung wird ab dem letzten sicheren Stand
-wiederholt; der laufende Salabim-Thread wird nicht eingefroren und fortgesetzt.
-Die Sicherung erfolgt **nicht nach einer festen Anzahl realer Minuten**. Bei einer
-sehr langen Sammlung kann entsprechend mehr ungesicherte Rechenzeit verloren
-gehen. `Strg+C` versucht außerdem, den aktuellen Vorhersageexport zu speichern;
-auch danach ist für die Wiederaufnahme der letzte sichere Trainingscheckpoint
-maßgeblich. Nach einem Windows-Neustart muss der Resume-Befehl erneut ausgeführt
-werden. Ein Hardwarewechsel garantiert keine bitweise identischen Ergebnisse.
-Derzeit muss auch die Anzahl der für PyTorch sichtbaren CUDA-GPUs gleich bleiben.
-Die Trainings-CLI verlangt beim Fortsetzen außerdem den ursprünglichen absoluten
-Pfad der Fabrikdatei. Ein Wechsel zu einem anderen Benutzer- oder Projektpfad
-wird nicht automatisch umgeschrieben; ein neues Training ist davon nicht betroffen.
-Pro Trainingsordner ist nur ein schreibender Trainingsprozess erlaubt; eine
-Betriebssystem-Sperre verhindert gleichzeitige Starts im selben Ordner und wird
-auch beim Prozessabbruch freigegeben.
+Die Gewichte, Adams Zustand, Zähler und Zufallszustände stammen aus der
+Sicherung. Die alte Sammlung wird nicht wieder als Trainingsmaterial geladen.
+Eine beim Abbruch noch nicht fertig gelernte Sammlung wird stattdessen neu
+gesammelt. Der laufende Salabim-Thread selbst wird nicht eingefroren und später
+weitergeführt.
 
-Nur eigene oder vertrauenswürdige Trainingsordner laden. Ältere Läufe ohne
-vollständigen Trainingscheckpoint sind weiterhin für Vorhersagen nutzbar,
-aber nicht nachträglich zuverlässig fortsetzbar. Trainings- und Gesamtlaufzeit im
-Abschlussbericht beziehen sich auf den jeweiligen Programmaufruf
-(`timing_scope=current_invocation`); die Zeit der ursprünglichen, wiederverwendeten
-Baseline wird separat beibehalten.
+Eine Sicherung erfolgt nach fertigen Lernphasen, nicht nach festen Minuten.
+Bei einer langen Sammlung kann daher mehr ungesicherte Rechenzeit verloren
+gehen. `Strg+C` versucht außerdem, den aktuellen Vorhersageexport zu speichern.
+Zum zuverlässigen Fortsetzen zählt trotzdem der letzte vollständige
+Trainingscheckpoint, nicht ein Export aus einer möglicherweise noch unfertigen
+Lernphase. Nach einem Windows-Neustart muss der Resume-Befehl erneut ausgeführt
+werden.
+
+Die Trainings-CLI verlangt denselben absoluten Fabrikdateipfad und dieselbe
+Anzahl für PyTorch sichtbarer CUDA-GPUs wie in der Sicherung. Ein anderer
+Benutzer- oder Projektpfad wird nicht automatisch umgeschrieben. Ein
+Hardwarewechsel garantiert keine bitweise identischen Ergebnisse.
+Das Manifest nicht bearbeiten, um diese Prüfungen zu umgehen.
+
+Pro Laufordner darf nur ein Trainingsprozess schreiben. Eine Betriebssystem-
+Sperre verhindert gleichzeitige Starts im selben Ordner und wird auch nach
+einem Prozessabbruch freigegeben. Ältere Läufe ohne vollständigen Checkpoint
+können noch für Vorhersagen geeignet sein, lassen sich dadurch aber nicht
+nachträglich zuverlässig fortsetzen.
+
+Beim Resume kann zunächst noch der alte Abschluss-/Fehlerbericht vorhanden
+sein. Für den neuen Abschluss zählt erst der frisch geschriebene Bericht.
+Seine Zeitangaben beziehen sich auf den jeweiligen Aufruf
+(`timing_scope=current_invocation`), nicht automatisch auf alle bisherigen
+Versuche zusammen. Die frühere Baseline-Zeit wird getrennt aufbewahrt.
 
 ### Auf getrennten Test-Seeds vergleichen
 
-Für einen gemeinsamen Vergleich der fünf gespeicherten Netze mit einmalig
-ausgeführten Referenzsteuerungen gibt es den
-[Abschlussvergleich mit festem Testprotokoll](docs/training/FINAL_COMPARISON.md).
-Der dort beschriebene Zwei-Seed-Pilot ist noch keine abschließende Rangfolge.
+**Ein trainiertes Netz ist noch kein Beleg für eine gute Steuerung.**
+Nach dem abgeschlossenen Training wird es auf zurückgehaltenen Simulations-
+Seeds mit Random und der Standardheuristik verglichen. Während dieses Tests
+werden keine Netzgewichte angepasst.
+
+Zuerst prüfen, dass der Trainer und seine Worker beendet sind und der aktuelle
+Abschlussbericht tatsächlich `finished` und das gewünschte Episodenziel meldet.
+Nicht während des laufenden Trainings dieselbe GPU für die Auswertung belegen.
+
+Ein einfacher stochastischer Vergleich eines eigenen Trainingsordners lautet:
+
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/reinforce
+.\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/reinforce --stochastic
 ```
 
-Der Befehl lädt `model.pt` über `manifest.json` und vergleicht
-`RL (Tianshou REINFORCE)` mit `Random` und `Heuristic (default)`.
-Alle verwenden dieselben reservierten Test-Seeds und globalen Bewertungsvorgaben.
-Die Netzgewichte bleiben unverändert.
+Der Evaluator lädt `model.pt` anhand von `manifest.json`. Netz, Random und
+Standardheuristik verwenden dieselben gespeicherten Test-Seeds,
+Bewertungsgewichte, Zeitreferenzen und Simulationsgrenzen. Nur die
+Netzvorhersagen benötigen CUDA; ohne nutzbare GPU startet der Vergleich nicht.
 
-Auch dieser Vergleich führt die Netzvorhersagen auf der CUDA-GPU aus.
-Ohne nutzbares CUDA startet keine Auswertung.
+**Den Auswahlmodus ausdrücklich nennen:**
 
-- Standardmäßig wird der gültige Kandidat mit der höchsten Actor-Wahrscheinlichkeit gewählt.
-- `--explore`, auch `--stochastic`, zieht stattdessen aus der Actor-Verteilung.
-- `--stochastic --policy-seeds 501 502 503` prüft jeden Simulations-Seed mit
-  diesen drei getrennten Zufallsfolgen für die Netzauswahl. Ohne `--policy-seeds`
-  wird wie bisher derselbe Zahlenwert für Simulations- und Policy-Seed verwendet.
-  Die Referenzsteuerungen laufen weiterhin nur einmal je Simulations-Seed.
-- `--skip-comparisons` führt nur das Netz aus; `--seeds` wählt andere,
-  von Training und Baseline getrennte Test-Seeds.
-- `--output` bestimmt den Berichtspfad.
-- `--optimized-weights gewichte.json` ergänzt die optimierte Heuristik.
-  Unterstützt werden ein direktes `HeuristicWeights`-Dictionary sowie
-  `best_weights` oder `optimization_result.best_weights`.
+- Ohne `--stochastic` wählt das Netz immer den gültigen Kandidaten mit der
+  höchsten Wahrscheinlichkeit. Das heißt hier `argmax`.
+- Mit `--stochastic`, gleichbedeutend mit `--explore`, wird gemäß den gelernten
+  Wahrscheinlichkeiten ein Index gezogen. Das entspricht der Auswahl beim
+  Sammeln der Trainingsepisoden.
 
-`evaluation.json` enthält pro Lauf Simulations-Seed, Policy-Seed, Kennzahlen,
-Kosten, Status und reale Rechenzeit. Bei mehreren Policy-Seeds wird zuerst
-innerhalb eines Simulations-Seeds gemittelt, dann über die Simulations-Seeds;
-die zusätzlichen Policy-Läufe sind keine zusätzlichen unabhängigen Fabrikfälle.
-Alle Steuerungen haben dasselbe Simulationszeitlimit. Sobald ein Testlauf
-einer Policy abbricht, bleiben ihre
-Kosten- und Kennzahlenmittelwerte `null`. Bei Fehlern bleibt der Teilbericht erhalten.
-Erst vollständige getrennte Tests zeigen die Qualität; ein kurzer Trainingsprobelauf
-oder ein niedriger Trainings-Loss beweist keine Verbesserung.
+Die gierige und die stochastische Auswahl sind verschiedene Steuerungsregeln.
+Ihre Ergebnisse nicht zu einem gemeinsamen RL-Mittelwert vermischen.
+
+Weitere Optionen:
+
+| Option | Wirkung |
+| --- | --- |
+| `--seeds ...` | Andere Test-Simulations-Seeds wählen. Sie müssen von Training und Baseline getrennt sein. |
+| `--stochastic --policy-seeds 501 502 503` | Jeden Simulations-Seed mit diesen drei unabhängigen Zufallsfolgen für die Netzauswahl prüfen. |
+| `--skip-comparisons` | Nur das Netz ausführen, ohne Random und Standardheuristik. |
+| `--output datei.json` | Den Berichtspfad festlegen. Vorhandene Berichte nicht überschreiben. |
+| `--optimized-weights gewichte.json` | Zusätzlich eine Heuristik mit einem vorhandenen optimierten Gewichtssatz prüfen. Akzeptiert ein `HeuristicWeights`-Dictionary, `best_weights` oder `optimization_result.best_weights`. |
+
+Ohne `--policy-seeds` wird wie bisher derselbe Zahlenwert für Simulations-
+und Policy-Seed benutzt. Mit der Option werden **nur die Netzläufe** vervielfacht.
+Beispiel: Fünf Simulations-Seeds und drei Policy-Seeds ergeben 15 Netzläufe,
+aber weiterhin nur fünf Random- und fünf Standardheuristikläufe.
+
+Die drei Netzläufe werden zuerst innerhalb desselben Simulations-Seeds gemittelt.
+Anschließend werden die fünf Simulationsmittelwerte gleich gewichtet gemittelt.
+Es sind fünf Umweltfälle, nicht 15 unabhängige Fabrikfälle. Die Referenzen haben
+hier nur eine Policy-Zufallsfolge pro Fall; ihre Auswahlvarianz wird nicht
+zusätzlich gemessen.
+
+Der Bericht enthält je Lauf Seeds, Kennzahlen, Kosten, Abschlussstatus und
+reale Laufzeit. Mittelwerte sind nur gültig, wenn alle geplanten Fälle der
+betreffenden Gruppe vollständig vorliegen und regulär beendet sind. Bei einem
+fehlenden oder begrenzten Lauf bleiben die Kosten-/Kennzahlenmittelwerte `null`.
+Bei Fehlern bleibt der vorhandene Teilbericht erhalten. Einzelne günstige
+Restläufe dürfen keinen scheinbar guten Gesamtvergleich ergeben.
+
+Für Run 201 gilt die vorher festgelegte
+[50-Läufe-Prüfung mit Seeds 91–100](docs/training/run-201/NEXT_STEPS.md#7-abschluss-bestätigen-dann-erst-die-reservierten-seeds-auswerten).
+Der [größere Vergleichsplan](docs/training/FINAL_COMPARISON.md) beschreibt eine
+andere Untersuchung mit mehreren Modellordnern. Er ist kein Nachweis einer
+bereits abgeschlossenen Rangfolge und ersetzt nicht den Testplan von Run 201.
+Ein kleiner Trainings-Loss oder wenige erfolgreiche Episoden belegen noch
+keinen Vorteil gegenüber der Heuristik.
 
 ### Trainiertes Netz im normalen Runner einsetzen
 
+Ein fertiges Netz kann auch ohne eigene Gymnasium-Schleife als normale
+Simulations-Policy verwendet werden.
 [`TrainedCandidatePolicy`](sources/SpineML/Control/RLPolicy/Shared/TrainedPolicy.py)
-verwendet dieselbe `make_decision()`-Schnittstelle wie die anderen Policies.
-Dafür ist keine eigene Gymnasium-Schleife nötig:
+bietet dafür dieselbe `make_decision()`-Schnittstelle wie die anderen Policies.
+Die Bridge fragt diese Policy nach einer Entscheidung; intern lässt sie das
+geladene Netz den Kandidatenindex wählen.
 
 ```python
 from SpineML.Control.RLPolicy.Shared.TrainedPolicy import TrainedCandidatePolicy
 from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
 from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
 
-# Stochastische Verwendung ausdrücklich wählen; 501 ist nur der Policy-Zufallsstartwert.
+# 501 steuert die zufällige Kandidatenauswahl des Netzes.
 policy = TrainedCandidatePolicy("rl_runs/reinforce", deterministic=False, seed=501)
 layout, scenario = load_layout_and_scenario(policy.model_path)
 runner = SimulationRunner(
     layout, scenario,
     till=policy.artifact_context["environment"]["max_simulation_time"],
 )
-# 83 steuert den Simulationszufall, unabhängig vom Policy-Seed 501.
+# 83 steuert den Simulationszufall; das ist ein anderer Zweck als Policy-Seed 501.
 metrics = runner.run_policy(policy, seed=83)
 ```
 
-Das Beispiel verwendet die gelernte Verteilung mit `deterministic=False`.
-Auch `TrainedPolicyFactory(..., deterministic=False)` wählt diesen Modus
-ausdrücklich. Die rückwärtskompatiblen Klassenstandards werden dadurch nicht
-geändert; ohne dieses Argument bleibt die Auswahl des wahrscheinlichsten Kandidaten aktiv.
-Die Policy isoliert ihren Zufall vom Zufall der Simulation und überwacht
-die gespeicherte Simulationszeitgrenze. Unfertige Läufe gelten
-nicht als gültige Optimierungsergebnisse. `TrainedPolicyFactory` erstellt
-für mehrere Läufe jeweils eine neue Policy und ist auch im Prozesspool nutzbar.
+`deterministic=False` zieht Aktionen aus der gelernten Verteilung.
+`deterministic=True` nimmt immer den Kandidaten mit der höchsten
+Wahrscheinlichkeit. Der Klassenstandard bleibt `True`; das Beispiel wählt
+den stochastischen Modus also ausdrücklich.
+
+Auch `TrainedPolicyFactory(..., deterministic=False)` stellt diesen Modus ein.
+Die Factory ist ein aufrufbarer Erzeuger: Sie erstellt für jeden Lauf eine neue
+Policy und kann in einem Prozesspool verwendet werden. Die Policy hält ihre
+GPU-Zufallsfolge getrennt vom Simulationszufall und überwacht die gespeicherte
+Simulationszeitgrenze. Ein Lauf mit unfertigen Jobs zählt nicht als gültiges
+vollständiges Optimierungsergebnis.
 
 <a id="optionale-installation-und-cli-test"></a>
 
 ### Umgebung ohne Training prüfen
 
-Mit der kleineren Paketgruppe `rl` lässt sich die Simulationsanbindung
-ohne PyTorch und ohne Netztraining prüfen:
+Man kann zuerst nur die Verbindung zur Simulation testen, ohne ein neuronales
+Netz zu installieren oder zu trainieren. Die Paketgruppe `rl` enthält dafür
+Gymnasium und die Simulationsanbindung, aber nicht die Trainingspakete:
 
 ```console
 .\.venv\Scripts\python.exe -m pip install -e ".[rl]"
 .\.venv\Scripts\python.exe sources/tools/run_rl_episode.py --seed 1 --output rl_environment_result.json
 ```
 
-`--policy random` wählt gültige Nicht-Warteaktionen und wartet nur bei Bedarf;
-`--policy heuristic` verwendet die Heuristik. Diese Zufallsauswahl unter
-RL-Kandidaten ist nicht identisch mit der eigenständigen `RandomPolicy`.
-Der reine Umgebungs-Prüfbefehl verwendet ohne eigene Vorgabe weiterhin `10000`
-simulierte Stunden. Neue Trainingsläufe kalibrieren ihre Grenze aus den
-Heuristikläufen. Beim Fortsetzen und bei der Auswertung vorhandener Netze gilt
-unverändert deren gespeicherte Grenze. Die Entscheidungsanzahl ist nicht begrenzt.
+`--policy random` wählt unter den RL-Kandidaten zufällig eine Nicht-Warteaktion
+und wartet nur, wenn keine solche Aktion vorhanden ist. `--policy heuristic`
+nutzt die Heuristik. Die Zufallsauswahl dieses Umgebungswerkzeugs ist nicht
+identisch mit der eigenständigen `RandomPolicy` des Steuerungsvergleichs.
 
-Bei eigener Umgebungsnutzung immer `close()` aufrufen, auch nach Fehlern.
-Salabim und Python-Zufall besitzen pro Prozess gemeinsame Zustände;
-gleichzeitig laufende Simulationen benötigen deshalb getrennte Prozesse.
+Dieser reine Umgebungs-Prüfbefehl verwendet ohne eigene Zeitvorgabe weiterhin
+10.000 simulierte Stunden. Ein neuer Trainingslauf kalibriert seine Grenze
+dagegen aus Heuristikläufen. Resume und Auswertung übernehmen unverändert die
+gespeicherte Grenze des jeweiligen Netzes. Die Entscheidungsanzahl ist nicht
+begrenzt.
+
+Wer die Umgebung direkt im eigenen Code benutzt, muss am Ende immer
+`close()` aufrufen, auch nach Fehlern. Einige Salabim- und Python-Zustände
+werden innerhalb eines Prozesses geteilt. Deshalb verwenden wir für
+gleichzeitig laufende Simulationen getrennte Prozesse.
 
 <a id="monte-carlo-fehlerbehebungen"></a>
 
 ## Monte Carlo: Fehlerbehebungen und aktueller Prüfstand
 
-Stand: **20. Dezember 2026**. Dieser Abschnitt trennt Implementierungsfehler,
-bewusste Änderungen am Prüfverfahren und beobachtetes Policy-Verhalten.
-Nicht jedes schlechte Produktionsergebnis ist ein Programmfehler, und eine
-technische Korrektur beweist noch keine bessere Steuerung.
+Stand: **20. Dezember 2026**. Hier steht, welche technischen Probleme wir
+gefunden und wie wir sie behandelt haben.
+
+Zwei Dinge sind auseinanderzuhalten: Das Programm kann technisch korrekt
+laufen und trotzdem schlechte Aktionen auswählen. Umgekehrt sagt ein
+behobener Programmfehler noch nicht, dass die Steuerung danach besser als
+die Heuristik ist.
 
 ### Was unser Monte-Carlo-Verfahren tatsächlich macht
 
-Wir verwenden **Tianshou REINFORCE**, kein eigenes Weltmodell und keinen Critic.
-Ein gemeinsamer PyTorch-Actor auf CUDA wählt aus den vom ActionGenerator
-angebotenen Kandidaten. Salabim bleibt die echte Simulationsumgebung auf der CPU.
+Der **Actor** ist unser Netz zur Aktionsauswahl. **REINFORCE** ist das
+Lernverfahren, das seine Gewichte verändert. Die Wirkung der Aktionen
+berechnet weiterhin **Salabim**. Es gibt hier kein gelerntes Weltmodell und
+kein zusätzliches Bewertungsnetz, also keinen Critic.
 
-1. `train_rl_policy.py` bereitet Fabrik, Bewertung, Seeds und Zeitgrenze vor.
-2. `MonteCarloModel.learn()` lässt über Tianshous Collector und `SubprocVectorEnv`
-   vollständige neue Episoden in Worker-Prozessen sammeln. Der Actor zieht beim
-   Sammeln Aktionen zufällig aus seinen Auswahlwahrscheinlichkeiten;
-   seine Gewichte bleiben während der Sammlung unverändert.
-3. REINFORCE berechnet danach die Returns der gespeicherten Entscheidungen.
-   Bei Zwischenbelohnung `0` und `gamma=1` entspricht der Return jeder
-   Entscheidung der Endbelohnung ihrer Episode.
-4. Die Einträge werden gemischt und in Lern-Minibatches aufgeteilt. Für jeden
-   Minibatch laufen die Beobachtungen erneut durch denselben Actor.
-   Der Loss verwendet die damals gespeicherten Aktionen. `backward()` berechnet
-   Gradienten; Adam verändert anschließend die Netzgewichte.
-5. Nach der Lernphase werden die Einträge logisch geleert. Die nächste Sammlung
-   verwendet den aktualisierten Actor. Es wird nicht aus alten On-Policy-
-   Sammlungen erneut gelernt. Checkpoints sichern vollständige Lerngrenzen.
+Der Ablauf lässt sich in fünf Schritte teilen:
 
-Die genaue Aufrufkette steht im
-[Trainingsdiagramm](#zusammenspiel-von-trainer-netz-und-rl-umgebung) und im
-[Pseudocode](#trainingsablauf-als-pseudocode).
+1. `train_rl_policy.py` liest die Einstellungen und bereitet Fabrik, Bewertung,
+   Zufallsstartwerte und Zeitgrenze vor.
+2. Der Collector sammelt vollständige neue Episoden aus den Worker-Prozessen.
+   Dabei wählt das zentrale Actor-Netz die Aktionen zufällig aus seinen
+   Auswahlwahrscheinlichkeiten. Während dieser Sammlung bleiben seine Gewichte gleich.
+3. Nach der Sammlung berechnet REINFORCE den **Return** für jeden Eintrag.
+   Bei uns ist das die spätere Endbelohnung seiner Episode: Zwischenschritte
+   erhalten `0`, und `gamma=1` verändert die spätere Belohnung nicht.
+4. Die Einträge werden gemischt und in kleine Lerngruppen, die **Minibatches**,
+   aufgeteilt. Der Actor bewertet ihre gespeicherten Beobachtungen erneut.
+   Aus der Wahrscheinlichkeit der damals gewählten Aktionen entsteht der Loss.
+   `backward()` berechnet die Gradienten; Adam passt damit die Gewichte an.
+5. Die bisherigen Einträge werden aus der nächsten Lernrunde ausgeschlossen.
+   Der Collector sammelt neue Episoden mit dem veränderten Actor.
+   Eine Trainingssicherung speichert den Stand nach einer fertig gelernten Sammlung.
+
+Die einzelnen Aufrufe stehen im
+[Trainingsdiagramm](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
+Den gesamten Ablauf zeigt auch der [Pseudocode](#trainingsablauf-als-pseudocode).
 
 ### Welche Probleme wir behoben oder abgesichert haben
 
-| Problem oder Anforderung | Änderung und Nachweis |
-| --- | --- |
-| Große temporäre RAM-Kopie bei der Pufferprüfung | `GrowingVectorReplayBuffer.hasnull()` prüft dieselben belegten Einträge in Blöcken von höchstens 16. Die Nullwertprüfung wird nicht ausgeschaltet. [Code](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py), [sieben Regressionstests](tests/test_growing_buffer_nullcheck.py). |
-| Unnötige Kopien roher Debug-Snapshots bei der Auswertung | Die Auswertung erstellt `SpineRLEnv` mit `include_debug_info=False`. Ein [Regressionstest](tests/test_evaluation_debug_info.py) vergleicht die echten Beobachtungen, Rewards und Endflags mit eingeschalteten Debugdaten. Die Policy und ihre Gewichte ändern sich dadurch nicht. |
-| Frei gesetzte Episodenzeitgrenze für neue Trainings | Vollständige Heuristikläufe liefern die tatsächlichen Simulationsendzeiten. Daraus wird eine dokumentierte Grenze mit Reserve berechnet. [Kalibrierung](docs/training/LIMIT_CALIBRATION.md), [Tests](tests/test_limit_calibration.py). |
-| Reales Evaluator-Timeout und möglicherweise weiterlaufende Unterprozesse | Der [Prozesshelfer](sources/tools/evaluation_process.py) bereinigt den eigenen Prozessbaum vor dem Launcher. Bei unbestätigter Bereinigung wird kein weiterer Evaluator gestartet. Das ist unter Windows eine bestmögliche Bereinigung, keine garantierte Prozessisolation. [Tests](tests/test_evaluation_process.py). |
-| Ungültige Mittelwerte aus unvollständigen Vergleichen | Der Evaluator prüft die geplanten Kombinationen, Abschlussflags und endlichen Kosten. Bei fehlenden, doppelten oder begrenzten Läufen entsteht kein günstiger Mittelwert nur aus den übrigen Daten. Teilberichte und Fehler bleiben sichtbar. [Code](sources/tools/evaluate_rl_policy.py), [Tests](tests/test_evaluation_policy_seeds.py). |
-| Simulationszufall und Policy-Zufall unabhängig prüfen | `--stochastic --policy-seeds ...` erweitert nur die Netzläufe um die angegebenen Zufallsfolgen. `reset(seed=...)` behält den jeweiligen Simulations-Seed; die Referenzen laufen weiterhin einmal je Simulations-Seed. Das ist eine neue Prüfmöglichkeit, keine Behauptung, dass vorher alle Seeds falsch waren. |
-| Veröffentlichte relative Fabrikpfade beim Laden | Eine ausdrücklich mit `--model` angegebene lokale Datei darf einen gespeicherten relativen Pfad ersetzen, aber nur bei identischer SHA-256-Prüfsumme und passendem Schema. Das macht die Trainingswiederaufnahme nicht beliebig portabel. [Tests](tests/test_training_context_paths.py). |
+1. **Die Prüfung des Sammelpuffers benötigte zu große RAM-Kopien.**
+
+   Wir prüfen die belegten Einträge jetzt in Gruppen von höchstens 16.
+   Die Datenprüfung bleibt eingeschaltet. Was dabei genau schiefging,
+   erklärt der nächste Abschnitt.
+   [Code](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py)
+   und [sieben Tests](tests/test_growing_buffer_nullcheck.py).
+
+2. **Bei der Auswertung wurden unnötig zusätzliche Rohdaten kopiert.**
+
+   Das Netz braucht die kodierten Zahlen, nicht zusätzlich alle rohen
+   Debug-Snapshots in `info`. Die Auswertung schaltet diese Zusatzkopien mit
+   `include_debug_info=False` ab. Beobachtung, Belohnung, Endstatus und
+   Netzgewichte werden dadurch nicht verändert. Ein
+   [Test vergleicht beide Varianten](tests/test_evaluation_debug_info.py).
+
+3. **Neue Trainings sollten keine frei gewählte Stundenbegrenzung übernehmen.**
+
+   Wir führen zuerst vollständige Heuristikläufe aus. Ihre tatsächlichen
+   Endzeiten bestimmen die neue Grenze mit einer zusätzlichen Reserve.
+   [Erklärung](docs/training/LIMIT_CALIBRATION.md) und
+   [Tests](tests/test_limit_calibration.py).
+
+4. **Ein gestoppter Evaluator sollte keine eigenen Unterprozesse zurücklassen.**
+
+   Der Evaluator ist das Programm, das die Testläufe ausführt. Bei einem
+   realen Timeout versucht der [Prozesshelfer](sources/tools/evaluation_process.py),
+   seinen eigenen Prozessbaum zu beenden, bevor der Startprozess geschlossen wird.
+   Andere Python-Prozesse werden nicht pauschal beendet. Ist die Bereinigung
+   unklar, startet der Vergleich keinen weiteren Evaluator.
+   Unter Windows ist das keine Garantie gegen jeden möglichen Sonderfall.
+   [Tests](tests/test_evaluation_process.py).
+
+5. **Ein unvollständiger Vergleich darf nicht durch günstige Mittelwerte gut aussehen.**
+
+   Der [Evaluator](sources/tools/evaluate_rl_policy.py) prüft, ob die geplanten
+   Fälle vorhanden, eindeutig und vollständig abgeschlossen sind. Fehlt ein
+   Fall oder erreicht er die Zeitgrenze, wird für die betroffene Gruppe kein
+   Kostenmittel nur aus den übrigen Fällen gebildet. Vorhandene Teilberichte
+   und Fehlermeldungen bleiben erhalten.
+   [Tests](tests/test_evaluation_policy_seeds.py).
+
+6. **Simulationszufall und zufällige Netzauswahl sollen getrennt prüfbar sein.**
+
+   `--policy-seeds` legt zusätzliche Zufallsfolgen für die Netzauswahl fest.
+   Der Simulations-Seed beim Reset bleibt gleich. Nur die Netzläufe werden
+   entsprechend oft ausgeführt; die Referenzsteuerungen weiterhin einmal
+   pro Simulations-Seed. Diese Möglichkeit wird ausdrücklich zusammen mit
+   `--stochastic` gewählt. Sie bedeutet nicht, dass vorher alle Seeds falsch waren.
+
+7. **Ein gespeichertes Netz soll dieselbe Fabrikdatei auch an einem anderen Ort finden können.**
+
+   Für Vorhersagen darf `--model` auf eine lokale Kopie der Fabrikdatei zeigen.
+   Inhalt und Eingabeformat müssen weiterhin zum Netz passen. Die SHA-256-
+   Prüfsumme prüft den Dateinhalt; sie wird nicht durch einen neuen Pfad ersetzt.
+   Für das Fortsetzen eines Trainings gelten zusätzliche Pfadbedingungen.
+   [Tests](tests/test_training_context_paths.py).
 
 ### Der konkrete RAM-Fehler und die Wiederaufnahme
 
-Der erste Anlauf des neuen 50-Episoden-Piloten scheiterte nach 20 gesammelten
-Episoden. Der letzte **vollständig gelernte** Checkpoint enthielt erst 18
-Episoden. Die beiden zusätzlich gesammelten Episoden waren noch nicht gelernt.
+Beim ersten Versuch unseres 50-Episoden-Piloten waren 20 Episoden gesammelt.
+Vollständig gelernt und sicher gespeichert waren aber erst **18 Episoden**.
+Die zwei weiteren Episoden lagen noch vor ihrer abgeschlossenen Lernphase.
 
-Der Trace führte über `buffer.hasnull()` zu Tianshous Nullwertprüfung und
-rekursiven `deepcopy`-Aufrufen. Eine zusätzliche Kopie der `stores`-Tabelle
-scheiterte im **CPU-RAM**, nicht im GPU-Speicher:
+Dann scheiterte die Prüfung auf fehlende oder ungültige Pufferwerte.
+`buffer.hasnull()` rief die Tianshou-Prüfung auf. Diese legte mit `deepcopy`
+große zusätzliche Datenkopien im Arbeitsspeicher an. Die Fehlermeldung lautete:
 
 ```text
 MemoryError: Unable to allocate 604. MiB for an array
 with shape (1733, 35, 2609) and data type float32
 ```
 
-Unsere Korrektur prüft die belegten Pufferdaten blockweise. Dabei bleiben
-auch abgeleitete Folgebeobachtungen und die bisherige Erkennung von
-`NaN`, `None` und `NaT` berücksichtigt. Die **16 Prüfeinträge** sind weder
-die Lern-Minibatchgröße noch ein neues Episoden-, Entscheidungs- oder Pufferlimit.
+Diese eine Kopie betraf 1733 Entscheidungseinträge. Jeder enthielt eine
+Store-Matrix mit 35 Zeilen und 2609 Zahlenspalten. Schon diese Kopie benötigte
+rund 604 MiB. Der Fehler betraf **CPU-RAM**, nicht den GPU-Speicher.
 
-Der Fehlversuch wurde archiviert. Danach wurde vom unveränderten sicheren
-**18-Episoden-Checkpoint** mit denselben Lernparametern fortgesetzt, statt die
-zwei noch nicht gelernten Episoden als Erfolg mitzuzählen. Das Training erreichte
-schließlich 50 reguläre Abschlüsse. Die Korrektur beseitigt diese konkrete
-Kopierspitze; Pufferwachstum und andere Kopien können weiterhin viel RAM benötigen.
+Jetzt werden dieselben belegten Einträge in kleineren Prüfgruppen verarbeitet.
+Auch die daraus abgeleiteten Folgebeobachtungen werden geprüft. Die bisherige
+Erkennung von `NaN`, `None` und `NaT` bleibt erhalten. Das sind unter anderem
+Kennzeichnungen für ungültige Zahlen, fehlende Werte und fehlende Zeitwerte.
+
+**Die 16 Einträge einer Prüfgruppe sind kein Lernparameter.** Die Lern-
+Minibatchgröße wurde nicht geändert. Ebenso wurde keine neue Episoden-,
+Entscheidungs- oder Puffergrenze eingeführt.
+
+Wir haben den Fehlversuch archiviert und den sicheren Stand mit 18 gelernten
+Episoden geladen. Die zwei noch nicht gelernten Episoden wurden nicht einfach
+als Erfolg mitgezählt. Mit unveränderten Lernparametern erreichte die Fortsetzung
+schließlich 50 reguläre Abschlüsse.
+
+Die Änderung vermeidet diese konkrete große Kopie. Sie garantiert nicht, dass
+der Arbeitsspeicher bei jedem zukünftigen Lauf ausreicht. Lange Sammlungen,
+Pufferwachstum und andere Kopien benötigen weiterhin RAM.
 
 ### Zeitgrenzen: Was geändert wurde und was nicht
 
-Für neue Trainings gilt ohne manuelle Überschreibung:
+Ohne manuelle Vorgabe berechnet ein neues Training seine Episodenzeitgrenze so:
 
 ```text
 Zeitgrenze = ceil(längste tatsächliche Heuristik-Simulationsendzeit × Reservefaktor)
 ```
 
-Zehn vollständige Heuristikläufe mit Seeds 31–40 lieferten hier eine längste
-Endzeit von **811 h**. Mit Faktor `2` ergaben sich **1622 simulierte Stunden**.
-Gemessen wird `env.now()`, nicht die Kennzahl `makespan`. Bei unvollständiger
-Produktion kann `makespan` nur bereits abgeschlossene Jobs beschreiben.
+`ceil` bedeutet: auf volle Stunden aufrunden; eine bereits ganze Stundenzahl bleibt unverändert.
 
-Es gibt weiterhin **kein Entscheidungslimit**. `decision_count` zählt nur;
-`max_actions` beschreibt Kandidatenplätze je Entscheidung. Die gespeicherten
-Grenzen alter Modelle werden durch die neue Kalibrierung nicht geändert.
+In unseren zehn vollständigen Heuristikläufen mit Seeds 31–40 war die längste
+Endzeit **811 Stunden**. Mit Reservefaktor `2` wurden daraus **1622 simulierte
+Stunden pro Episode**. Der Faktor verdoppelt also die beobachtete längste Zeit.
+Das ist eine Reserve aus Messungen, keine Garantie für jede andere Steuerung.
 
-Davon getrennt sind `response_timeout=120` reale Sekunden für eine Antwort
-beziehungsweise das Threadende sowie ein ausdrücklich gewähltes reales
-Evaluator-Prozessbudget. Die früheren 1800 Sekunden galten für einen ganzen
-Evaluator einschließlich seiner Seeds und Referenzen, nicht je Episode.
-Das ist kein automatisches 30-Minuten-Limit jedes Trainings.
+Gemessen wird `env.now()`, also der tatsächliche Zeitpunkt beim Ende des
+Simulationslaufs. `makespan` ist dafür bei unfertigen Läufen nicht ausreichend:
+Wenn erst ein Job fertig ist, beschreibt dessen Abschlusszeit nicht den
+vollständigen Produktionslauf.
 
-Für stochastische Vergleiche wird die Option --stochastic ausdrücklich
-gesetzt; beim direkten Policy-Einsatz entsprechend `deterministic=False`.
-Der globale Standard bleibt unverändert. Wir haben weder Warten pauschal
-verboten noch Reward, Netzarchitektur oder Lernrate anhand dieser Diagnose verändert.
+Andere Zahlen haben andere Aufgaben:
+
+| Angabe | Was sie bedeutet |
+| --- | --- |
+| Simulierte Zeitgrenze | Bis zu diesem Fabrikzeitpunkt darf eine Episode laufen. Sind dann Jobs unfertig, erhält sie `-1`. |
+| `decision_count` | Zählt die Entscheidungen. Es gibt derzeit kein Entscheidungslimit. |
+| `max_actions` | Anzahl vorbereiteter Kandidatenplätze je Entscheidung, nicht die Anzahl erlaubter Schritte. |
+| `response_timeout=120` | Standardwartezeit in realen Sekunden auf eine Nachricht beziehungsweise das Threadende, nicht die Trainingsdauer. |
+| Früheres externes Budget von 1800 Sekunden | Reales Zeitbudget für einen vollständigen Evaluator mit seinen Seeds und Referenzen. Kein allgemeines 30-Minuten-Limit des Trainings. |
+
+Für die Nachrichtenwartezeit kann die Diagnoseoption `SPINEML_WAIT_SECONDS`
+eine längere Wartephase nach einer Warnung erlauben. Das ändert die simulierte
+Episodenzeitgrenze nicht. Alte Modelle behalten bei Auswertung und Wiederaufnahme
+ihre gespeicherten Grenzen; die neue Kalibrierung schreibt sie nicht um.
+
+Auch die Auswahlregel wird ausdrücklich gewählt: `--stochastic` zieht aus der
+Actor-Verteilung, im direkten Policy-Einsatz entsprechend
+`deterministic=False`. Ohne diese Angabe bleibt der bisherige Standard erhalten.
+Wir haben weder Warten pauschal verboten noch Reward, Netzaufbau oder Lernrate
+wegen einer einzelnen ungünstigen Auswertung verändert.
 
 ### Tests und verbleibende Grenzen
 
-Der zuletzt geprüfte Stand besteht **146 automatisierte Tests**. Dazu gehören
-Nullwertprüfung und Speicherblöcke, unveränderte Beobachtungen ohne Debugkopien,
-Zeitkalibrierung, Prozessbereinigung, Modellpfade sowie vollständige
-Simulations-/Policy-Seed-Kombinationen und Fehlerberichte. Frühere Angaben
-von 60, 99, 106 oder 135 Tests in datierten Zwischenberichten beschreiben den
-damaligen Stand, nicht einen aktuellen Testausfall.
+Beim zuletzt dokumentierten Teststand waren **146 automatisierte Tests**
+erfolgreich. Sie prüfen unter anderem die kleinen RAM-Prüfgruppen,
+Beobachtungen ohne Debugkopien, Zeitkalibrierung, Prozessbereinigung,
+Modellpfade und die Auswertung mehrerer Simulations-/Policy-Seeds.
+Sie prüfen auch, dass unvollständige Auswertungen nicht als gültige Mittelwerte
+ausgegeben werden.
 
-Die Korrekturen sind kein Beweis gegen jeden späteren Speicherfehler, kein
-Versprechen einer besseren Policy nach längerem Lernen und keine nachträgliche
-Reparatur ungünstiger Messergebnisse. Für neue Trainings werden neue Berichte
-erstellt; alte Gewichte, Grenzen und Ergebnisse werden nicht still überschrieben.
+Die Zahlen 60, 99, 106 und 135 in früheren Berichten gehören zu den damaligen
+Testständen. Sie bedeuten nicht, dass heute Tests fehlen oder fehlschlagen.
+
+Was daraus **nicht** folgt: unbegrenzter RAM, garantierter Trainingserfolg oder
+eine bessere Steuerung nach jeder zusätzlichen Episode. Für jeden neuen Lauf
+werden eigene Berichte erstellt. Alte Gewichte, Grenzen und Ergebnisse werden
+nicht stillschweigend durch günstigere ersetzt.
 
 ## Zusammenspiel von Trainer, Netz und RL-Umgebung
 
-Die folgende **Architekturübersicht** ersetzt das frühere lange Ablaufdiagramm.
-Sie zeigt die tatsächlich verwendeten Bausteine und Aufrufe unseres
-Monte-Carlo-Trainings mit **Tianshou 2.0.1**. Die Worker liegen bewusst
-außerhalb des zentralen Trainingsprozesses.
+Das Diagramm zeigt, wer beim Monte-Carlo-Training welche Aufgabe übernimmt.
+Unser Trainingsprogramm verwendet dafür **Tianshou 2.0.1**.
 
-> Stand der Prüfung: 8. Dezember 2026, Tianshou 2.0.1. Die Darstellung bezieht
-> sich auf den gemeinsam mit dieser Dokumentation veröffentlichten
-> Monte-Carlo-Trainingscode.
+Im Trainingsprozess liegen der Trainer, das eine gemeinsame Actor-Netz,
+der Collector und der Sammelpuffer. Die Fabriksimulationen laufen dagegen
+in getrennten Worker-Prozessen. Jeder Worker besitzt seine eigene RL-Umgebung.
+
+Die Übersicht beschreibt den Trainingscode dieses Repositorys. Sie ist keine
+Messung der Geschwindigkeit oder der Güte eines trainierten Netzes.
 
 [![Architektur unseres Monte-Carlo-Trainings mit Tianshou: Trainer, Policy, Actor, REINFORCE, Collector, Teilpuffer und getrennte Worker-Prozesse](docs/diagrams/monte-carlo-tianshou.svg)](docs/diagrams/monte-carlo-tianshou.svg)
 
@@ -3972,160 +4289,159 @@ außerhalb des zentralen Trainingsprozesses.
 
 ### Die nummerierten Aufrufe im Diagramm
 
-Unser Code ruft `trainer.execute_epoch()` auf. Das interne Aufrufen von
-Collector und Algorithmus übernimmt der Tianshou-Trainer; diese Steuerung
-implementieren wir nicht selbst.
+Unser eigener Aufruf ist `trainer.execute_epoch()`.
+Eine **Epoche** bedeutet bei uns: erst eine Gruppe vollständiger Episoden
+sammeln und danach mit diesen Daten lernen.
 
-Die Diagrammzeile `collector.collect(...) → Reinforce.update(...)` beschreibt
-den gesamten `execute_epoch()`-Aufruf, nicht nur den ersten Sammelschritt.
-Der Pfeil bedeutet **zuerst sammeln, danach lernen**: `collector.collect()`
-sammelt die Erfahrungen, ohne die Netzgewichte anzupassen. Anschließend
-berechnet `Reinforce.update()` die Returns und den Loss und veranlasst die
-Adam-Gewichtsupdates. Ohne diesen zweiten Aufruf würden nur Erfahrungen
-gesammelt, aber das Netz würde nicht lernen.
+Die Zeile `collector.collect(...) → Reinforce.update(...)` im Diagramm
+zeigt genau diese Reihenfolge:
 
-1. **Trainer → Collector:** Unser Aufruf `trainer.execute_epoch()` startet
-   die Epoche (hier: einmal vollständige Episoden sammeln und anschließend
-   die Netzgewichte mit Adam aktualisieren). Eine Epoche kann mehrere
-   Gewichtsupdates enthalten: eines pro Minibatch.
-   Tianshou ruft intern `collector.collect(n_step=None, n_episode=N)` auf.
+- `collector.collect(...)` sammelt neue Erfahrungen. Die Netzgewichte bleiben dabei gleich.
+- `Reinforce.update(...)` verwendet anschließend die gesammelten Daten zum Lernen.
 
-   - `n_step` wäre die Anzahl zu sammelnder Umgebungsschritte, also der
-     Einträge aus einzelnen `env.step(action)`-Aufrufen, insgesamt über alle
-     Worker. Es ist nicht die Anzahl der Adam-Schritte.
-   - `n_step=None` deaktiviert die Schrittanzahl als Sammelziel. Die
-     Umgebungsschritte werden trotzdem normal ausgeführt.
-   - `n_episode=N` aktiviert stattdessen die Episodenanzahl als Sammelziel:
-     insgesamt `N` vollständige Episoden über alle Worker sammeln. Diese
-     Anzahl kann bei der letzten Sammlung kleiner als `episodes_per_update`
-     sein, wenn insgesamt weniger Episoden fehlen.
+Diese beiden Aufrufe führt Tianshou innerhalb von `execute_epoch()` aus.
+Wir müssen sie nicht zusätzlich selbst in unsere Trainingsschleife schreiben.
 
-2. **Collector → Policy → Actor:** Der Tianshou-Collector ruft intern seine
-   Policy auf, vereinfacht geschrieben als `policy(obs_batch)`. Dieser
-   Aufruf ist Standardverhalten innerhalb von `collector.collect(...)`;
-   wir schreiben ihn nicht zusätzlich in unseren Trainingscode.
-   `policy` ist hier unser eingebundenes `DiscreteActorPolicy`-Objekt;
-   `obs_batch` enthält die aktuellen Beobachtungen der aktiven Worker.
-   Bei beispielsweise vier aktiven Workern bündelt der Collector vier
-   Beobachtungen in diesem Batch: eine pro Worker. Alle verwenden dasselbe
-   zentrale Actor-Netz; die Worker betreiben ihre eigenen Simulationen.
-   Durch den Objektaufruf läuft `DiscreteActorPolicy.forward()`, das unser
-   `MonteCarloPolicy.forward()` aufruft. Das Actor-Netz gibt für jeden
-   Aktionskandidaten eine Zahl aus. Diese Zahlen heißen **Logits** und
-   drücken aus, welchen Kandidaten das Netz stärker bevorzugt. Sie sind
-   noch keine Wahrscheinlichkeiten und auch keine Belohnungen.
+1. **Trainer → Collector: eine Gruppe Episoden sammeln.**
 
-   Beispiel für eine Beobachtung eines leeren Roboters; die Zahlen sind
-   eine erfundene Netzausgabe zur Erklärung:
+   Der Trainer ruft intern `collector.collect(n_step=None, n_episode=N)` auf.
+   `N` ist die Zahl der Episoden, die diesmal gesammelt werden sollen.
+
+   Beispiel: `N=4` bedeutet **vier Episoden insgesamt**, nicht vier je Worker.
+   Sind am Ende des Trainings nur noch zwei Episoden übrig, wird stattdessen
+   `N=2` verwendet.
+
+   Die beiden Argumente legen das Sammelziel fest:
+
+   - `n_step` wäre eine gewünschte Anzahl an Umgebungsschritten aus
+     `env.step(action)`, zusammengezählt über alle Worker. Das sind keine Adam-Updates.
+   - `n_step=None` bedeutet: Nicht nach einer festen Schrittanzahl mit dem Sammeln aufhören.
+     Die normalen `step()`-Aufrufe finden trotzdem statt.
+   - `n_episode=N` bedeutet: Stattdessen bis zu insgesamt `N` vollständige Episoden sammeln.
+
+   „Vollständig“ heißt hier: Die Episode hat ihr Ende erreicht, gegebenenfalls
+   durch ein Sicherheitslimit. Es heißt nicht, dass die Produktion erfolgreich war.
+
+2. **Collector → Policy → Actor: für jeden aktiven Worker einen Index wählen.**
+
+   Der Collector hat die aktuellen Beobachtungen der Worker erhalten.
+   Er gibt sie gemeinsam an die Policy weiter. Vereinfacht heißt dieser
+   Tianshou-Aufruf `policy(obs_batch)`.
+
+   `obs_batch` enthält bei vier aktiven Workern vier Beobachtungen:
+   eine von Worker 0, eine von Worker 1 usw. Alle vier werden mit
+   **demselben Actor-Netz im Trainingsprozess** ausgewertet.
+
+   Die Policy ist hier `DiscreteActorPolicy`. Ihr `forward()` ruft das
+   `forward()` unseres Actors `MonteCarloPolicy` auf.
+   Der Actor berechnet eine Zahl je Kandidat. Diese Zahlen heißen **Logits**.
+   Ein größerer Logit bedeutet: Das Netz bevorzugt diesen Kandidaten stärker.
+   Logits sind noch keine Wahrscheinlichkeiten und keine Belohnungen.
+
+   Ein erfundenes Beispiel für einen leeren Roboter:
 
    | Kandidatenindex | Angebotene Aktion | Logit aus dem Netz | Daraus berechnete Auswahlwahrscheinlichkeit |
-   |---|---|---|---|
+   | --- | --- | ---: | ---: |
    | `0` | Job 1 aufnehmen | `2` | ungefähr `66,5 %` |
    | `1` | Job 2 aufnehmen | `1` | ungefähr `24,5 %` |
    | `2` | Warten | `0` | ungefähr `9,0 %` |
 
-   `Categorical(logits=...)` erzeugt daraus eine Auswahlverteilung;
-   deren Wahrscheinlichkeiten summieren sich zu `100 %`. Ein größerer
-   Logit bedeutet innerhalb dieser Auswahl eine größere Wahrscheinlichkeit.
-   `dist.sample()` zieht anschließend einen Index nach diesen
-   Wahrscheinlichkeiten. Wird beispielsweise `1` gezogen, ist die Auswahl
-   **Job 2 aufnehmen**, obwohl Job 1 die größte Auswahlchance hatte.
-   Beim Sammeln wird also nicht automatisch immer der größte Logit gewählt.
+   `Categorical(logits=...)` rechnet die Logits in diese Auswahlwahrscheinlichkeiten um.
+   Zusammen ergeben die Wahrscheinlichkeiten `100 %`.
+   `dist.sample()` zieht daraus einen Kandidatenindex.
+   Es kann also `1` ziehen und damit „Job 2 aufnehmen“ wählen,
+   obwohl Job 1 die größte Auswahlchance hat.
 
-   Beim Vorwärtsdurchlauf (`forward`) berechnet das Netz seine Ausgabe
-   mit den aktuellen Gewichten, ohne diese zu verändern. Das gilt sowohl
-   beim Sammeln als auch beim späteren Lernen. Beim Sammeln folgt kein
-   Gewichtsupdate. Erst in der Lernphase nach der Episodensammlung folgen
-   auf den Vorwärtsdurchlauf und die Loss-Berechnung diese Schritte:
-   `loss.backward()` berechnet die Gradienten; danach passt Adam mit
-   `step()` die Gewichte an. Der Vorwärtsdurchlauf selbst ändert also auch
-   beim Lernen keine Gewichte.
+   Das Netz berechnet dabei nur seine Ausgabe. Das heißt **Vorwärtsdurchlauf**
+   oder `forward()`. Seine Gewichte werden dadurch nicht verändert.
+   Beim Sammeln folgt darauf kein Lernen.
+   Erst später, in der Lernphase, werden nach einem erneuten Vorwärtsdurchlauf
+   ein Loss und Gradienten berechnet und die Gewichte mit Adam geändert.
 
-   Bei vier aktiven Workern entstehen also vier Aktionsindizes, jeweils
-   einer für die Beobachtung des zugehörigen Workers. Die Policy gibt dem
-   Collector ein Ergebnisobjekt zurück. Dieses Objekt hat ein Attribut
-   namens `act` (von englisch "action"). Darin stehen die ausgewählten
-   Kandidatenindizes als PyTorch-Tensor, beispielsweise
-   `tensor([2, 0, 1, 2], device='cuda:0')`. Hier stehen also vier bereits
-   gewählte Nummern: eine pro Worker. `act` ist nur der Name dieser Angabe
-   im Ergebnisobjekt; es berechnet oder wählt selbst nichts aus.
-3. **Collector → VectorEnv → Worker**
+   Bei vier aktiven Workern gibt die Policy zum Beispiel Folgendes zurück:
 
-   **Zuerst im Trainingsprozess: `SubprocVectorEnv`**
+   ```text
+   tensor([2, 0, 1, 2], device='cuda:0')
+   ```
 
-   `SubprocVectorEnv` (`tianshou.env.SubprocVectorEnv`) ist Tianshous Hülle
-   für **mehrere RL-Umgebungen in getrennten Worker-Prozessen**.
-   Dieses eine VectorEnv-Objekt bleibt beim Collector im Trainingsprozess.
-   Es erhält eine Liste von Umgebungserzeugern (`env_fns`), mit denen die
-   Umgebungen in den Worker-Prozessen erstellt werden.
+   Das sind vier bereits gewählte Indizes auf der GPU: einer je Worker.
+   Im Policy-Ergebnis stehen sie im Feld **`act`**, kurz für „action“.
+   `act` ist nur der Feldname. Es wählt selbst keine Aktion aus.
 
-   Die Klasse erbt von `BaseVectorEnv` und bietet `reset()`, `step()` und
-   `close()` für die Umgebungsgruppe an. **Vektorisiert** heißt hier:
-   Der Collector kann mehrere Umgebungen mit einem Aufruf bedienen;
-   trotzdem erhält jede ihren eigenen Aktionsindex und liefert ihr
-   eigenes Ergebnis. Im folgenden Beispiel heißt das Objekt `vector_env`.
-   Siehe auch die
-   [Tianshou-API-Dokumentation](https://tianshou.org/en/latest/03_api/env/venvs.html).
+3. **Collector → VectorEnv → Worker: die Indizes an die richtigen Umgebungen geben.**
 
-   **Danach in jedem Worker: `SpineRLEnv` mit zwei Gymnasium-Hüllen**
+   **Was ist `SubprocVectorEnv`?**
 
-   Jeder Worker enthält eine eigene `SpineRLEnv` mit zwei Gymnasium-Hüllen.
-   Von der eigentlichen Umgebung nach außen ist der Aufbau:
+   `SubprocVectorEnv` ist Tianshous Hülle für mehrere RL-Umgebungen,
+   die in getrennten Worker-Prozessen laufen.
+   Der Collector spricht dieses eine Objekt im Trainingsprozess an.
+   Es leitet die Aufträge an die passenden Worker weiter und nimmt deren Antworten entgegen.
 
-   - **`SpineRLEnv` ist die eigentliche RL-Umgebung.** Sie verbindet die
-     Gymnasium-Methoden mit unserer Salabim-Simulation und startet pro
-     Episode einen neuen Simulationsthread.
-   - **`EpisodeSeedWrapper` liegt direkt um `SpineRLEnv`.** Er übernimmt
-     die Auswahl der Trainings-Seeds und zählt die beendeten Episoden.
-   - **`_EpisodeInfo` liegt außen um `EpisodeSeedWrapper`.** Diese Hülle
-     misst die reale Episodenlaufzeit und bereitet die Abschlussinfos auf.
+   Beim Erstellen erhält es eine Liste von Umgebungserzeugern, `env_fns`.
+   Jeder Erzeuger erstellt die Umgebung für einen Worker.
+   Die Klasse erbt von `BaseVectorEnv` und bietet `reset()`, `step()` und `close()`
+   für die Umgebungsgruppe an. Diese gemeinsame Bedienung mehrerer Umgebungen
+   heißt hier **vektorisiert**. Es bleibt trotzdem eine eigene Umgebung je Worker.
+   Siehe auch die [Tianshou-API-Dokumentation](https://tianshou.org/en/latest/03_api/env/venvs.html).
 
-   Die VectorEnv spricht im Worker also zuerst `_EpisodeInfo` an;
-   diese ruft `EpisodeSeedWrapper` auf, der wiederum `SpineRLEnv` aufruft.
-   Diese einzelnen Gymnasium-Hüllen sind nicht mit der VectorEnv zu
-   verwechseln: **Die VectorEnv bedient die Gruppe; die beiden Hüllen
-   umgeben jeweils nur eine Worker-Umgebung.**
+   **Was steckt in einem Worker?**
 
-   **Eine Episode starten: der Weg von `reset()`**
+   Von außen nach innen ist die Umgebung so aufgebaut:
 
-   Der Collector ruft `SubprocVectorEnv.reset(...)` auf. Die VectorEnv
-   leitet den Reset-Auftrag an die angesprochenen Worker weiter. Dort
-   werden nacheinander drei verschiedene `reset()`-Methoden ausgeführt:
+   ```text
+   _EpisodeInfo → EpisodeSeedWrapper → SpineRLEnv → Salabim-Simulation
+   ```
 
-   - `_EpisodeInfo.reset()` merkt sich zuerst den Startzeitpunkt für die
-     Laufzeitmessung und ruft dann `EpisodeSeedWrapper.reset()` auf.
-   - `EpisodeSeedWrapper.reset()` wählt den nächsten Trainings-Seed
-     zyklisch aus seiner Liste und ruft `SpineRLEnv.reset(seed=...)` auf.
-   - `SpineRLEnv.reset(seed=...)` startet die neue Episode in ihrem
-     Simulationsthread und wartet auf die erste Entscheidungsanfrage.
-     Dann liefert sie die erste kodierte Beobachtung zurück.
+   - `SpineRLEnv` ist die eigentliche RL-Umgebung. Ihre Methoden verbinden
+     Gymnasium mit unserer Simulation. Sie startet für jede Episode einen neuen Simulationsthread.
+   - `EpisodeSeedWrapper` ist eine Hülle um diese Umgebung. Sie wählt die
+     Trainings-Seeds aus und zählt die beendeten Episoden.
+   - `_EpisodeInfo` ist die äußere Hülle. Sie misst die reale Episodenlaufzeit
+     und bereitet die Abschlussinfos auf.
 
-   Auf dem Rückweg ersetzt `_EpisodeInfo.reset()` die Reset-Infos durch
-   `{"episode_summary": ""}`. Die VectorEnv gibt die ersten Beobachtungen
-   und Infos der angesprochenen Worker an den Collector zurück.
-   Gemessen wird reale verstrichene Zeit ab `_EpisodeInfo.reset()`,
-   einschließlich Wartezeiten, nicht die simulierte Fabrikzeit.
+   Die VectorEnv bedient also **mehrere Worker**. Die beiden Gymnasium-Hüllen
+   umgeben dagegen jeweils **nur eine Worker-Umgebung**.
+   Innerhalb eines Workers folgen die Episoden aufeinander.
+   Die Simulationen verschiedener Worker können parallel laufen.
+
+   **Eine Episode mit `reset()` starten**
+
+   Der Collector ruft `SubprocVectorEnv.reset(...)` auf.
+   Die VectorEnv schickt den Auftrag an die ausgewählten Worker.
+   In jedem dieser Worker werden dann nacheinander drei Methoden aufgerufen:
+
+   1. `_EpisodeInfo.reset()` merkt sich den Startzeitpunkt und ruft die innere Hülle auf.
+   2. `EpisodeSeedWrapper.reset()` wählt den nächsten Trainings-Seed aus seiner Liste.
+      Damit ruft es `SpineRLEnv.reset(seed=...)` auf.
+   3. `SpineRLEnv.reset(seed=...)` startet die neue Simulationsepisode.
+      Es wartet auf die erste Entscheidungsanfrage und liefert die erste kodierte Beobachtung zurück.
+
+   Die Beobachtung geht denselben Weg zurück: durch die Hüllen und über die
+   VectorEnv zum Collector. `_EpisodeInfo.reset()` gibt dazu
+   `{"episode_summary": ""}` als Reset-Info zurück.
+   Die gemessene Laufzeit beginnt in `_EpisodeInfo.reset()`.
+   Das ist reale verstrichene Zeit einschließlich Wartezeiten, nicht die simulierte Fabrikzeit.
 
    Beispiel mit vier Workern, vier Episoden pro Sammlung und
-   `train_seeds=(10, 20, 30, 40)`: Jeder Worker trägt eine vollständige
-   Episode zur Sammlung bei. Bei weiteren Sammlungen bleiben dieselben
-   Worker und RL-Umgebungen bestehen; ihre Episoden verwenden diese Seeds:
+   `train_seeds=(10, 20, 30, 40)`: Jeder Worker liefert in diesem Beispiel
+   eine Episode je Sammlung. Dieselben Worker und Umgebungen bleiben bestehen.
+   Nur die Episoden und ihre Seeds wechseln:
 
    | Sammlung | Worker 0 | Worker 1 | Worker 2 | Worker 3 |
-   |---|---|---|---|---|
+   | --- | --- | --- | --- | --- |
    | Erste Sammlung | `10` | `20` | `30` | `40` |
    | Nächste Sammlung | `20` | `30` | `40` | `10` |
 
-   **Der Seed wechselt beim Reset nach dem jeweiligen Episodenende, nicht
-   durch ein Netzgewichtsupdate.** Der Collector kann die Umgebung bereits
-   vor der Lernphase für die nächste Episode zurücksetzen.
+   Der nächste Seed wird beim nächsten **Reset nach dem Episodenende** gewählt.
+   Ein Adam-Update wählt keinen neuen Seed aus.
+   Der Collector kann die Umgebung schon vor der Lernphase für die nächste Episode zurücksetzen.
 
-   **Eine gewählte Aktion ausführen: der Weg von `step()`**
+   **Die Indizes mit `step()` weitergeben**
 
-   Der Collector erhält die ausgewählten Indizes aus Schritt 2 als
-   GPU-Tensor, zum Beispiel `tensor([2, 0, 1, 2], device='cuda:0')`.
-   Er überträgt sie auf die CPU und wandelt sie in ein NumPy-Array um.
-   Danach ruft er `step()` an der VectorEnv auf, sinngemäß:
+   Der Collector liest die Indizes aus `act`, beispielsweise
+   `tensor([2, 0, 1, 2], device='cuda:0')`.
+   Er überträgt diesen Tensor auf die CPU und wandelt ihn in ein NumPy-Array um.
+   Der anschließende Aufruf an die VectorEnv entspricht vereinfacht diesem Beispiel:
 
    ```python
    indizes = np.array([2, 0, 1, 2])  # ausgewählte Kandidatenindizes, jetzt auf der CPU
@@ -4133,51 +4449,51 @@ gesammelt, aber das Netz würde nicht lernen.
    vector_env.step(indizes, worker_nummern)
    ```
 
-   Die VectorEnv ordnet jedem Worker seinen Index zu: Worker 0 erhält `2`,
-   Worker 1 erhält `0`, Worker 2 erhält `1` und Worker 3 erhält `2`.
-   Jeder Index bezeichnet einen Kandidaten der jeweiligen Worker-Umgebung.
-   Im Worker läuft der Aufruf von außen nach innen:
-   `_EpisodeInfo.step(index)` → `EpisodeSeedWrapper.step(index)` →
-   `SpineRLEnv.step(index)`. Beide Hüllen reichen den Index unverändert
-   weiter. Erst `SpineRLEnv.step(index)` übergibt ihn an die Simulation
-   und wartet auf die nächste Entscheidungsanfrage oder das Episodenende.
+   Worker 0 erhält damit Index `2`, Worker 1 Index `0`, Worker 2 Index `1`
+   und Worker 3 Index `2`. Jeder Index gehört zur Kandidatenliste seines Workers.
+   Derselbe Index kann in einem anderen Worker eine ganz andere Aktion bezeichnen.
 
-   **Der Rückweg: von `SpineRLEnv` über die Hüllen zur VectorEnv**
+   Im Worker geht der Aufruf wieder von außen nach innen:
+   `_EpisodeInfo.step(index)` → `EpisodeSeedWrapper.step(index)` → `SpineRLEnv.step(index)`.
+   Die Hüllen reichen den Index unverändert weiter.
+   `SpineRLEnv` übergibt ihn an den Simulationsthread und wartet auf die nächste
+   Entscheidungsanfrage oder das Episodenende.
+   Diese nächste Anfrage kann noch zum selben Snapshot gehören,
+   wenn erst die Auswahl für ein weiteres wartendes Objekt benötigt wird.
 
-   `SpineRLEnv.step(index)` liefert fünf Werte: Beobachtung, Belohnung,
-   `terminated`, `truncated` und `info`. Diese laufen in umgekehrter
-   Reihenfolge durch die Hüllen:
+   **Fünf Ergebnisse zurückgeben**
 
-   - **Zuerst `EpisodeSeedWrapper.step()`:** Am Episodenende erhöht er
-     seinen Episodenzähler; erst beim nächsten `reset()` wird damit der
-     nächste Seed gewählt und eine neue Episode gestartet.
-     Ein Zeitlimit-Ende mit `truncated=True` meldet er für das Training
-     als `terminated=True, truncated=False`; der Abbruchgrund bleibt in
-     `info`. Das ist kein erfolgreicher Fabrikabschluss. Die Belohnung
-     wird nicht verändert und bleibt bei diesem Abbruch `-1`.
-   - **Danach `_EpisodeInfo.step()`:** Diese Hülle ersetzt `info` durch
-     `{"episode_summary": ...}`. Während der Episode steht darin leerer
-     Text; am Ende ein JSON-Text mit den Abschlussinfos, der Prozess-ID
-     (`worker_pid`) und der gemessenen Laufzeit. Beobachtung, Belohnung
-     und die von `EpisodeSeedWrapper` erhaltenen Endflags gibt sie
-     unverändert weiter.
-   - **Schließlich `SubprocVectorEnv` im Trainingsprozess:** Sie wartet
-     in unserer synchronen Sammlung auf alle angesprochenen Worker und
-     bündelt deren Antworten für den Collector.
+   `SpineRLEnv.step(index)` liefert diese fünf Angaben zurück:
+   Beobachtung, Belohnung, `terminated`, `truncated` und `info`.
 
-   Dabei entstehen **fünf getrennte Rückgabegruppen**: Beobachtungen,
-   Rewards, `terminated`, `truncated` und Infos, jeweils in der Reihenfolge
-   der übergebenen Worker-Nummern. Bei vier Workern hat jede Gruppe vier
-   Einträge. Jede Beobachtung behält ihre eigene Struktur mit `context`,
-   `entities` und `candidates`.
+   Auf dem Rückweg bearbeiten die Hüllen sie so:
+
+   - `EpisodeSeedWrapper.step()` erhöht am Episodenende den Episodenzähler.
+     Eine neue Episode beginnt dadurch noch nicht; dafür ist der nächste `reset()` nötig.
+     Bei einem Zeitlimit meldet die direkte Umgebung `truncated=True`.
+     Für das Training setzt die Hülle stattdessen `terminated=True, truncated=False`.
+     Das bedeutet einen endgültigen Fehlschlag für das Lernen, keinen erfolgreichen Fabrikabschluss.
+     Der Abbruchgrund bleibt in `info`; der Reward bleibt `-1`.
+   - `_EpisodeInfo.step()` gibt Beobachtung, Reward und Endflags unverändert weiter.
+     Es ersetzt nur `info` durch `{"episode_summary": ...}`.
+     Während der Episode steht darin leerer Text.
+     Am Ende steht darin ein JSON-Text mit den Abschlussinfos,
+     der Prozess-ID `worker_pid` und der gemessenen realen Laufzeit.
+   - `SubprocVectorEnv` wartet bei unserer synchronen Sammlung auf die Antworten
+     aller angesprochenen Worker. Dann gibt es die Antworten gemeinsam an den Collector zurück.
+
+   Der Collector erhält dabei **fünf getrennte Gruppen**:
+   Beobachtungen, Rewards, `terminated`, `truncated` und Infos.
+   Bei vier angesprochenen Workern enthält jede Gruppe vier Einträge,
+   jeweils in der Reihenfolge der übergebenen Worker-Nummern.
+   Jede Beobachtung behält ihre eigene Struktur mit `context`, `entities` und `candidates`.
 
    <details>
    <summary>Visualisierung: ein step()-Aufruf mit vier Workern</summary>
 
-   Die Methoden heißen `reset()`, `step()` und `close()`.
-   `reward` ist keine Methode, sondern einer der Rückgabewerte von
-   `step()`. Im folgenden Beispiel sind alle vier Worker aktiv; im mit
-   `par` bezeichneten Bereich arbeiten ihre Umgebungen parallel:
+   Die äußere Methode ist `vector_env.step(indizes, worker_nummern)`.
+   Daraus wird im jeweiligen Worker ein eigenes `env.step(index)`.
+   Im mit `par` bezeichneten Teil arbeiten die Worker parallel:
 
    ```mermaid
    %%{init: {"sequence": {"useMaxWidth": true, "wrap": true, "width": 110, "height": 50, "actorMargin": 25, "messageMargin": 20, "mirrorActors": false}}}%%
@@ -4210,240 +4526,248 @@ gesammelt, aber das Netz würde nicht lernen.
 
    </details>
 
-   Der Collector bildet daraus die Erfahrungseinträge: jeweils die
-   Beobachtung vor dem Schritt, den gewählten Index sowie die erhaltene
-   Belohnung, Endflags und `info`. Er fasst sie in einem `Batch` zusammen
-   und schreibt sie mit `buffer.add(..., buffer_ids=...)` in die
-   zugehörigen Worker-Teilpuffer.
+   `reward` ist dabei ein Rückgabewert von `step()`, keine eigene Methode.
+   Die Methoden der Umgebung heißen unter anderem `reset()`, `step()` und `close()`.
 
-   **Was ist `GrowingVectorReplayBuffer`?**
+   **Die Erfahrungen im Puffer speichern**
 
-   Ein **Puffer** ist hier ein Zwischenspeicher im Arbeitsspeicher (RAM)
-   für die Erfahrungen der aktuellen Episodensammlung. Der Collector
-   sammelt diese Erfahrungen; das Pufferobjekt bewahrt sie für das spätere
-   Lernen auf.
+   Der Collector erstellt aus jedem Worker-Schritt einen Erfahrungseintrag:
+   die Beobachtung davor, den gewählten Kandidatenindex, die Belohnung,
+   die Endflags und `info`. Er bündelt diese Einträge in einem `Batch`
+   und speichert sie mit `buffer.add(..., buffer_ids=...)`.
 
-   `VectorReplayBuffer` ist die fertige Tianshou-Klasse für einen Puffer
-   mit getrennten Bereichen für mehrere Umgebungen.
-   [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py)
-   ist unsere eigene Erweiterung davon. In `create_collector()` wird ein
-   solches Objekt erstellt:
+   Der **Puffer** ist ein Zwischenspeicher im RAM.
+   Er enthält die Erfahrungen der aktuellen Sammlung, damit REINFORCE danach daraus lernen kann.
+   Tianshou liefert dafür `VectorReplayBuffer`.
+   Unsere Erweiterung [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py)
+   kann diesen Speicher bei Bedarf vergrößern. `create_collector()` erstellt sie so:
 
    ```python
    buffer = GrowingVectorReplayBuffer(worker_count)
    ```
 
-   „Replay“ bedeutet hier, gespeicherte Erfahrungen später zum Lernen
-   auszulesen. Bei unserem Monte-Carlo-Training werden dafür nur die
-   Einträge der aktuellen Sammlung verwendet, nicht zusätzlich alte
-   Sammlungen aus früheren Lernphasen.
+   Bei vier Workern enthält dieses eine Pufferobjekt vier Teilpuffer.
+   Worker 0 schreibt in Teilpuffer 0, Worker 1 in Teilpuffer 1 usw.
+   `buffer_ids` gibt beim Speichern an, welcher Eintrag zu welchem Teilpuffer gehört.
+   **Alle Teilpuffer liegen im Trainingsprozess**, nicht in den Worker-Prozessen.
 
-   **Ein Teilpuffer pro Worker:** Bei vier Workern enthält dieses eine
-   Pufferobjekt vier Teilpuffer. Der Eintrag von Worker 0 kommt in Puffer 0,
-   der von Worker 1 in Puffer 1 usw. `buffer_ids` beim `add()`-Aufruf legt
-   diese Zuordnung fest. Die Teilpuffer liegen bei uns gemeinsam im
-   Trainingsprozess, nicht als eigene Speicherobjekte in den Worker-Prozessen.
-   Innerhalb jedes Teilpuffers bleibt die Reihenfolge der Einträge seines
-   Workers erhalten. Dort können mehrere nacheinander abgeschlossene
-   Episoden dieses Workers aus derselben Sammlung stehen.
+   Die Einträge eines Workers bleiben in seinem Teilpuffer in ihrer Reihenfolge.
+   Eine Sammlung kann dort auch mehrere nacheinander beendete Episoden enthalten.
+   „Replay“ heißt hier nur: Die gespeicherten Einträge werden nach dem Sammeln zum Lernen gelesen.
+   Wir mischen nicht zusätzlich alte Sammlungen aus früheren Lernphasen darunter.
 
-   Ein Eintrag enthält unter anderem die kodierte Beobachtung vor dem
-   Schritt (`obs`), den gewählten Kandidatenindex (`act`), die erhaltene
-   Belohnung (`rew`), die Endflags und `info`. Beispiel für einen
-   Zwischenschritt, bei dem alle vier Episoden noch laufen; die Tabelle
-   zeigt zur Übersicht nur drei dieser Angaben:
+   So könnte ein Zwischenschritt mit vier laufenden Episoden aussehen:
 
-   | Teilpuffer | Beobachtung vor dem Schritt | Gewählter Index | Belohnung |
-   |---|---|---|---|
+   | Teilpuffer | Beobachtung davor (`obs`) | Gewählter Index (`act`) | Belohnung (`rew`) |
+   | --- | --- | ---: | ---: |
    | Puffer 0 | `obs_0` | `2` | `0.0` |
    | Puffer 1 | `obs_1` | `0` | `0.0` |
    | Puffer 2 | `obs_2` | `1` | `0.0` |
    | Puffer 3 | `obs_3` | `2` | `0.0` |
 
-   `obs_0` bis `obs_3` stehen für die vollständigen kodierten Beobachtungen
-   der jeweiligen Worker mit `context`, `entities` und `candidates`.
-   Beim nächsten Schritt werden weitere Einträge angehängt. Eine belegte
-   Pufferposition entspricht also einem Entscheidungseintrag, nicht einer
-   ganzen Episode.
+   `obs_0` bis `obs_3` stehen jeweils für die vollständige kodierte Beobachtung
+   eines Workers mit `context`, `entities` und `candidates`.
+   Endflags und `info` gehören ebenfalls zu den Einträgen; sie sind in der Tabelle nur weggelassen.
+   **Ein Pufferplatz speichert einen Entscheidungseintrag, nicht eine ganze Episode.**
 
-   **Was bedeutet `ignore_obs_next=True`?** `obs` ist die Beobachtung
-   **vor** einer Aktion; `obs_next` wäre die Beobachtung **nach** dieser
-   Aktion. Beispiel für zwei aufeinanderfolgende Schritte desselben
-   Workers, während die Episode weiterläuft: `S0`, `S1` und `S2` stehen
-   jeweils für eine vollständige kodierte Beobachtung.
+   **Warum speichern wir `obs_next` nicht zusätzlich?**
 
-   | Schritt | Gespeichertes `obs` | Gespeicherte Aktion | Danach vom Worker erhaltene Beobachtung |
-   |---|---|---|---|
+   `obs` ist die Beobachtung vor einem `step()`-Aufruf.
+   `obs_next` wäre die danach zurückgegebene Beobachtung.
+   Beispiel mit zwei aufeinanderfolgenden Schritten desselben Workers:
+
+   | Schritt | Gespeichertes `obs` | Gespeicherte Aktion | Danach erhaltene Beobachtung |
+   | --- | --- | ---: | --- |
    | 1 | `S0` | `2` | `S1` |
    | 2 | `S1` | `0` | `S2` |
 
-   Der Collector erhält `S1` nach Schritt 1 und verwendet es für die nächste
-   Aktionsauswahl. Beim Speichern von Schritt 2 steht `S1` dann unter `obs`.
-   Wir speichern `S1` also nicht zusätzlich unter `obs_next` in Eintrag 1.
-   Das spart RAM. **Die nächste Beobachtung wird weiterhin an den Collector
-   und für die nächste Aktionsauswahl an das Netz gegeben.** Die Einstellung
-   betrifft nur die zusätzliche Speicherung im Puffer.
+   Nach Schritt 1 erhält der Collector `S1` und verwendet es für die nächste Auswahl.
+   Im nächsten Eintrag wird `S1` dann als `obs` gespeichert.
+   Mit `ignore_obs_next=True` speichern wir `S1` nicht noch ein zweites Mal
+   als `obs_next` im ersten Eintrag. Das spart RAM.
+   **Der Collector und das Netz erhalten die nächste Beobachtung trotzdem.**
 
-   Am Episodenende folgt keine weitere Aktion dieser Episode. Unser
-   REINFORCE-Lernen aus vollständigen Episoden benötigt kein separat
-   gespeichertes `obs_next`: Die Returns werden aus den Belohnungen und
-   Endflags berechnet; das Actor-Netz lernt mit `obs`, Aktion und Return.
+   Nach dem Episodenende gibt es keine weitere Aktion dieser Episode.
+   Unser REINFORCE-Verfahren braucht aber auch dort kein separat gespeichertes `obs_next`:
+   Es berechnet Returns aus Belohnungen und Endflags und lernt mit
+   der gespeicherten Beobachtung, Aktion und dem Return.
 
-   **Warum heißt er „Growing“?** Bevor ein Teilpuffer seine vorhandenen
-   Plätze aufbraucht, verdoppelt unser Code die Kapazität aller Teilpuffer
-   und übernimmt die bisherigen Einträge. So bleiben auch die frühen
-   Schritte langer Episoden bis zur Return-Berechnung erhalten.
-   Wachsen setzt freien RAM voraus; der Speicher ist nicht unbegrenzt.
+   **Was bedeutet „Growing“?**
 
-   Aktionsauswahl, Umgebungsschritt und Speichern wiederholen sich, bis
-   genügend Episoden gesammelt sind. Beendete Umgebungen werden bei Bedarf
-   mit `reset()` für eine weitere Episode neu gestartet.
-4. **Trainer → REINFORCE: Erfahrungen lesen und Returns berechnen.**
-   Sobald der Collector die angeforderte **Gesamtzahl vollständiger
-   Episoden über alle Worker** gesammelt hat, startet der Tianshou-Trainer
-   intern das Lernen. Beispiel: Vier angeforderte Episoden bei vier
-   Workern bedeuten **vier Episoden insgesamt, nicht vier pro Worker
-   und damit 16**. Sammlung und Lernen erfolgen innerhalb desselben
-   `trainer.execute_epoch()`-Aufrufs. Wir müssen diese weiteren Aufrufe
-   nicht selbst in unsere Trainingsschleife schreiben.
+   Bevor die Plätze eines Teilpuffers aufgebraucht sind, verdoppelt unser Code
+   die Kapazität aller Teilpuffer und übernimmt die bisherigen Einträge.
+   Dadurch bleiben auch die frühen Entscheidungen einer langen Episode erhalten.
+   Dafür muss genügend freier RAM vorhanden sein; „mitwachsend“ heißt nicht „unbegrenzt“.
+
+   Auswählen, `step()` ausführen und Speichern wiederholen sich bis zum Sammelziel.
+   Wenn weitere Episoden benötigt werden, startet der Collector beendete
+   Umgebungen mit `reset()` erneut.
+
+4. **Trainer → REINFORCE: Returns berechnen.**
+
+   Sobald insgesamt genügend vollständige Episoden gesammelt sind,
+   beginnt der Lernteil desselben `trainer.execute_epoch()`-Aufrufs.
+   Vier angeforderte Episoden bei vier Workern sind weiterhin vier insgesamt,
+   nicht vier pro Worker und damit 16.
 
    Tianshou ruft intern
    `Reinforce.update(buffer=..., batch_size=..., repeat=1)` auf.
-   REINFORCE liest mit `buffer.sample(0)` alle belegten Einträge der
-   aktuellen Sammlung aus **allen Worker-Teilpuffern**. Leere Reserveplätze
-   werden nicht mitgelesen. Die `0` bedeutet bei dieser Tianshou-Methode
-   **alle Einträge**, nicht null Einträge.
-   `repeat=1` bedeutet einen Lerndurchlauf über diese Sammlung, nicht nur
-   ein einziges Gewichtsupdate.
+   Der Algorithmus liest mit `buffer.sample(0)` **alle belegten Einträge
+   aus allen Worker-Teilpuffern**. Die `0` bedeutet hier „alle Einträge“,
+   nicht „keine Einträge“. Leere Reserveplätze werden nicht gelesen.
 
-   Zuerst wird jedem Eintrag sein **Return** zugeordnet: die Summe der
-   Belohnungen ab diesem Eintrag bis zum Ende seiner Episode. Weil bei uns
-   `gamma=1` gilt und nur am Episodenende eine Belohnung vergeben wird,
-   erhält jeder Eintrag den Return in Höhe der Endbelohnung seiner Episode.
-   Beispiel: Aus den Belohnungen `[0, 0, 0.8]` werden die zusätzlichen
-   Returns `[0.8, 0.8, 0.8]`. Die ursprünglichen Belohnungen bleiben dabei
-   unverändert. **Erst danach werden die Einträge gemischt.**
-5. **REINFORCE → Policy → Actor: Minibatches auswerten und Loss berechnen.**
-   Tianshou mischt die vorbereiteten Einträge und teilt sie mit
-   `batch.split(...)` in Minibatches auf. `batch_size` gibt die gewünschte
-   Anzahl an Einträgen pro Minibatch vor, nicht die Speicherkapazität
-   des Puffers.
+   `repeat=1` bedeutet: einmal über diese Sammlung lernen.
+   Das kann viele Minibatches und damit viele Gewichtsänderungen bedeuten.
 
-   **Konkretes Beispiel für einen Eintrag im Minibatch:** Bei der
-   Datensammlung war ein Roboter leer und hat **Kandidat `1`: Job 2
-   aufnehmen** gewählt. Seine Beobachtung mit den angebotenen Kandidaten
-   und die gewählte Nummer `1` wurden gespeichert. Die Episode endete mit
-   Belohnung `0.8`; dieser Eintrag hat deshalb den Return `0.8` aus Schritt 4.
+   Zuerst erhält jeder Eintrag einen **Return**.
+   Das ist die Summe der Belohnungen ab diesem Eintrag bis zum Episodenende.
+   Bei uns wird mit `gamma=1` nichts zeitlich abgewertet.
+   Weil nur am Ende eine Belohnung vergeben wird, gilt zum Beispiel:
 
-   Beim Lernen wird diese Entscheidung **nicht nochmals in der Simulation
-   ausgeführt**. Tianshou ruft `policy(minibatch)` auf und gibt dem Actor
-   die gespeicherten Beobachtungen samt damaligen Kandidaten. Für unseren
-   Eintrag lautet die Frage: **Welche Wahrscheinlichkeit gibst du mit
-   deinen jetzigen Gewichten der Aktion, die damals ausgeführt wurde?**
+   ```text
+   Gespeicherte Belohnungen: [0,   0,   0.8]
+   Zusätzlich berechnete Returns: [0.8, 0.8, 0.8]
+   ```
 
-   Aus den Actor-Ausgaben bildet `Categorical` die Auswahlwahrscheinlichkeiten.
-   Für unsere gespeicherte Situation könnten sie so aussehen
-   (erfundene Zahlen):
+   Die ursprünglichen Belohnungen werden nicht durch `0.8` ersetzt.
+   Die Returns kommen als zusätzliche Angaben hinzu.
+   **Erst nach dieser Berechnung werden die Einträge gemischt.**
+
+5. **REINFORCE → Policy → Actor: den Loss eines Minibatches berechnen.**
+
+   Tianshou mischt die vorbereiteten Einträge und teilt sie mit `batch.split(...)`
+   in kleinere Gruppen auf. Diese Gruppen heißen **Minibatches**.
+   `batch_size` gibt ihre gewünschte Eintragszahl an, nicht die Pufferkapazität.
+
+   Ein konkretes, erfundenes Beispiel:
+
+   - Bei der Datensammlung war ein Roboter leer.
+   - Er hat Kandidat `1`, „Job 2 aufnehmen“, gewählt.
+   - Seine Beobachtung, die angebotenen Kandidaten und die gewählte Nummer `1` wurden gespeichert.
+   - Die Episode endete mit Reward `0.8`. Dieser Eintrag erhält also Return `0.8`.
+
+   Beim Lernen wird die Aktion **nicht noch einmal in Salabim ausgeführt**.
+   Tianshou ruft `policy(minibatch)` auf und gibt dem Actor die gespeicherten Beobachtungen.
+   Das Netz berechnet damit erneut seine Auswahlwahrscheinlichkeiten.
+   Die Frage für diesen Eintrag lautet:
+   **„Wie wahrscheinlich ist mit den jetzigen Gewichten die damals gewählte Aktion?“**
+
+   Für unsere gespeicherte Beobachtung könnten die aktuellen Wahrscheinlichkeiten so aussehen:
 
    | Kandidatenindex | Damals angebotene Aktion | Aktuelle Wahrscheinlichkeit |
-   |---|---|---|
+   | --- | --- | ---: |
    | `0` | Job 1 aufnehmen | `60 %` |
    | `1` | Job 2 aufnehmen — damals gewählt | **`30 %`** |
    | `2` | Warten | `10 %` |
 
-   Im gespeicherten Eintrag steht die Nummer **`1`**. Deshalb nimmt
-   REINFORCE für diesen Eintrag die **`30 %`** und den Return **`0.8`**.
-   Es ersetzt die gespeicherte Entscheidung nicht durch eine neu gezogene
-   Aktion. Die `60 %` von Kandidat `0` sind nicht die Wahrscheinlichkeit
-   der damals ausgeführten Aktion.
+   Im Eintrag steht die gewählte Nummer `1`.
+   REINFORCE verwendet deshalb die **`30 %`** und den Return **`0.8`**.
+   Es verwendet nicht die `60 %` der anderen Aktion und ersetzt die gespeicherte
+   Wahl auch nicht durch einen neu gezogenen Index.
 
-   **Warum lautet der Loss-Beitrag `-0.8 * ln(0.30)`?**
+   Daraus wird ein **Loss-Beitrag** berechnet. Ein Loss ist die Rechengröße,
+   aus der das Netz sein Lernsignal bekommt. Er ist nicht die Produktionsbelohnung.
+   Die REINFORCE-Regel für einen Eintrag lautet:
 
-   Die REINFORCE-Lernregel lautet für einen Eintrag:
-   **`Loss-Beitrag = -Return * ln(Wahrscheinlichkeit der gespeicherten Aktion)`**.
-   Sie ist keine neue Belohnungsberechnung, sondern liefert das Lernsignal
-   für die Netzgewichte.
+   ```text
+   Loss-Beitrag = -Return * ln(Wahrscheinlichkeit der gespeicherten Aktion)
+   ```
 
-   - **`0.8` ist der Return:** Er gewichtet den Lernbeitrag dieser
-     gespeicherten Entscheidung. Ein positiver Return liefert ein Signal
-     zugunsten der gewählten Aktion; ein negativer liefert die Gegenrichtung.
-   - **`0.30` ist die aktuelle Wahrscheinlichkeit der gespeicherten Aktion:**
-     Hier also die Wahrscheinlichkeit von „Job 2 aufnehmen“, nicht deren
-     Kandidatennummer `1` und nicht die Wahrscheinlichkeit einer anderen Aktion.
-   - **`ln` ist der natürliche Logarithmus:** Er stammt aus der mathematischen
-     Herleitung von REINFORCE. Die Gradienten werden über die Wahrscheinlichkeit
-     der gezogenen Aktion berechnet, nicht durch die zufällig gezogene ganze
-     Kandidatennummer. Das Logarithmieren liefert dabei die für den
-     Policy-Gradienten benötigte Ableitung.
-   - **Das Minus steht davor, weil der Optimierer einen Loss minimiert:**
-     Unser eigentliches Ziel ist dagegen, den erwarteten Return zu maximieren.
-     Das Vorzeichen übersetzt diese Maximierung in eine Minimierung. Siehe die
-     [REINFORCE-Erklärung von PyTorch](https://docs.pytorch.org/docs/stable/distributions.html#score-function).
+   Für unser Beispiel ist das `-0.8 * ln(0.30)`. Die Teile bedeuten:
 
-   Konkret ist `ln(0.30) ≈ -1.204`, also
-   `-0.8 * (-1.204) ≈ 0.963`. Bei unverändertem positivem Return `0.8`
-   ergibt sich zum Vergleich:
+   - `0.8` ist der Return der Episode. Er gewichtet den Lernbeitrag dieser Entscheidung.
+   - `0.30` ist die jetzige Wahrscheinlichkeit der damals gewählten Aktion,
+     nicht deren Index `1`.
+   - `ln` ist der natürliche Logarithmus. Damit kann die Lernregel aus der
+     Wahrscheinlichkeit einen Gradienten berechnen. Es wird nicht durch die
+     zufällig gezogene ganze Kandidatennummer gerechnet.
+   - Das Minus übersetzt unser Ziel in einen Loss: Wir wollen den erwarteten
+     Return möglichst groß machen, während Adam einen Loss möglichst klein machen soll.
+
+   Die [REINFORCE-Erklärung von PyTorch](https://docs.pytorch.org/docs/stable/distributions.html#score-function)
+   beschreibt diese Lernregel ebenfalls.
+
+   Konkret gilt `ln(0.30) ≈ -1.204` und damit
+   `-0.8 * (-1.204) ≈ 0.963`.
+   Bei gleichem positivem Return `0.8` sieht der Vergleich so aus:
 
    | Wahrscheinlichkeit derselben gespeicherten Aktion | Loss-Beitrag |
-   |---|---|
+   | --- | ---: |
    | `10 %` | `1.842` |
    | `30 %` | `0.963` |
    | `60 %` | `0.409` |
 
-   **Wird diese belohnte Aktion wahrscheinlicher, sinkt ihr Loss-Beitrag.**
-   Bei einem negativen Return ist die gewünschte Richtung umgekehrt.
-   Die Zahl `0.963` ist also weder eine neue Belohnung noch Produktionskosten.
-   REINFORCE nimmt den Mittelwert der Beiträge aller Einträge als
-   **Loss des Minibatches**; aus diesem gemeinsamen Loss werden die
-   Gradienten für Schritt 6 berechnet.
-   Die Endbelohnung bewertet die ganze Episode und beweist nicht, dass jede
-   einzelne Aktion darin die beste Wahl war.
-6. **REINFORCE → Optimierer → Actor: Netzgewichte aktualisieren.**
-   Mit dem berechneten Loss ruft REINFORCE intern
-   `self.optim.step(loss)` auf. Tianshous Optimierer-Anbindung führt dabei
-   diese Schritte nacheinander aus:
+   Wird diese Aktion wahrscheinlicher, wird ihr Beitrag kleiner.
+   Ein positiver Return liefert so ein Lernsignal zugunsten der gewählten Aktion.
+   Bei einem negativen Return zeigt das Signal in die andere Richtung.
 
-   - `zero_grad()`: Gradienten des vorherigen Minibatches löschen, nicht
-     die Netzgewichte.
-   - `loss.backward()`: die Gradienten für die trainierbaren Netzparameter
-     berechnen. Hier werden die Gewichte noch nicht geändert.
-   - Adam-`step()`: die Gewichte und Biaswerte anhand der Gradienten,
-     der Lernrate und Adams interner Berechnung anpassen.
+   Der Wert `0.963` ist keine neue Belohnung und keine Produktionskostenkennzahl.
+   REINFORCE mittelt die Beiträge aller Einträge zum **Loss des Minibatches**.
+   Daraus werden im nächsten Schritt die Gradienten berechnet.
+   Die Endbelohnung bewertet trotzdem nur die ganze Episode.
+   Sie beweist nicht, dass jede einzelne Aktion darin die beste war.
+
+6. **REINFORCE → Optimierer → Actor: die Gewichte ändern.**
+
+   REINFORCE gibt den berechneten Loss mit `self.optim.step(loss)`
+   an Tianshous Optimierer-Anbindung weiter.
+   Diese führt die folgenden Schritte nacheinander aus:
+
+   - `zero_grad()` entfernt die Gradienten des vorherigen Minibatches.
+     Es löscht nicht die Netzgewichte.
+   - `loss.backward()` berechnet neue Gradienten.
+     Sie beschreiben, wie Änderungen der Netzparameter den Loss beeinflussen.
+     Die Gewichte bleiben dabei noch gleich.
+   - Adam-`step()` verwendet diese Gradienten, die Lernrate und seine gespeicherten
+     Rechenwerte, um die Gewichte und Biaswerte anzupassen.
+
+   **Ein Minibatch führt hier zu einem Adam-Gewichtsupdate.**
+   Der nächste Minibatch wird schon mit den aktualisierten Gewichten ausgewertet.
+   Deshalb wiederholen sich Schritte 5 und 6, bis die Sammlung einmal verarbeitet ist.
 
    <details>
    <summary>Mathematisch: Was berechnen backward() und Adam?</summary>
 
-   Wir betrachten ein einzelnes Gewicht oder einen Biasparameter `w`.
-   `L` ist der gemeinsame Loss des aktuellen Minibatches.
+   Wir betrachten nur einen Netzparameter `w`, also ein Gewicht oder einen Bias.
+   `L` bezeichnet den gemeinsamen Loss des Minibatches.
 
-   **`zero_grad()` entfernt die vorherigen Gradienten.** PyTorch addiert
-   neue Gradienten sonst zu vorhandenen hinzu. Technisch kann der geleerte
-   Gradient dabei `None` sein, nicht zwingend die Zahl `0`. Das Gewicht `w`
-   und Adams unten beschriebenes Gedächtnis bleiben erhalten.
+   **1. Alte Gradienten leeren**
 
-   **`loss.backward()` berechnet für jeden Parameter die Ableitung:**
+   PyTorch würde neue Gradienten sonst zu vorhandenen addieren.
+   `zero_grad()` leert deshalb diese Angaben vor der neuen Berechnung.
+   Ein leerer Gradient kann technisch `None` sein, nicht nur die Zahl `0`.
+   Weder `w` noch Adams gespeicherte Rechenwerte werden damit gelöscht.
+
+   **2. Die Änderung des Loss berechnen**
+
+   `loss.backward()` berechnet die Ableitung für jeden Parameter:
 
    ```text
    g = ∂L / ∂w
    ```
 
-   `g` beschreibt, wie der Loss auf eine kleine Änderung dieses Gewichts
-   reagiert. PyTorch berechnet diese Ableitungen rückwärts durch die
-   Netzberechnungen mit der Kettenregel. Beim REINFORCE-Loss aus Schritt 5
-   ist das für einen Minibatch mit `N` Einträgen:
+   `g` beantwortet vereinfacht die Frage:
+   „Wie verändert sich der Loss, wenn ich dieses Gewicht ein wenig verändere?“
+   PyTorch verfolgt dafür die Netzberechnungen rückwärts und verwendet die Kettenregel.
+
+   Für unseren REINFORCE-Loss mit `N` Einträgen ergibt sich:
 
    ```text
    g = -(1/N) * Summe_i [(Return_i / p_i) * (∂p_i / ∂w)]
    ```
 
-   `p_i` ist die Wahrscheinlichkeit der gespeicherten Aktion von Eintrag
-   `i`. Die Returns werden dabei als feste Zahlen behandelt. Die Gewichte
-   werden durch `backward()` noch nicht verändert.
+   `p_i` ist die Wahrscheinlichkeit der gespeicherten Aktion von Eintrag `i`.
+   Die Returns gelten dabei als feste Zahlen. `backward()` berechnet nur die
+   Gradienten; es ändert noch keine Gewichte.
 
-   **Adam berechnet anschließend die Gewichtsänderung.** Für jeden
-   Parameter speichert Adam zwei geglättete Verläufe: `m` für die Gradienten
-   und `v` für deren Quadrate. Bei einem neuen Optimierer sind `m_0 = v_0 = 0`.
-   Mit dem Gradienten `g_t` des aktuellen Minibatches berechnet Adam:
+   **3. Mit Adam das Gewicht anpassen**
+
+   Adam merkt sich pro Parameter zwei geglättete Verläufe:
+   `m` für die bisherigen Gradienten und `v` für ihre Quadrate.
+   „Geglättet“ bedeutet: Der neue Wert berücksichtigt auch vorherige Werte.
+   Ein neuer Optimierer beginnt mit `m_0 = v_0 = 0`.
+
+   Für den Gradienten `g_t` des aktuellen Minibatches rechnet Adam:
 
    ```text
    m_t = beta1 * m_(t-1) + (1 - beta1) * g_t
@@ -4456,88 +4780,97 @@ gesammelt, aber das Netz würde nicht lernen.
    ```
 
    - `t` zählt die Adam-Updates, nicht die Episoden.
-   - `alpha` ist die konfigurierte Lernrate.
-   - `beta1=0.9` und `beta2=0.999` bestimmen bei uns die Glättung.
-   - `m_hat` und `v_hat` korrigieren den Einfluss des Starts mit Nullen.
+   - `alpha` ist die Lernrate.
+   - `beta1=0.9` und `beta2=0.999` legen bei uns fest, wie stark frühere Werte einfließen.
+   - `m_hat` und `v_hat` gleichen aus, dass die Verläufe mit Nullen begonnen haben.
    - `epsilon=0.00000001` stabilisiert die Division.
 
-   `m` und `v` bleiben über die Minibatches hinweg erhalten. Adam verwendet
-   also nicht nur den aktuellen Gradienten für seine Anpassung.
-   Diese Formeln entsprechen unserem Adam ohne Gewichtszerfall
-   (`weight_decay=0`); siehe die
-   [mathematische Adam-Beschreibung von PyTorch](https://docs.pytorch.org/docs/2.15/generated/torch.optim.Adam.html).
+   `m` und `v` bleiben nach dem Minibatch erhalten.
+   Adam verwendet beim nächsten Update also auch die bisherige Entwicklung.
+   Hier ist kein zusätzlicher Gewichtszerfall eingeschaltet: `weight_decay=0`.
+   Siehe die [mathematische Adam-Beschreibung von PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html).
 
-   Beispiel für den **ersten** Adam-Schritt eines einzelnen Gewichts:
-   `w_0=0.5`, `g_1=0.2`, `alpha=0.0001`. Nach der Startkorrektur gilt
-   `m_hat=0.2` und `v_hat=0.04`. Damit wird das neue Gewicht ungefähr
-   `w_1=0.5 - 0.0001 * 0.2 / (0.2 + epsilon) ≈ 0.4999`.
-   Adam zielt auf eine Verringerung des Loss; dass der gemessene Loss nach
-   jedem einzelnen Schritt tatsächlich sinkt, ist nicht garantiert.
+   Ein erfundenes Beispiel für das **erste** Update eines Gewichts:
+   `w_0=0.5`, `g_1=0.2`, `alpha=0.0001`.
+   Nach der Startkorrektur gilt `m_hat=0.2` und `v_hat=0.04`.
+   Daraus folgt ungefähr:
+
+   ```text
+   w_1 = 0.5 - 0.0001 * 0.2 / (0.2 + epsilon) ≈ 0.4999
+   ```
+
+   Adam berechnet damit eine Gewichtsänderung mit dem Ziel, den Loss zu verringern.
+   Das garantiert nicht, dass der gemessene Loss nach jedem einzelnen Update
+   sinkt oder jede einzelne zuvor gewählte Aktion wahrscheinlicher wird.
 
    </details>
 
-   Das ist **ein Gewichtsupdate pro Minibatch**, nicht eines pro Episode.
-   Danach wird der nächste Minibatch mit den bereits aktualisierten
-   Gewichten ausgewertet. Die Schritte 5 und 6 wiederholen sich, bis alle
-   Minibatches dieses Lerndurchlaufs verarbeitet sind.
-7. **Trainer → Puffer: Platz für die nächste Sammlung freigeben.**
-   Nach dem Lernen aller Minibatches ruft Tianshou intern
-   `collector.reset_buffer(keep_statistics=True)` auf. Die bisherigen
-   Einträge gelten danach nicht mehr als verfügbare Trainingsdaten.
-   Das ist mit **logisch leeren** gemeint: Die bereits reservierte
-   RAM-Kapazität bleibt bestehen und kann für neue Einträge wiederverwendet
-   werden; der Puffer wird nicht jedes Mal neu angelegt.
+7. **Trainer → Puffer: die nächste Sammlung vorbereiten.**
 
-   `keep_statistics=True` erhält interne Episodenstatistiken des Puffers,
-   nicht die alten Einträge als weiterverwendbare Lerndaten. Falls noch
-   Episoden fehlen, startet unser nächster `trainer.execute_epoch()`-Aufruf
-   eine neue Sammlung mit den inzwischen aktualisierten Actor-Gewichten.
+   Nach dem Lernteil ruft Tianshou
+   `collector.reset_buffer(keep_statistics=True)` auf.
+   Die Einträge der vergangenen Sammlung werden danach nicht mehr zum Lernen verwendet.
+
+   Der Puffer wird dabei **logisch geleert**.
+   Das heißt: Seine Plätze sind wieder für neue Einträge frei, die schon reservierte
+   RAM-Kapazität bleibt aber bestehen. Es wird nicht jedes Mal ein neuer Puffer angelegt.
+
+   `keep_statistics=True` behält interne Episodenstatistiken.
+   Es behält nicht die alten Einträge als weiterverwendbare Lerndaten.
+   Falls noch Episoden fehlen, startet der nächste `trainer.execute_epoch()`-Aufruf
+   eine neue Sammlung mit den nun aktualisierten Gewichten.
 
 ### Wiederholungen innerhalb der Abfolge
 
-1. **Schritt 1:** Der Trainer startet eine Sammlung.
-2. **Schritte 2 und 3:** Aktionen auswählen → Umgebungsschritte ausführen →
-   Einträge speichern. Das wiederholt sich, bis genügend vollständige
-   Episoden gesammelt sind.
-3. **Schritte 4–6:** Returns berechnen und lernen. Vorwärtslauf, Loss und
-   Adam-Schritt wiederholen sich für jeden Minibatch.
-4. **Schritt 7:** Puffer logisch leeren.
+Die Reihenfolge lässt sich in vier Teile zusammenfassen:
 
-Danach beginnt die nächste Sammlung mit den **aktualisierten Netzgewichten**.
-Die gesamte Abfolge wiederholt sich, bis die gewünschte Gesamtzahl an Episoden
-erreicht ist.
+1. **Schritt 1:** Eine Sammlung starten.
+2. **Schritte 2 und 3:** Indizes auswählen, `step()` aufrufen und Ergebnisse speichern.
+   Das wiederholt sich, bis die gewünschte Episodenzahl erreicht ist.
+3. **Schritte 4–6:** Returns ergänzen, Minibatches bilden und daraus lernen.
+   Jeder Minibatch erhält einen Vorwärtslauf, einen Loss und ein Adam-Update.
+4. **Schritt 7:** Die Sammlung logisch aus dem Puffer entfernen.
+
+Danach beginnt der nächste Durchlauf mit den **aktualisierten Netzgewichten**.
+Das wiederholt sich bis zum gesamten Episodenbudget.
 
 ### Was ist Tianshou, was ist unsere Anbindung?
 
+Tianshou liefert die allgemeinen RL-Bausteine.
+Unser Code stellt das Actor-Netz und die Verbindung zur Fabriksimulation bereit:
+
 | Baustein | Herkunft | Aufgabe |
-|---|---|---|
-| `OnPolicyTrainer` | Tianshou | Sammeln und Lernen organisieren. |
-| `DiscreteActorPolicy` | Tianshou | Actor aufrufen und einen Aktionsindex auswählen. |
-| `Reinforce` mit Adam | Tianshou / PyTorch | Returns und Loss berechnen, Gewichte aktualisieren. |
-| [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Code | Trainierbares Actor-Netz auf CUDA. |
-| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erweiterung von Tianshous `Collector` | Episoden sammeln und auf Vollständigkeit prüfen. |
-| `SubprocVectorEnv` | Tianshou | Worker-Prozesse starten und ihre Umgebungen bedienen. |
-| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py) | Erweiterung von Tianshous `VectorReplayBuffer` | Einträge pro Worker speichern; bei Bedarf wachsen. |
-| [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Eigener Code | Gymnasium-Schnittstelle zur Fabriksimulation. |
-| [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) und [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Eigene Gymnasium-Wrapper | Trainings-Seeds auswählen und Episodenabschlussinfos bereitstellen. |
+| --- | --- | --- |
+| `OnPolicyTrainer` | Tianshou | Erst sammeln, dann lernen lassen. |
+| `DiscreteActorPolicy` | Tianshou | Unseren Actor aufrufen und aus seiner Ausgabe einen Kandidatenindex ziehen. |
+| `Reinforce` mit Adam | Tianshou / PyTorch | Returns, Loss und Gradienten verwenden, um die Gewichte anzupassen. |
+| [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Code | Das trainierbare Actor-Netz auf CUDA. |
+| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erweiterung von Tianshous `Collector` | Neue Episoden sammeln und auf vollständige Speicherung prüfen. |
+| `SubprocVectorEnv` | Tianshou | Worker-Prozesse starten und deren Umgebungen bedienen. |
+| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py) | Erweiterung von Tianshous `VectorReplayBuffer` | Entscheidungseinträge je Worker speichern und bei Bedarf mehr RAM-Plätze anlegen. |
+| [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Eigener Code | Unsere Salabim-Simulation über Gymnasium-Methoden bedienen. |
+| [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) und [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Eigene Gymnasium-Hüllen | Seeds auswählen, Episoden zählen und Abschlussinfos mit Laufzeit bereitstellen. |
 
 ### Abschluss und gespeicherte Dateien
 
-Vor dem Lernen speichert das Trainingsprogramm die Einstellungen und
-Begleitinformationen in `manifest.json`.
-Nach erfolgreichem Training werden Actor-Gewichte und Angaben zum Netzaufbau
-in `model.pt` sowie der Abschlussbericht in `training_report.json` gespeichert.
-Wird das Lernen mit `Strg+C` unterbrochen, wird der aktuelle Netzstand mit
-Bericht gespeichert. Bei anderen Fehlern während des Lernens wird ein
-Fehlerbericht geschrieben.
+Vor dem Lernen schreibt das Programm die Einstellungen nach `manifest.json`.
+Nach einem erfolgreichen Training speichert es das Actor-Netz und seinen Aufbau
+in `model.pt`. Die Abschlusszahlen stehen in `training_report.json`.
 
-`collector.close()` im `finally` von `MonteCarloModel.learn()` schließt die
-Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
+Bei einer Unterbrechung mit `Strg+C` versucht es ebenfalls,
+den aktuellen Vorhersage-Netzstand und einen Unterbrechungsbericht zu speichern.
+Für die Wiederaufnahme zählt aber weiterhin der letzte vollständige
+`training_checkpoint.pt` mit dem zugehörigen Manifest.
+Ein Export allein enthält nicht den vollständigen Zustand zum Weiterlernen.
+Bei anderen Fehlern während des Lernens wird ein Fehlerbericht geschrieben.
+
+Am Ende ruft `MonteCarloModel.learn()` im `finally`-Block `collector.close()` auf.
+So werden die Worker-Umgebungen nach dem Lernen und auch bei einem Fehler geschlossen.
 
 ### Zugehörige Code-Dateien
 
 - [`MonteCarloTraining.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py):
   `create_algorithm()`, `create_collector()` und `create_trainer()` verbinden
-  die Bausteine.
+  Lernalgorithmus, Sammler und Trainer.
 - [`MonteCarloModel.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py):
-  `learn()` wiederholt die Episodensammlung und die anschließende Lernphase.
+  `learn()` wiederholt die Sammlung und die anschließende Lernphase.

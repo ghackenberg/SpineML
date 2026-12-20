@@ -101,8 +101,7 @@ mit der Standardheuristik simuliert. Alle zehn Läufe schlossen sämtliche
 
 Die längste Produktionskennzahl `makespan` beträgt dagegen rund 809,07 h.
 Maßgeblich für die Grenze ist die tatsächliche Endzeit 811 h, nicht diese
-Kennzahl. Sämtliche Produktionskennzahlen je Seed stimmen innerhalb von
-`1e-8` mit den gespeicherten Heuristik-Referenzen von `mc_101` überein.
+Kennzahl.
 
 Der vollständige lokale Messbericht liegt unter
 `rl_runs/limit_calibration_20261219.json`. Sein SHA-256 lautet:
@@ -111,12 +110,5 @@ Der vollständige lokale Messbericht liegt unter
 f142ededbd1d02809f4a83c2ec2a150e1cd7eb378cd35c1b45d88d861aab8854
 ```
 
-Die Übernahme in eine neue `EnvironmentCreator`-/`SpineRLEnv`-Instanz wurde
-ohne Start einer Trainingsepisode geprüft: 1.622 h. Der gespeicherte Kontext
-von `mc_101` bleibt bei 10.000 h. Alle 45 veröffentlichten Gewichtsdateien und
-die alten Pilotbelege sind unverändert. Die vollständige Testsuite besteht
-mit damals 99 Tests; für diese reine Kalibrierung wurde kein neues Netz trainiert.
-Danach wurde der getrennte 50-Episoden-Pilot mit der kalibrierten Grenze
-trainiert und [stochastisch ausgewertet](STOCHASTIC_VALIDATION_20261220.md).
 Die [Übergabe für den anderen PC](NEW_PC_SETUP.md) beschreibt den noch nicht
 gestarteten neuen 1000-Episoden-Lauf.

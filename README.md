@@ -5,14 +5,8 @@ und Seitenkorridoren. Roboter transportieren Jobs zwischen Lagern, Puffern und
 Maschinen. Diese README beschreibt den Zweig `Foroogh`.
 
 Der RL-Trainingspfad verwendet **Monte Carlo mit Tianshou REINFORCE**.
-Die [fünf trainierten Monte-Carlo-Netze](trained_models/monte-carlo/README.md)
-liegen mit Gewichten, Checkpoints und Trainingsberichten direkt im Repository.
-Die [Ladeanleitung](docs/training/TEST_WEIGHTS.md) beschreibt zusätzlich die
-älteren, separat veröffentlichten Testgewichte.
 
-Der aktuelle [Monte-Carlo-Prüfstand und die Fehlerbehebungen](#monte-carlo-fehlerbehebungen)
-beschreiben die RAM-Korrektur, die kalibrierten Zeitgrenzen, die Diagnose der
-Aktionsauswahl und die tatsächlich gemessenen Ergebnisse vom 19./20. Dezember 2026.
+Die [Trainingsanleitung](docs/training/NEW_PC_SETUP.md) beschreibt den Start mit neuen Gewichten.
 
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
@@ -3731,20 +3725,6 @@ Für einen gemeinsamen Vergleich der fünf gespeicherten Netze mit einmalig
 ausgeführten Referenzsteuerungen gibt es den
 [Abschlussvergleich mit festem Testprotokoll](docs/training/FINAL_COMPARISON.md).
 Der dort beschriebene Zwei-Seed-Pilot ist noch keine abschließende Rangfolge.
-Der [Zwischenbericht zu mc_101 vom 19. Dezember 2026](docs/training/MC101_INTERIM_20261219.md)
-dokumentiert den unvollständigen Pilot und die noch fehlenden Vergleichsläufe.
-
-Eine konkrete [Diagnose der Aktionsauswahl](docs/training/ACTION_SELECTION_DIAGNOSIS.md)
-zeigt außerdem, warum ein stochastisch trainiertes Netz beim nachträglichen
-argmax-Steuern stehen bleiben kann. Das Werkzeug `trace_rl_actions.py`
-protokolliert Kandidaten und Wahrscheinlichkeiten kurzer Diagnosepräfixe,
-ohne zu trainieren oder den normalen Auswahlmodus zu ändern.
-
-Die [stochastische Folgeprüfung vom 19./20. Dezember 2026](docs/training/STOCHASTIC_VALIDATION_20261220.md)
-dokumentiert 15 Netzläufe und zehn Referenzläufe mit unveränderten Gewichten
-und Zeitgrenzen. Alle schließen ab; bei den globalen Kosten übertrifft das
-50-Episoden-Netz die Referenzen in dieser Prüfung noch nicht.
-
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/reinforce
 ```
@@ -3931,80 +3911,10 @@ Evaluator-Prozessbudget. Die früheren 1800 Sekunden galten für einen ganzen
 Evaluator einschließlich seiner Seeds und Referenzen, nicht je Episode.
 Das ist kein automatisches 30-Minuten-Limit jedes Trainings.
 
-Der alte `mc_101`-Pilot blieb unvollständig. Insbesondere lässt sich seine
-fehlende Endmeldung für Seed 62 ohne gesicherten Endecode nicht rückwirkend
-einem bestimmten Fehler zuordnen. Der [Zwischenbericht](docs/training/MC101_INTERIM_20261219.md)
-bleibt als solcher erhalten; es wird daraus keine vollständige Rangfolge erstellt.
-
-### Warum argmax wartete, während Sampling weiterarbeitete
-
-Für das eingefrorene **50-Episoden-Modell** wurde ein konkreter Unterschied
-nachgewiesen: Die Warteaktion hatte einen etwas höheren Einzelwert als jede
-einzelne Abholaktion. Bei einer protokollierten Auswahl gab es 24 Abholkandidaten
-und eine Warteaktion:
-
-- Warten: rund **4,37 %**, aber der größte Einzelwert.
-- Höchste einzelne Abholwahrscheinlichkeit: rund **3,99 %**.
-- Alle Abholaktionen zusammen: rund **95,63 %**.
-
-`argmax` vergleicht die Einzelkandidaten und wählt deshalb Warten. Sampling
-zieht dagegen aus der gesamten Verteilung. Das ist ein nachgewiesener
-Verhaltensunterschied, **kein nachgewiesener Index-, Masken- oder Gleichstandsfehler**.
-Alle 400 Datensätze der vier Diagnosepräfixe hatten gültige Zuordnungen und
-eindeutige Maxima. Die Ursache dafür, warum das Netz diese konkreten Werte
-gelernt hat, ist damit noch nicht erklärt.
-
-Die vollständigen Prüfungen auf Seeds 81/82 endeten mit argmax **0/2** und
-stochastisch **2/2** regulären Abschlüssen bei unveränderten Gewichten.
-Die Diagnosepräfixe selbst umfassten nur je 100 Entscheidungen und belegen
-nicht das Episodenende. Details: [Aktionsauswahl-Diagnose](docs/training/ACTION_SELECTION_DIAGNOSIS.md).
-
-Deshalb wird für weitere stochastische Vergleiche `--stochastic` ausdrücklich
+Für stochastische Vergleiche wird die Option --stochastic ausdrücklich
 gesetzt; beim direkten Policy-Einsatz entsprechend `deterministic=False`.
 Der globale Standard bleibt unverändert. Wir haben weder Warten pauschal
 verboten noch Reward, Netzarchitektur oder Lernrate anhand dieser Diagnose verändert.
-
-### Tatsächlich geprüfte Ergebnisse
-
-Es sind drei verschiedene Modellstände beziehungsweise Vorhaben auseinanderzuhalten:
-
-| Stand | Was tatsächlich vorliegt |
-| --- | --- |
-| Veröffentlichte `mc_101` bis `mc_105` | Fünf ältere Trainingsstände mit jeweils 1000 Episoden. Gewichte und gespeicherte Grenzen bleiben unverändert. Ihr größerer gemeinsamer Vergleich ist nicht vollständig durchgeführt. |
-| Separater neuer 50-Episoden-Pilot | Nach Checkpoint-Wiederaufnahme: 50 reguläre Episoden, keine Limit-Episode, 41.553 Entscheidungen, 25 Lernphasen und 636 Adam-Updates. Kein ununterbrochener 50-Episoden-Lauf. |
-| Besprochener neuer 1000-Episoden-Lauf | Noch nicht gestartet. Für diesen neuen Lauf gibt es noch kein Trainingsergebnis. |
-
-Das 50-Episoden-Netz wurde anschließend auf den Simulations-Seeds **83–87**
-mit jeweils den Policy-Seeds **501–503** stochastisch geprüft. Random und
-Standardheuristik liefen je einmal pro Simulations-Seed. Alle **25 geplanten
-Läufe** schlossen regulär ab; keine Kombination fehlt und kein Zeitlimit trat auf.
-
-Niedrigere globale Kosten sind günstiger. Die Qualitätszahlen sind Mittelwerte
-je Lauf mit 24 Jobs und keine Garantie, dass jeder abgeschlossene Job intakt ist.
-
-| Steuerung | Vollständige Läufe | Mittlere Kosten | Intakt | Ausschuss | Herabgestuft |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Netz, stochastisch | 15/15 | 16,499 | 20,07 | 3,07 | 0,87 |
-| Random | 5/5 | 15,290 | 20,80 | 2,40 | 0,80 |
-| Standardheuristik | 5/5 | 12,046 | 15,00 | 4,40 | 4,60 |
-
-Das Netz erzielt in dieser Prüfung **noch keine niedrigeren Gesamtkosten als
-die Referenzen**. Gegenüber der Heuristik liefert es allerdings mehr intakte
-Produkte. Ein regulärer Abschluss ist deshalb ebenso wenig ein Beweis für
-Überlegenheit wie ein einzelner niedriger Trainings-Loss.
-
-Die drei Netzläufe werden zuerst innerhalb eines Simulations-Seeds gemittelt,
-danach gleich gewichtet über die fünf Simulations-Seeds. Es sind **fünf
-Umweltfälle**, nicht 15 unabhängige Fabrikfälle. Die Referenzen haben nur eine
-Policy-Zufallsfolge pro Fall. Diese explorative Prüfung ist kein allgemeiner
-Zuverlässigkeitsnachweis und keine Auswahl des günstigsten Netzes.
-
-[Ergebnisbericht](docs/training/STOCHASTIC_VALIDATION_20261220.md) und
-[numerische Daten aller 25 Läufe](docs/training/results/stochastic_validation_20261220.json)
-sind im Repository enthalten. Die lokalen Pilotgewichte und vollständigen
-Originalprotokolle unter `rl_runs` sind nicht Teil dieses Messdatenexports.
-Alle 45 veröffentlichten Modell-/Sicherungsdateien wurden unverändert gegen
-ihre Prüfsummen bestätigt.
 
 ### Tests und verbleibende Grenzen
 
@@ -4606,17 +4516,3 @@ Worker-Umgebungen nach dem Lernen oder bei einem Fehler während des Trainings.
   die Bausteine.
 - [`MonteCarloModel.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py):
   `learn()` wiederholt die Episodensammlung und die anschließende Lernphase.
-
-## Trainierte Monte-Carlo-Netze
-
-Die fünf unabhängigen Läufe `mc_101` bis `mc_105` für Example 5 liegen unter
-[`trained_models/monte-carlo`](trained_models/monte-carlo/README.md).
-Ihre Trainingsberichte dokumentieren jeweils 1.000 Episoden.
-Zum Laden eines Netzes gehören `model.pt` und `manifest.json` desselben
-Laufordners zusammen; Checkpoints und Zwischenstände sind ebenfalls enthalten.
-
-Die [Modellübersicht](trained_models/monte-carlo/README.md) beschreibt Dateien,
-Prüfsummen und Auswertungsbefehl. Abgeschlossenes Training allein belegt noch
-keine bessere Steuerung: Dafür sind
-[Vergleiche auf getrennten Test-Seeds](#auf-getrennten-test-seeds-vergleichen)
-mit Zufall, Standardheuristik und gegebenenfalls optimierter Heuristik nötig.

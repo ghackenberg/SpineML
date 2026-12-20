@@ -4,8 +4,6 @@ Stand: 20. Dezember 2026. Diese Anleitung ist für einen **neuen Trainingslauf**
 nicht für die Übernahme eines alten Trainingsordners. Alle Befehle werden in
 PowerShell im heruntergeladenen Projektordner ausgeführt.
 
-**Der besprochene 1000-Episoden-Lauf wurde hier nicht gestartet.** Er soll später
-auf dem anderen PC beginnen. Abschnitt 6 enthält den vollständigen Startbefehl.
 
 ## 1. Den aktuellen Projektstand holen
 
@@ -21,17 +19,6 @@ cd SpineML
 
 Ohne Git auf GitHub zuerst `Foroogh` auswählen, dann **Code → Download ZIP**.
 ZIP entpacken und den entpackten Ordner in VS Code öffnen.
-
-Das Repository enthält Code, Fabrikbeispiele, Dokumentation, Tests und die
-[fünf trainierten Monte-Carlo-Netze](../../trained_models/monte-carlo/README.md).
-Lokale
-Python-Umgebungen, private Word-Dokumente und der Ordner `rl_runs` mit unseren
-bisherigen Netzgewichten und Episodendaten werden nicht mitgeliefert.
-Für neues Training werden diese alten Ergebnisse nicht benötigt. Zusammenfassungen
-der aktuellen Prüfung werden unter `docs/training` mitgeliefert; das lokale
-50-Episoden-Pilotnetz wird dadurch nicht zum heruntergeladenen Trainingsstartwert.
-
-Die [Ladeanleitung](TEST_WEIGHTS.md) beschreibt das optionale Monte-Carlo-Paket für Vorhersagen.
 
 ## 2. Voraussetzungen
 
@@ -308,23 +295,3 @@ Konsole/Fehlermeldung nennen. Die `.venv-reinforce` niemals auf einen anderen
 PC kopieren. Eigene oder vertrauenswürdige Checkpoints laden, keine unbekannten
 PyTorch-Dateien. Lokal erstellte Laufdaten bleiben durch `.gitignore` außerhalb
 normaler Git-Uploads; für einen späteren Transfer separat sichern.
-
-## 10. Bisher tatsächlich geprüft
-
-- **50-Episoden-Pilot:** 50 reguläre Abschlüsse, keine Limit-Episode,
-  41.553 Entscheidungen, 636 Adam-Updates und 25 abgeschlossene Sammlungen.
-  Der Lauf wurde nach einer behobenen speicherintensiven Nullwertprüfung aus
-  dem sicheren Checkpoint fortgesetzt; nicht als ununterbrochener Lauf ausgegeben.
-- **Folgeprüfung:** 15/15 stochastische Netzläufe und je 5/5 Random-/Heuristikläufe
-  regulär abgeschlossen. Mittlere Kosten: Netz 16,499; Random 15,290; Heuristik
-  12,046. Das Netz ist bei diesen Kosten noch nicht besser als die Referenzen.
-  Gegenüber der Heuristik entstanden mehr intakte Produkte.
-- **Codeprüfung:** 146 automatisierte Tests bestanden. `pip check` meldete
-  keine defekten Paketabhängigkeiten. Diese lokale Prüfung ersetzt keinen
-  Hardware-/Funktionstest auf dem anderen PC.
-- **Neuer Langlauf:** Noch nicht gestartet und noch kein 1000-Episoden-Ergebnis.
-
-Details: [Stochastische Folgeprüfung](STOCHASTIC_VALIDATION_20261220.md) und
-[Aktionsauswahl-Diagnose](ACTION_SELECTION_DIAGNOSIS.md). Fünf Simulationsfälle
-belegen keine allgemeine Zuverlässigkeit. Mehr Training ist ein zu prüfender
-Versuch, keine Garantie für bessere Qualität oder geringere Kosten.

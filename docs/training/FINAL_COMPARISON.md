@@ -1,8 +1,5 @@
 # Abschlussvergleich: Monte Carlo und Vergleichssteuerungen
 
-Aktueller Stand: [Zwischenbericht zu mc_101 vom 19. Dezember 2026](MC101_INTERIM_20261219.md).
-Der Pilot wurde unvollständig beendet; der folgende größere Vergleich ist nicht durchgeführt.
-
 ## Ziel und unveränderte Eingaben
 
 Geprüft wird die Produktionssteuerung in der echten Salabim-Simulation,
@@ -10,7 +7,7 @@ nicht der Trainings-Loss. Während der Auswertung wird kein Netz trainiert
 und kein Gewichtssatz an die Testergebnisse angepasst.
 
 - Fabrik: `sources/examples/normal/example-5.py`.
-- Fünf feste Netzstände: `trained_models/monte-carlo/mc_101` bis `mc_105`.
+- Für den Vergleich fünf separat trainierte Modellordner bereitstellen.
 - Gemeinsame globale Gewichte und Zeitreferenzen aus den identischen
   `artifact_context`-Einträgen ihrer Manifeste.
 - Trainings-Seeds: 1–30; Referenz-Seeds: 31–40.
@@ -42,13 +39,6 @@ Referenz-Seeds getrennt; die älteren Referenztests auf 49 und 50 werden nicht
 wiederverwendet. Er prüft Datenpfade, Modellkompatibilität, Abschlussstatus
 und Berichte. Zwei Seeds reichen nicht für eine belastbare Rangfolge.
 
-Während des Piloten wurde der Umfang auf Wunsch des Benutzers begrenzt:
-**Nach der laufenden Auswertung von `mc_101` wird zunächst ein Zwischenbericht
-erstellt.** Die vier anderen Netze werden dabei nicht als getestete Modelle
-ausgegeben. Auch fehlende Referenzläufe oder ein technisches Zeitlimit müssen
-im Zwischenbericht sichtbar bleiben. Der untenstehende Fünf-Modell-Aufruf
-beschreibt das ursprünglich geplante vollständige Pilotprotokoll.
-
 Für einen späteren Hauptvergleich ist das Testset **61–80** vorgesehen.
 Alle fünf Modelle bleiben dabei unverändert und werden vollständig berichtet.
 Die Entscheidung für dieses Testset wird vor Betrachtung der Pilot-Ergebnisse
@@ -59,7 +49,7 @@ abgeschlossen). Ein erneuter Aufruf benötigt einen anderen neuen oder leeren
 Ausgabeordner; vorhandene Ergebnisse werden nicht überschrieben:
 
 ```powershell
-.\.venv-reinforce\Scripts\python.exe sources/tools/compare_rl_policies.py --run-dirs trained_models/monte-carlo/mc_101 trained_models/monte-carlo/mc_102 trained_models/monte-carlo/mc_103 trained_models/monte-carlo/mc_104 trained_models/monte-carlo/mc_105 --model sources/examples/normal/example-5.py --seeds 61 62 --phase pilot --output-dir rl_runs/final_comparison_20261219/pilot_v2 --wall-timeout-seconds 1800
+.\.venv\Scripts\python.exe sources/tools/compare_rl_policies.py --run-dirs rl_runs/model_1 rl_runs/model_2 rl_runs/model_3 rl_runs/model_4 rl_runs/model_5 --model sources/examples/normal/example-5.py --seeds 61 62 --phase pilot --output-dir rl_runs/comparison/pilot --wall-timeout-seconds 1800
 ```
 
 ## Auswertung und Grenzen

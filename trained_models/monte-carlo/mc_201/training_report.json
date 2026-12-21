@@ -1,0 +1,32 @@
+{
+  "status": "finished",
+  "algorithm": "TianshouREINFORCE",
+  "requested_episodes": 1000,
+  "episodes": 1000,
+  "completed_episodes": 993,
+  "limit_episodes": 7,
+  "actual_timesteps": 845219,
+  "gradient_updates": 12961,
+  "collections_completed": 500,
+  "last_loss": 0.05989120230078697,
+  "worker_pids": [
+    640,
+    2928,
+    11096,
+    23284
+  ],
+  "mean_completed_global_cost": 16.41267196725789,
+  "runtime": {
+    "requested_device": "cuda",
+    "actual_device": "cuda",
+    "torch_version": "2.11.0+cu128",
+    "torch_cuda_version": "12.8",
+    "cuda_available": true,
+    "gpu_name": "NVIDIA RTX A1000"
+  },
+  "resumed": true,
+  "timing_scope": "current_invocation",
+  "baseline_elapsed_seconds": 159.30412620000016,
+  "training_elapsed_seconds": 46029.286020299995,
+  "total_elapsed_seconds": 46031.747025000004
+}

@@ -1,4 +1,5 @@
 from ..ActionGeneration.ActionGenerator import SpineActionGenerator
+from ..ActionGeneration.FlowSafety import copy_snapshot_for_decision, reserve_destination_in_snapshot
 from .HeuristicActionSelector import HeuristicActionSelector
 from ...SimulationInterface.InterfaceTypes import (
     ActionEvaluator,
@@ -47,7 +48,7 @@ class HeuristicPolicy(Policy):
     # Führt die Funktion mit den übergebenen Werten aus.
     def make_decision(self, observation: PolicyObservation) -> PolicyDecision:
         # Übernimmt den von der SimulationBridge erzeugten Snapshot aus der Observation.
-        snapshot = observation.simulation_configuration_snapshot
+        snapshot = copy_snapshot_for_decision(observation.simulation_configuration_snapshot)
         selected_actions: list[SelectedObjectAction] = []
 
         for object_id, object_state in snapshot[
@@ -66,6 +67,7 @@ class HeuristicPolicy(Policy):
             # Wählt die beste verfügbare Aktion für dieses einzelne Objekt aus.
             object_decision = self.select_single_action(object_observation)
             for selected_action in object_decision.actions:
+                reserve_destination_in_snapshot(snapshot, selected_action.action_type, selected_action.payload)
                 selected_actions.append(selected_action)
 
         valid_selected_actions: list[SelectedObjectAction] = []

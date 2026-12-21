@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from collections.abc import Mapping
 from contextlib import contextmanager
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
+
+from SpineML.Control.RLPolicy.Shared.VoluntaryWaitPenalty import (
+    checked_voluntary_wait_penalty,
+    checked_voluntary_wait_penalty_cap,
+    checked_voluntary_wait_penalty_mode,
+)
 
 
 _ALGORITHMS = {"TianshouREINFORCE": "monte-carlo"}
@@ -16,7 +24,8 @@ _ALGORITHMS = {"TianshouREINFORCE": "monte-carlo"}
 _SETTINGS = (
     "algorithm", "episodes", "workers", "train_seeds", "baseline_seeds",
     "evaluation_seeds", "seed", "max_simulation_time", "device", "batch_size",
-    "learning_rate", "episodes_per_update",
+    "learning_rate", "episodes_per_update", "gamma", "baseline_mode", "voluntary_wait_penalty",
+    "voluntary_wait_penalty_mode", "voluntary_wait_penalty_cap",
     "checkpoint_every",
 )
 
@@ -88,13 +97,70 @@ def read_resume_manifest(directory):
     settings = manifest["training_settings"]
     if settings.get("algorithm") != _ALGORITHMS[manifest["algorithm"]]:
         raise ValueError("Lernverfahren und gespeicherte Trainingseinstellungen widersprechen sich.")
+    gamma = settings.get("gamma", 1.0)
+    if (isinstance(gamma, bool) or not isinstance(gamma, (int, float))
+            or not math.isfinite(gamma) or not 0 < gamma <= 1):
+        raise ValueError("Das gespeicherte gamma muss größer als 0 und höchstens 1 sein.")
+    hyperparameters = manifest.get("hyperparameters", {})
+    if (isinstance(hyperparameters, dict) and "gamma" in hyperparameters
+            and hyperparameters["gamma"] != gamma):
+        raise ValueError("Gamma in Manifest und gespeicherten Trainingseinstellungen widersprechen sich.")
+    baseline_mode = settings.get("baseline_mode", "none")
+    if baseline_mode not in ("none", "past-episode-mean"):
+        raise ValueError("Der gespeicherte Return-Baseline-Modus ist nicht unterstützt.")
+    if baseline_mode != "none" and gamma != 1.0:
+        raise ValueError("Die gespeicherte Return-Baseline past-episode-mean benötigt gamma=1.")
+    for metadata in (hyperparameters, manifest.get("runtime", {})):
+        if (isinstance(metadata, dict) and "baseline_mode" in metadata
+                and metadata["baseline_mode"] != baseline_mode):
+            raise ValueError("Return-Baseline in Manifest und gespeicherten Trainingseinstellungen widersprechen sich.")
+    penalty = validate_wait_penalty_configuration(settings, manifest.get("artifact_context", {}))
+    penalty_mode = checked_voluntary_wait_penalty_mode(settings.get("voluntary_wait_penalty_mode", "constant"))
+    penalty_cap = checked_voluntary_wait_penalty_cap(settings.get("voluntary_wait_penalty_cap", 10))
+    for metadata in (hyperparameters, manifest.get("runtime", {}), manifest):
+        if not isinstance(metadata, dict):
+            continue
+        for name, expected, validator in (
+                ("voluntary_wait_penalty", penalty, checked_voluntary_wait_penalty),
+                ("voluntary_wait_penalty_mode", penalty_mode, checked_voluntary_wait_penalty_mode),
+                ("voluntary_wait_penalty_cap", penalty_cap, checked_voluntary_wait_penalty_cap)):
+            if name in metadata and validator(metadata[name]) != expected:
+                raise ValueError(f"{name} in Manifest und Trainingseinstellungen widersprechen sich.")
     if not checkpoint_path(directory, manifest).is_file():
         raise ValueError("Es wurde noch keine vollständige Trainingssicherung geschrieben.")
     return manifest
 
 
+def validate_wait_penalty_configuration(settings: Mapping, context: Mapping) -> float:
+    """Prüft den optionalen Reward-Abzug, ohne signierte Altdaten zu ergänzen."""
+    penalty = checked_voluntary_wait_penalty(settings.get("voluntary_wait_penalty", 0.0))
+    if not isinstance(context, Mapping):
+        raise ValueError("Der Trainingskontext muss ein Dictionary sein.")
+    environment = context.get("environment", {})
+    if not isinstance(environment, Mapping):
+        raise ValueError("Der Trainingskontext enthält keine gültigen Environment-Einstellungen.")
+    saved_penalty = checked_voluntary_wait_penalty(environment.get("voluntary_wait_penalty", 0.0))
+    if saved_penalty != penalty:
+        raise ValueError("voluntary_wait_penalty in Trainingskontext und Trainingseinstellungen widersprechen sich.")
+    for name, default, validator in (
+            ("voluntary_wait_penalty_mode", "constant", checked_voluntary_wait_penalty_mode),
+            ("voluntary_wait_penalty_cap", 10, checked_voluntary_wait_penalty_cap)):
+        if validator(settings.get(name, default)) != validator(environment.get(name, default)):
+            raise ValueError(f"{name} in Trainingskontext und Trainingseinstellungen widersprechen sich.")
+    if penalty and settings.get("baseline_mode", "none") != "none":
+        raise ValueError("Die Return-Baseline past-episode-mean unterstützt keine Zwischenrewards; voluntary_wait_penalty muss 0 sein.")
+    return penalty
+
+
 def training_settings(args):
-    return {name: getattr(args, name) for name in _SETTINGS if hasattr(args, name)}
+    settings = {name: getattr(args, name) for name in _SETTINGS if hasattr(args, name)}
+    if settings.get("algorithm") == "monte-carlo":
+        settings.setdefault("gamma", 1.0)
+        settings.setdefault("baseline_mode", "none")
+        settings.setdefault("voluntary_wait_penalty", 0.0)
+        settings.setdefault("voluntary_wait_penalty_mode", "constant")
+        settings.setdefault("voluntary_wait_penalty_cap", 10)
+    return settings
 
 
 def checkpoint_manifest(args, extension):
@@ -125,6 +191,10 @@ def validate_resumed_model(model, manifest, observation_space, action_space, net
         if name in manifest["training_settings"] and hasattr(model, name):
             if getattr(model, name) != manifest["training_settings"][name]:
                 raise ValueError(f"Die Trainingssicherung widerspricht der gespeicherten Einstellung {name!r}.")
+    if getattr(model, "gamma", 1.0) != manifest["training_settings"].get("gamma", 1.0):
+        raise ValueError("Die Trainingssicherung widerspricht der gespeicherten Einstellung 'gamma'.")
+    if getattr(model, "baseline_mode", "none") != manifest["training_settings"].get("baseline_mode", "none"):
+        raise ValueError("Die Trainingssicherung widerspricht der gespeicherten Einstellung 'baseline_mode'.")
 
 
 def checkpoint_callback(args, manifest):

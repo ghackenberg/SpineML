@@ -1,8 +1,14 @@
 # Training auf einem anderen PC starten
 
-Stand: 20. Dezember 2026. Diese Anleitung ist für einen **neuen Trainingslauf**,
+Stand: 21. Dezember 2026. Diese Anleitung ist für einen **neuen Trainingslauf**,
 nicht für die Übernahme eines alten Trainingsordners. Alle Befehle werden in
 PowerShell im heruntergeladenen Projektordner ausgeführt.
+
+Für den aktuell vereinbarten 1.000er-Versuch mit progressiver Warte-Strafe
+zuerst die [Übergabe an den nächsten Chat](NEXT_CHAT_MC1000.md) lesen.
+Insbesondere automatische 100er-Prüfungen und vollständige Episoden-JSONL sind
+im normalen Trainingsbefehl noch zu ergänzen; die Übergabe trennt vorhandene
+Funktionen ausdrücklich von diesem Arbeitsauftrag.
 
 
 ## 1. Den aktuellen Projektstand holen
@@ -115,8 +121,8 @@ müssen vorhanden sein. Er ersetzt nicht die Beobachtung des längeren Starts.
 ## 6. Den neuen längeren Lauf starten
 
 Dieses Budget ist **1000 Episoden insgesamt**, nicht pro Worker und nicht eine
-festgelegte Anzahl Tage. Das Netz wird neu initialisiert. Der alte 50-Episoden-
-Pilot und die fünf veröffentlichten Netze bleiben unverändert. Zwei Worker
+festgelegte Anzahl Tage. Das Netz wird neu initialisiert. Vorhandene Netze
+und der lokal bei 20 gelernten Episoden gestoppte Pilot bleiben unverändert. Zwei Worker
 sammeln zusammen höchstens zwei vollständige Episoden vor jeder Lernphase.
 
 | Einstellung | Festlegung |
@@ -125,11 +131,17 @@ sammeln zusammen höchstens zwei vollständige Episoden vor jeder Lernphase.
 | Trainingsbudget / Worker | 1000 Episoden / 2 Prozesse |
 | Episoden pro Sammlung | 2 insgesamt |
 | Lern-Minibatch / Lernrate | 64 Einträge / 0.0001 |
+| Gamma / Return-Baseline | 1.0 / `none` |
+| Freiwilliges Warten | 0.0001, `progressive`, Multiplikator höchstens 10 |
 | Trainings-Simulations-Seeds | 1–30, zyklisch verwendet |
 | Heuristik-/Kalibrierungs-Seeds | 31–40 |
 | Reservierte Test-Simulations-Seeds | 91–100; beim Training nicht ausgeführt |
 | Trainingszufall | Seed 201 für Netzinitialisierung, Auswahl und Mischen |
 | Checkpoint | Nach jeder vollständig gelernten Sammlung |
+
+Diese rollierende Sicherung allein erzeugt keine unveränderlichen 100er-Archive
+und keine automatischen Zwischenprüfungen. Vor dem vollständig protokollierten
+Langstart die entsprechende Aufgabe in der [Übergabe](NEXT_CHAT_MC1000.md) erledigen.
 
 Der Ausgabeordner muss neu oder leer bleiben. **Nicht vorher eine Anleitung,
 ein Protokoll oder andere Dateien hineinlegen.** Die Konsole wird deshalb
@@ -145,11 +157,14 @@ $longTrainingLog = "rl_runs/logs/mc1000_$(Get-Date -Format 'yyyyMMdd_HHmmss').lo
 .\.venv-reinforce\Scripts\python.exe -u sources/tools/train_rl_policy.py `
   --algorithm monte-carlo --device cuda `
   --model sources/examples/normal/example-5.py `
-  --output rl_runs/monte_carlo_1000_20261220 `
+  --output rl_runs/monte_carlo_1000_20261221 `
   --episodes 1000 --workers 2 --episodes-per-update 2 `
   --train-seeds (1..30) --baseline-seeds (31..40) `
   --evaluation-seeds (91..100) --seed 201 `
   --batch-size 64 --learning-rate 0.0001 `
+  --gamma 1 --baseline-mode none `
+  --voluntary-wait-penalty 0.0001 --voluntary-wait-penalty-mode progressive `
+  --voluntary-wait-penalty-cap 10 --limit-safety-factor 2 `
   --checkpoint-every 1 2>&1 | Tee-Object -FilePath $longTrainingLog
 ```
 
@@ -166,8 +181,9 @@ Sicherheitsgrenze, keine Erfolgsgarantie für eine noch unerfahrene Policy.
 Details und eine reine CPU-Kalibrierung ohne Netztraining:
 [Heuristikbasierte Zeitgrenze](LIMIT_CALIBRATION.md).
 
-Die früher gemessenen **1622 h** waren das Kalibrierungsergebnis auf diesem
-Rechner. Sie werden im neuen Befehl nicht manuell erzwungen. Während des
+Die früher gemessenen **1622 h** und die nach der Pufferabsicherung lokal
+ermittelten **1570 h** waren Kalibrierungsergebnisse auf diesem Rechner.
+Sie werden im neuen Befehl nicht manuell erzwungen. Während des
 Starts erscheinen zunächst zehn Baseline-Meldungen, dann die neu abgeleitete
 Grenze und die Netz-/Worker-Konfiguration. In dieser Vorbereitungszeit laufen
 noch keine RL-Trainingsepisoden.
@@ -193,7 +209,8 @@ einen zweiten Prozess starten, sondern Konsole und letzte Sicherung prüfen.
   Unser bisheriger RAM-Wächter und frühere externe Prozesszeitlimits gehörten
   zu lokalen Testskripten unter `rl_runs`. **Sie sind nicht automatisch Teil
   eines normalen `train_rl_policy.py`-Aufrufs und nicht in diesem Download.**
-- Erst einen überwachten längeren Pilotlauf durchführen, dann das Budget erhöhen.
+- Den vereinbarten 1.000er-Lauf mit Zwischenprüfungen überwachen. Das CLI-Budget
+  wird vor dem Start festgelegt und beim Fortsetzen nicht erhöht.
 
 Auf dem anderen PC ist der Start zunächst zu beobachten: Task-Manager für RAM,
 GPU-Speicher und Auslastung, genügend freien Plattenplatz und die neue Konsole
@@ -220,7 +237,7 @@ Sammlung kann verloren gehen und wird beim Fortsetzen neu gesammelt.
 
 ```powershell
 $longResumeLog = "rl_runs/logs/mc1000_resume_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
-.\.venv-reinforce\Scripts\python.exe -u sources/tools/train_rl_policy.py --resume rl_runs/monte_carlo_1000_20261220 2>&1 | Tee-Object -FilePath $longResumeLog
+.\.venv-reinforce\Scripts\python.exe -u sources/tools/train_rl_policy.py --resume rl_runs/monte_carlo_1000_20261221 2>&1 | Tee-Object -FilePath $longResumeLog
 ```
 
 Der Befehl übernimmt das ursprüngliche Gesamtziel **1000**, nicht 1000 zusätzliche
@@ -255,10 +272,10 @@ hingegen **ausdrücklich mit `--stochastic`** aktivieren. Ihr Standard bleibt
 argmax und ist eine andere Steuerungsregel.
 
 ```powershell
-$longEvaluationReport = "rl_runs/monte_carlo_1000_20261220/evaluation_stochastic.json"
+$longEvaluationReport = "rl_runs/monte_carlo_1000_20261221/evaluation_stochastic.json"
 if (Test-Path $longEvaluationReport) { throw "Bericht existiert bereits; nicht überschreiben." }
 .\.venv-reinforce\Scripts\python.exe -u sources/tools/evaluate_rl_policy.py `
-  --run-dir rl_runs/monte_carlo_1000_20261220 `
+  --run-dir rl_runs/monte_carlo_1000_20261221 `
   --model sources/examples/normal/example-5.py `
   --seeds (91..100) --stochastic --policy-seeds 501 502 503 `
   --output $longEvaluationReport

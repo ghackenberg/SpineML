@@ -76,7 +76,7 @@ class ActionTraceCliTests(unittest.TestCase):
             environments.append(environment)
             return environment
 
-        def trace(network_arg, environment, seed, *, deterministic, trace_decisions, stream):
+        def trace(network_arg, environment, seed, *, deterministic, trace_decisions, stream, policy_seed=None):
             mode = "argmax" if deterministic else "sampling"
             stream.write(json.dumps({"seed": seed, "mode": mode}) + "\n")
             return {"seed": seed, "mode": mode, "decisions": trace_decisions,
@@ -97,15 +97,19 @@ class ActionTraceCliTests(unittest.TestCase):
         self.assertEqual(defaults.trace_decisions, 100)
         self.assertEqual(defaults.modes, ["argmax", "sampling"])
         self.assertIsNone(defaults.seeds)
+        self.assertIsNone(defaults.policy_seed)
         selected = trace_rl_actions.build_parser().parse_args(
-            self.arguments("--seeds", "91", "92", "--trace-decisions", "7", "--modes", "sampling"))
+            self.arguments("--seeds", "91", "92", "--trace-decisions", "7", "--modes", "sampling",
+                           "--policy-seed", "501"))
         self.assertEqual(selected.seeds, [91, 92])
         self.assertEqual(selected.trace_decisions, 7)
         self.assertEqual(selected.modes, ["sampling"])
+        self.assertEqual(selected.policy_seed, 501)
 
     def test_parser_rejects_nonpositive_prefix_invalid_seed_and_unknown_mode(self):
         for extra in (("--trace-decisions", "0"), ("--trace-decisions", "-1"),
-                      ("--seeds", "-1"), ("--seeds", str(2**64)), ("--modes", "greedy")):
+                      ("--seeds", "-1"), ("--seeds", str(2**64)), ("--modes", "greedy"),
+                      ("--policy-seed", "-1"), ("--policy-seed", str(2**64)), ("--policy-seed", "True")):
             with self.subTest(extra=extra), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 trace_rl_actions.build_parser().parse_args(self.arguments(*extra))
 
@@ -146,6 +150,22 @@ class ActionTraceCliTests(unittest.TestCase):
                         {"trace_decisions": 0}, {"trace_decisions": True}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 self.plan(**options)
+
+    def test_independent_policy_seed_has_own_validation_and_does_not_change_simulation_seeds(self):
+        default = self.plan()
+        self.assertIsNone(default["policy_seed"])
+        self.assertEqual(default["policy_seed_mode"], "simulation_seed")
+        for value in (0, 1, 501, 2**64 - 1):
+            with self.subTest(value=value):
+                plan = self.plan(policy_seed=value)
+                self.assertEqual(plan["test_seeds"], [81, 82])
+                self.assertEqual(plan["policy_seed"], value)
+                self.assertEqual(plan["policy_seed_mode"], "independent")
+        for value in (True, False, -1, 2**64, 501.0, "501"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.plan(policy_seed=value)
+        # A policy RNG seed is not a simulation seed: overlap with training is allowed.
+        self.assertEqual(self.plan(policy_seed=1)["policy_seed"], 1)
 
     def test_output_must_be_new_even_when_existing_directory_is_empty(self):
         self.output.mkdir()
@@ -207,6 +227,26 @@ class ActionTraceCliTests(unittest.TestCase):
         self.assertEqual(json.loads((self.output / "summary.json").read_text(encoding="utf-8")), report)
         self.assertEqual(sorted(path.name for path in self.output.glob("*.jsonl")),
                          ["argmax_seed81.jsonl", "argmax_seed82.jsonl", "sampling_seed81.jsonl", "sampling_seed82.jsonl"])
+        self.assertEqual(report["policy_seed_mode"], "simulation_seed")
+        self.assertIsNone(report["policy_seed"])
+        self.assertEqual([item["policy_seed"] for item in report["results"]], [81, 82, 81, 82])
+        self.assertTrue(all("policy_seed" not in call.kwargs for call in runtime.trace_prefix.call_args_list))
+
+    def test_explicit_policy_seed_reaches_trace_and_report_without_changing_simulation_seed(self):
+        runtime, _, environments = self.runtime()
+        with patch.object(trace_rl_actions, "_load_runtime", return_value=runtime), redirect_stdout(StringIO()):
+            report = trace_rl_actions.run_trace(self.plan(seeds=[81], policy_seed=501, trace_decisions=7))
+        self.assertEqual(len(environments), 2)
+        self.assertEqual([call.args[2] for call in runtime.trace_prefix.call_args_list], [81, 81])
+        self.assertTrue(all(call.kwargs["policy_seed"] == 501
+                            for call in runtime.trace_prefix.call_args_list))
+        self.assertEqual(report["test_seeds"], [81])
+        self.assertEqual(report["policy_seed"], 501)
+        self.assertEqual(report["policy_seed_mode"], "independent")
+        self.assertIn("Argmax", report["policy_seed_semantics"])
+        self.assertEqual([item["policy_seed"] for item in report["results"]], [501, 501])
+        self.assertEqual(sorted(path.name for path in self.output.glob("*.jsonl")),
+                         ["argmax_seed81_policy501.jsonl", "sampling_seed81_policy501.jsonl"])
 
     def test_load_restores_python_and_numpy_rng_states(self):
         runtime, network, _ = self.runtime()

@@ -239,7 +239,12 @@ def main(argv: list[str] | None = None) -> None:
     mode = {"deterministic": not args.explore, "policy_seeds": args.policy_seeds,
             "policy_seed_mode": "independent_matrix" if args.policy_seeds is not None else "simulation_seed",
             "run_mode": ("stochastic_policy_seed_matrix" if args.policy_seeds is not None else
-                         "stochastic" if args.explore else "deterministic")}
+                         "stochastic" if args.explore else "deterministic"),
+            "voluntary_wait_penalty": float(env_config.get("voluntary_wait_penalty", 0.0)),
+            "voluntary_wait_penalty_mode": env_config.get("voluntary_wait_penalty_mode", "constant"),
+            "voluntary_wait_penalty_cap": int(env_config.get("voluntary_wait_penalty_cap", 10)),
+            "reward_semantics": "RL reward/training_return includes optional voluntary-wait deductions; base_terminal_reward does not.",
+            "global_cost_semantics": "Common production cost; unchanged by the optional training penalty."}
 
     def save_progress(status: str = "in_progress", error: BaseException | None = None) -> None:
         # Bei einem späteren Fehler bleiben schon abgeschlossene Läufe als Teilbericht erhalten.
@@ -300,7 +305,11 @@ def main(argv: list[str] | None = None) -> None:
                     )
             results.append({
                 **case, "terminated": bool(terminated),
-                "truncated": bool(truncated), "reward": reward_total,
+                "truncated": bool(truncated), "reward": reward_total, "training_return": reward_total,
+                "base_terminal_reward": float(info.get("base_reward", reward_total)),
+                "episode_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
+                "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
+                "episode_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
                 "global_cost": float(info["global_cost"]), "metrics": info["metrics"],
                 "decisions": info["decision_count"], "limit_reason": info.get("truncation_reason"),
                 "elapsed_seconds": perf_counter() - run_started_at,

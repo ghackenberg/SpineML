@@ -25,6 +25,11 @@ from .RLObservationEncoder import (
     observation_schema,
 )
 from .RLReward import RLReward
+from .VoluntaryWaitPenalty import (
+    checked_voluntary_wait_penalty,
+    checked_voluntary_wait_penalty_cap,
+    checked_voluntary_wait_penalty_mode,
+)
 
 
 
@@ -33,6 +38,9 @@ _ENVIRONMENT_DEFAULTS = {
     # Fallback für direkte API-Nutzung/alte Kontexte; neue Trainings überschreiben ihn durch die Heuristikkalibrierung.
     "max_simulation_time": 10_000.0,
     "response_timeout": 120.0,  # Höchstens 120 reale Sekunden auf Nachricht oder Threadende warten; bei Erfolg sofort weiter.
+    "voluntary_wait_penalty": 0.0,
+    "voluntary_wait_penalty_mode": "constant",
+    "voluntary_wait_penalty_cap": 10,
 }
 
 
@@ -256,6 +264,10 @@ def _environment_config(config: Mapping | None) -> dict:
             raise ValueError(f"{name} muss endlich und positiv sein.")
         values[name] = float(value)
 
+    values["voluntary_wait_penalty"] = checked_voluntary_wait_penalty(values["voluntary_wait_penalty"])
+    values["voluntary_wait_penalty_mode"] = checked_voluntary_wait_penalty_mode(values["voluntary_wait_penalty_mode"])
+    values["voluntary_wait_penalty_cap"] = checked_voluntary_wait_penalty_cap(values["voluntary_wait_penalty_cap"])
+
 
     # Gibt alle geprüften Einstellungen zurück, nicht die Zustandsdaten einer Simulation.
     return values
@@ -364,6 +376,10 @@ def validate_training_context(
         saved_config = dict(context["environment"])
         # Ältere Manifeste bleiben ladbar, ohne ihr ehemaliges Entscheidungslimit zu reaktivieren.
         saved_config.pop("max_decisions", None)
+        # Nur die lokale Kopie ergänzen: alte signierte Kontexte bleiben unverändert.
+        saved_config.setdefault("voluntary_wait_penalty", 0.0)
+        saved_config.setdefault("voluntary_wait_penalty_mode", "constant")
+        saved_config.setdefault("voluntary_wait_penalty_cap", 10)
         if set(saved_config) != set(_ENVIRONMENT_DEFAULTS):
             raise ValueError("Der Checkpoint-Kontext muss alle Environment-Einstellungen enthalten.")
         saved_config = _environment_config(saved_config)

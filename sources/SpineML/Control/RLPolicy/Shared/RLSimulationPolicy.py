@@ -6,6 +6,7 @@ from numbers import Integral
 from typing import Callable
 
 from ...ActionGeneration.ActionGenerator import SpineActionGenerator
+from ...ActionGeneration.FlowSafety import copy_snapshot_for_decision, reserve_destination_in_snapshot
 from ....SimulationInterface.InterfaceTypes import (
     ActionGenerator,
     Policy,
@@ -66,7 +67,7 @@ class RLSimulationPolicy(Policy):
             self.cancellation_check()
 
         # Verwendet den von der Bridge gelieferten Fabrik-Snapshot.
-        snapshot = observation.simulation_configuration_snapshot
+        snapshot = copy_snapshot_for_decision(observation.simulation_configuration_snapshot)
 
         # Sammelt die ausgewählten Aktionen für diesen Snapshot.
         selected_actions: list[SelectedObjectAction] = []
@@ -116,6 +117,7 @@ class RLSimulationPolicy(Policy):
 
             # Kopiert die ausgewählte Aktion unabhängig von der Kandidatenliste.
             chosen = deepcopy(available_actions[index])
+            reserve_destination_in_snapshot(snapshot, chosen["action_type"], chosen["payload"])
 
             selected_actions.append(
                 SelectedObjectAction(object_id, chosen["action_type"], chosen["payload"])

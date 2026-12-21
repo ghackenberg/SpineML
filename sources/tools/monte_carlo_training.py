@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from tools.monte_carlo_reports import MonteCarloReports, write_manifest
+from tools.monte_carlo_reports import MonteCarloReports, reward_metadata, write_manifest
 from tools.training_checkpoints import (
     checkpoint_callback, checkpoint_path, read_resume_manifest, validate_resumed_model,
+    training_settings, validate_wait_penalty_configuration,
 )
 
 
 def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: float) -> None:
+    penalty = validate_wait_penalty_configuration(training_settings(args), context)
+    resuming = getattr(args, "resume", None) is not None
+    manifest = read_resume_manifest(args.resume) if resuming else None
+    if resuming:
+        # Auch direkte API-Aufrufe dürfen den gespeicherten Reward-Abzug nicht ändern.
+        validate_wait_penalty_configuration(manifest["training_settings"], context)
     from SpineML.Control.RLPolicy.MonteCarlo.MonteCarloModel import MonteCarloModel
     from SpineML.Control.RLPolicy.Shared.TrainingSetup import EnvironmentCreator
 
@@ -30,8 +37,6 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
 
     # Erstellt eine Hilfsumgebung, um Beobachtungsraum, Aktionsraum und Tabellenverknüpfungen auszulesen; startet keine Episode.
     environment = environment_creators[0]()
-    resuming = getattr(args, "resume", None) is not None
-    manifest = read_resume_manifest(args.resume) if resuming else None
     try:
         # Erstellt das MonteCarloModel mit einem dazu passenden, noch untrainierten Actor-Netz; das Lernen beginnt erst bei model.learn(...).
         if resuming:
@@ -49,6 +54,8 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
                 network_schema=environment.unwrapped.encoder.network_schema,
                 environment_creators=environment_creators,
                 learning_rate=args.learning_rate,
+                gamma=getattr(args, "gamma", 1.0),
+                baseline_mode=getattr(args, "baseline_mode", "none"),
                 batch_size=args.batch_size,
                 episodes_per_update=args.episodes_per_update,
                 device=args.device,
@@ -66,6 +73,10 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
             "torch_cuda_version": torch.version.cuda,
             "cuda_available": bool(torch.cuda.is_available()),
             "gpu_name": torch.cuda.get_device_name(model.device),
+            "gamma": float(getattr(model, "gamma", 1.0)),
+            "baseline_mode": getattr(model, "baseline_mode", "none"),
+            **reward_metadata(penalty, getattr(args, "voluntary_wait_penalty_mode", "constant"),
+                              getattr(args, "voluntary_wait_penalty_cap", 10)),
         })
     else:
         runtime, manifest = write_manifest(args, context, baseline_report, model, active_workers)
@@ -76,7 +87,11 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
     print(f"Tianshou REINFORCE: Ziel {args.episodes} Episoden, davon {model.episodes_collected} gelernt; bis zu {active_workers} "
           f"Simulationsprozessen; nach jeweils höchstens {args.episodes_per_update} "
           "Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.", flush=True)
-    print(f"Netzberechnungen auf {model.device}; PyTorch {runtime['torch_version']}.", flush=True)
+    print(f"Netzberechnungen auf {model.device}; PyTorch {runtime['torch_version']}; "
+          f"Gamma {getattr(model, 'gamma', 1.0):g}; "
+          f"Return-Baseline {getattr(model, 'baseline_mode', 'none')}; "
+          f"freiwilliges Warten: Grundabzug {penalty:g}, Modus {getattr(args, 'voluntary_wait_penalty_mode', 'constant')}, "
+          f"maximaler Multiplikator {getattr(args, 'voluntary_wait_penalty_cap', 10)}.", flush=True)
     interrupted = False
     try:
         try:

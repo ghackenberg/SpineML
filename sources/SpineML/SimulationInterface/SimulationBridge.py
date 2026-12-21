@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import dataclass
+
 import salabim as sim
 
 from ..Configuration import (
@@ -21,6 +24,13 @@ from .InterfaceTypes import (
     SimulationObjectObserver,
     policy_payload_id_mappings,
 )
+
+
+@dataclass(frozen=True)
+class _DestinationReservation:
+    store_id: str
+    expected_job: object
+    expected_job_id: str
 
 
 class SimulationBridge(sim.Component):
@@ -68,6 +78,10 @@ class SimulationBridge(sim.Component):
 
         # Simulationskomponenten, die auf eine Aktion der Policy warten.
         self.sim_objects_waiting_for_action: set[sim.Component] = set()
+
+        # A committed place/process owns one future destination slot until its
+        # job physically arrives or its sender requests its next action.
+        self._destination_reservations: dict[sim.Component, _DestinationReservation] = {}
 
         # Zuletzt erstellter Snapshot für die Policy.
         self.current_simulation_snapshot: dict[str, object] = {}
@@ -166,8 +180,58 @@ class SimulationBridge(sim.Component):
 
     # Markiert ein Objekt als auf eine Aktion wartend und erzeugt einen Policy-Trigger.
     def request_action(self, sender: sim.Component):
+        self._destination_reservations.pop(sender, None)
         self.sim_objects_waiting_for_action.add(sender)
         return self.notify_state_change(sender)
+
+    def _active_destination_reservations(self):
+        """Read-only view excluding completed insertions, including before sender resumes."""
+        return {
+            sender: reservation
+            for sender, reservation in self._destination_reservations.items()
+            if not any(item is reservation.expected_job for item in
+                       self.policy_store_id_to_simulation_store[reservation.store_id].as_list())
+        }
+
+    def _validated_destination_reservations(self, decision):
+        """Stage a whole decision atomically; never book slots or change counters on failure."""
+        from ..Control.ActionGeneration.FlowSafety import action_destination_store_id
+
+        active = self._active_destination_reservations()
+        counts = Counter(reservation.store_id for reservation in active.values())
+        seen_senders = set()
+        seen_jobs = {id(reservation.expected_job) for reservation in active.values()}
+        proposed = {}
+        for action in decision.actions:
+            sender = self.policy_object_id_to_simulation_object.get(action.target_id)
+            if sender is None or sender not in self.sim_action_stores:
+                raise ValueError(f"Unknown action sender {action.target_id!r}; no actions were dispatched.")
+            if sender in seen_senders:
+                raise ValueError(f"Duplicate actions for sender {action.target_id!r}; no actions were dispatched.")
+            seen_senders.add(sender)
+            if sender not in self.sim_objects_waiting_for_action:
+                raise ValueError(f"Action sender {action.target_id!r} is not waiting for an action.")
+            if sender in active:
+                raise ValueError(f"Action sender {action.target_id!r} still has an in-flight destination reservation.")
+            store_id = action_destination_store_id(action.action_type, action.payload)
+            if store_id is None:
+                continue
+            store = self.policy_store_id_to_simulation_store.get(store_id)
+            if store is None:
+                raise ValueError(f"Unknown destination store {store_id!r}; no actions were dispatched.")
+            job = getattr(sender, "current_job", None)
+            if job is None:
+                raise ValueError(f"Destination action {action.action_type!r} has no held job on {action.target_id!r}.")
+            if id(job) in seen_jobs:
+                raise ValueError("A held job cannot own multiple destination reservations in one decision.")
+            seen_jobs.add(id(job))
+            counts[store_id] += 1
+            if counts[store_id] > store.available_quantity():
+                raise ValueError(f"Destination store {store_id!r} has insufficient unreserved capacity; "
+                                 "no actions were dispatched.")
+            job_id = self.simulation_object_to_policy_object_id.get(job, str(getattr(job, "number", "unregistered")))
+            proposed[sender] = _DestinationReservation(store_id, job, job_id)
+        return {**active, **proposed}
 
     # Legt einen Trigger im zentralen Store ab,
     # damit die Policy den aktuellen Snapshot bewertet.
@@ -218,6 +282,10 @@ class SimulationBridge(sim.Component):
     # Sammelt die Zustände aller registrierten Simulationsobjekte und fügt
     # das ID-basierte Konfigurationsmodell in den Policy-Snapshot ein.
     def build_policy_simulation_snapshot(self) -> dict[str, object]:
+        from ..Control.ActionGeneration.FlowSafety import apply_store_reservations
+
+        # Count a completed insertion physically OR as a reservation, never both.
+        self._destination_reservations = self._active_destination_reservations()
         if self.policy_model is None:
             self.policy_model = self.build_policy_configuration_model()
 
@@ -238,6 +306,9 @@ class SimulationBridge(sim.Component):
                 sim_object in self.sim_objects_waiting_for_action
             )
             snapshot["simulation_object_states_by_id"][object_id] = observation
+
+        apply_store_reservations(snapshot, Counter(
+            reservation.store_id for reservation in self._destination_reservations.values()))
 
         # Der gemeinsame Generator bereitet Restfolgen vor, bevor irgendeine Policy bewertet.
         from ..Control.ActionGeneration.ActionGenerator import SpineActionGenerator
@@ -275,7 +346,10 @@ class SimulationBridge(sim.Component):
         source_policy_trigger_id: str,
     ) -> list[SimulationAction]:
         """Löst IDs im Payload auf und erstellt ausführbare Simulationsaktionen."""
-        simulation_actions = []
+        # Capacity/ownership validation covers the ENTIRE batch before any
+        # SimulationAction exists, including proposals from custom policies.
+        reservations = self._validated_destination_reservations(decision)
+        prepared_actions = []
         
         # Erstellt die Zuordnung, mit der Policy-IDs in echte
         # Simulationsobjekte für den Aktions-Payload umgewandelt werden.
@@ -307,21 +381,28 @@ class SimulationBridge(sim.Component):
                         simulation_object_registry[policy_id_value]
                     )
 
-            simulation_action = SimulationAction(
-                self.next_action_event_id(),
-                self.simulation_object_for_policy_object_id(action.target_id),
-                source_policy_trigger_id,
-                action.action_type,
-                self.env.now(),
-                payload,
-                env=self.env,
-            )
+            prepared_actions.append((action, payload))
 
-            # Speichert die erzeugte Aktion, damit sie später an ihr Zielobjekt verteilt wird.
-            simulation_actions.append(simulation_action)
-
-            #simulation_actions = [ SimulationAction für den Main-Roboter,SimulationAction für eine Maschine,]
-
+        # Resolve every payload first as well: an unknown later ID must not leave
+        # earlier bookings or event counters behind. Book before the first yield
+        # in process(), so same-time triggers see all in-flight destinations.
+        simulation_actions = []
+        previous_event_number = self._action_event_number
+        try:
+            for action, payload in prepared_actions:
+                simulation_actions.append(SimulationAction(
+                    self.next_action_event_id(),
+                    self.simulation_object_for_policy_object_id(action.target_id),
+                    source_policy_trigger_id,
+                    action.action_type,
+                    self.env.now(),
+                    payload,
+                    env=self.env,
+                ))
+        except BaseException:
+            self._action_event_number = previous_event_number
+            raise
+        self._destination_reservations = reservations
         return simulation_actions
 
 

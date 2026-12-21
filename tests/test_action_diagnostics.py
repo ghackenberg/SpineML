@@ -6,6 +6,7 @@ import builtins
 from copy import deepcopy
 import importlib
 import importlib.util
+from io import StringIO
 import json
 import math
 from pathlib import Path
@@ -306,6 +307,84 @@ class DistributionTests(unittest.TestCase):
             diagnostics.distribution(self.network, self.observation)
         self.assert_random_state_equal(before, self.random_state())
         self.assertFalse(self.network.policy.training)
+
+    def prefix(self, *, policy_seed=None, deterministic=False, decisions=24):
+        """CPU toy inference with an unchanged observation and isolated simulation RNG."""
+        torch, np = self.torch, self.np
+        observation = self.observation
+        inference_draws = []
+
+        def predict(observation, state=None, deterministic=True):
+            inference_draws.append((random.random(), float(np.random.random()), float(torch.rand(()))))
+            with torch.inference_mode():
+                logits = self.network.policy.logits(observation)
+                action = logits.argmax(dim=1) if deterministic else torch.distributions.Categorical(logits=logits).sample()
+            return action.cpu().numpy(), state
+
+        class FakeEnvironment:
+            def __init__(self):
+                self.unwrapped = self
+                self._request = request_fixture()
+                self.reset_seeds = []
+                self.actions = []
+                self.simulation_draws = []
+
+            def reset(self, *, seed):
+                self.reset_seeds.append(seed)
+                random.seed(seed)
+                return observation, {"simulation_time": 12.5}
+
+            def step(self, action):
+                self.actions.append(action)
+                self.simulation_draws.append(random.random())
+                self._request.observation.simulation_configuration_snapshot["time"] += 1
+                return observation, 0.0, False, False, {"simulation_time": 12.5 + len(self.actions)}
+
+        self.network.predict = predict
+        environment = FakeEnvironment()
+        output = StringIO()
+        result = diagnostics.trace_prefix(self.network, environment, 91,
+                                          policy_seed=policy_seed, deterministic=deterministic,
+                                          trace_decisions=decisions, stream=output)
+        return result, environment, inference_draws, [json.loads(line) for line in output.getvalue().splitlines()]
+
+    def test_policy_seed_changes_policy_stream_but_not_reset_or_simulation_stream(self):
+        first, env_first, draws_first, records = self.prefix(policy_seed=501)
+        again, env_again, draws_again, _ = self.prefix(policy_seed=501)
+        other, env_other, draws_other, _ = self.prefix(policy_seed=502)
+        self.assertEqual(env_first.reset_seeds, [91])
+        self.assertEqual(env_again.reset_seeds, [91])
+        self.assertEqual(env_other.reset_seeds, [91])
+        self.assertEqual(draws_first, draws_again)
+        self.assertEqual(env_first.actions, env_again.actions)
+        self.assertNotEqual(draws_first, draws_other)
+        self.assertEqual(env_first.simulation_draws, env_other.simulation_draws)
+        self.assertEqual(first["policy_seed"], 501)
+        self.assertEqual(first["policy_seed_mode"], "independent")
+        self.assertEqual(other["policy_seed"], 502)
+        self.assertEqual(first["initial_observation_sha256"], other["initial_observation_sha256"])
+        self.assertTrue(all(row["simulation_seed"] == 91 and row["policy_seed"] == 501 for row in records))
+
+    def test_omitted_policy_seed_retains_original_seed_coupling(self):
+        default, env_default, default_draws, records = self.prefix()
+        explicit, env_explicit, explicit_draws, _ = self.prefix(policy_seed=91)
+        self.assertEqual(default_draws, explicit_draws)
+        self.assertEqual(env_default.actions, env_explicit.actions)
+        self.assertEqual(default["policy_seed"], 91)
+        self.assertEqual(default["policy_seed_mode"], "simulation_seed")
+        self.assertEqual(explicit["policy_seed_mode"], "independent")
+        self.assertTrue(all(row["policy_seed_mode"] == "simulation_seed" for row in records))
+
+    def test_argmax_choices_do_not_depend_on_policy_seed(self):
+        _, env_first, _, _ = self.prefix(policy_seed=501, deterministic=True)
+        _, env_other, _, _ = self.prefix(policy_seed=502, deterministic=True)
+        self.assertEqual(env_first.actions, env_other.actions)
+
+    def test_invalid_policy_seed_is_rejected_before_reset_or_inference(self):
+        for value in (True, False, -1, 2**64, 501.0, "501"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Policy-Seed"):
+                diagnostics.trace_prefix(None, None, 91, deterministic=False,
+                                          trace_decisions=1, stream=StringIO(), policy_seed=value)
 
 
 if __name__ == "__main__":

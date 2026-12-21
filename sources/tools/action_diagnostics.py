@@ -142,19 +142,27 @@ def _observation_fingerprint(observation):
     return digest.hexdigest()
 
 
-def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, stream):
+def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, stream, policy_seed=None):
     """Beobachtet nur einen Präfix. Ein Diagnose-Stopp ist kein Episodenlimit."""
+    if isinstance(trace_decisions, bool) or not isinstance(trace_decisions, Integral) or trace_decisions < 1:
+        raise ValueError("Die Protokolllänge muss eine positive ganze Zahl sein.")
+    if isinstance(seed, bool) or not isinstance(seed, Integral) or not 0 <= seed < 2**64:
+        raise ValueError("Der Simulations-Seed muss eine ganze Zahl zwischen 0 und 2**64-1 sein.")
+    if policy_seed is not None and (isinstance(policy_seed, bool) or not isinstance(policy_seed, Integral)
+                                    or not 0 <= policy_seed < 2**64):
+        raise ValueError("Der Policy-Seed muss eine ganze Zahl zwischen 0 und 2**64-1 sein.")
+    seed = int(seed)
+    selection_seed = seed if policy_seed is None else int(policy_seed)
+    seed_mode = "simulation_seed" if policy_seed is None else "independent"
     import numpy as np
     import torch
 
-    if isinstance(trace_decisions, bool) or not isinstance(trace_decisions, Integral) or trace_decisions < 1:
-        raise ValueError("Die Protokolllänge muss eine positive ganze Zahl sein.")
     mode = "argmax" if deterministic else "sampling"
     device = torch.device(network.policy.device)
     devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
-    policy_python = random.Random(seed).getstate()
-    policy_numpy = np.random.RandomState(np.random.SeedSequence(seed).generate_state(4)).get_state()
-    policy_torch = torch.Generator(device=device).manual_seed(seed).get_state()
+    policy_python = random.Random(selection_seed).getstate()
+    policy_numpy = np.random.RandomState(np.random.SeedSequence(selection_seed).generate_state(4)).get_state()
+    policy_torch = torch.Generator(device=device).manual_seed(selection_seed).get_state()
     observation, info = environment.reset(seed=seed)
     initial_fingerprint = _observation_fingerprint(observation)
     records, recurrent_state = [], None
@@ -188,23 +196,47 @@ def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, 
         record = decision_record(request, mask=observation["candidates"]["mask"].tolist(),
                                  logits=logits, probabilities=probabilities,
                                  selected=values.item(), step=step, mode=mode)
+        record.update(simulation_seed=seed, policy_seed=selection_seed, policy_seed_mode=seed_mode)
         observation, reward, terminated, truncated, info = environment.step(record["selected_index"])
         reward_total += float(reward)
         record["transition"] = {"next_simulation_time": float(info["simulation_time"]),
-                                "terminated": bool(terminated), "truncated": bool(truncated)}
+                                "terminated": bool(terminated), "truncated": bool(truncated),
+                                "reward": float(reward), "base_reward": float(info.get("base_reward", reward)),
+                                "wait_penalty": float(info.get("wait_penalty", 0.0)),
+                                "episode_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
+                                "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
+                                "voluntary_wait_streak": int(info.get("voluntary_wait_streak", 0)),
+                                "wait_penalty_multiplier": int(info.get("wait_penalty_multiplier", 0)),
+                                "episode_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
+                                "voluntary_wait_penalty_mode": info.get("voluntary_wait_penalty_mode", "constant"),
+                                "voluntary_wait_penalty_cap": int(info.get("voluntary_wait_penalty_cap", 10))}
         stream.write(json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n")
         stream.flush()
         records.append(record)
         if terminated or truncated:
             break
-    result = {"seed": int(seed), "mode": mode, **summarize_trace(records),
+    result = {"seed": seed, "policy_seed": selection_seed, "policy_seed_mode": seed_mode,
+              "mode": mode, **summarize_trace(records),
               "initial_observation_sha256": initial_fingerprint,
               "last_simulation_time": float(info["simulation_time"]),
+              "observed_training_return": reward_total,
+              "observed_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
+              "observed_voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
+              "observed_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
+              "max_voluntary_wait_streak": max(row["transition"]["voluntary_wait_streak"] for row in records),
+              "max_wait_penalty_multiplier": max(row["transition"]["wait_penalty_multiplier"] for row in records),
+              "voluntary_wait_penalty_mode": info.get("voluntary_wait_penalty_mode", "constant"),
+              "voluntary_wait_penalty_cap": int(info.get("voluntary_wait_penalty_cap", 10)),
               "stop_reason": "episode_ended" if terminated or truncated else "diagnostic_prefix_complete",
               "episode_end_observed": bool(terminated or truncated),
               "terminated": bool(terminated), "truncated": bool(truncated), "episode_result": None}
     if terminated or truncated:
         result["episode_result"] = {"reward": reward_total, "global_cost": float(info["global_cost"]),
+                                    "training_return": reward_total,
+                                    "base_terminal_reward": float(info.get("base_reward", reward_total)),
+                                    "episode_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
+                                    "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
+                                    "episode_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
                                     "metrics": _plain(info["metrics"]),
                                     "limit_reason": info.get("truncation_reason")}
     return result

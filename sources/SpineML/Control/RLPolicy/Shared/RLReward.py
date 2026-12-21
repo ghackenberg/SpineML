@@ -11,7 +11,7 @@ from ....GlobalEvaluation.GlobalSimulationEvaluation import (
 
 
 class RLReward:
-    """Bewertet erst das Episodenende mit den bestehenden globalen Produktionszielen."""
+    """Basis-Endbelohnung aus globalen Zielen; optionale Warteabzüge liegen im Environment."""
 
     reward_range = (-1.0, 1.0)
     _REFERENCE_NAMES = (
@@ -62,7 +62,7 @@ class RLReward:
         if not terminated and not truncated:
             raise ValueError(
                 "RLReward.evaluate() ist nur für das Episodenende vorgesehen; "
-                "Zwischenschritte erhalten im Environment die Belohnung 0."
+                "Zwischenschritte haben die Basisbelohnung 0; optionale Warteabzüge behandelt das Environment."
             )
         if terminated and metrics.unfinished_jobs > 0:
             raise ValueError(

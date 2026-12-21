@@ -30,6 +30,11 @@ from ....SimulationInterface.SimulationBridge import SimulationBridge
 from .RLSimulationPolicy import DecisionRequest, RLSimulationPolicy
 from .RLObservationEncoder import RLObservationEncoder, observation_capacities
 from .RLReward import RLReward
+from .VoluntaryWaitPenalty import (
+    checked_voluntary_wait_penalty,
+    checked_voluntary_wait_penalty_cap,
+    checked_voluntary_wait_penalty_mode,
+)
 
 
 # Verhindert, dass eine RL-Umgebung im selben Worker-Prozess eine zweite Salabim-Simulation gleichzeitig startet.
@@ -65,7 +70,8 @@ class SpineRLEnv(gym.Env):
 
 
     # Beschreibt den Belohnungsbereich: -1 bei Sicherheitsabbruch, 0 bei Zwischenschritten,
-    # positive Werte bis 1 bei regulärem Abschluss. Diese Angabe begrenzt die Werte nicht selbst.
+    # positive Werte bis 1 bei regulärem Abschluss. Die optionale Warte-Strafe erweitert
+    # die Untergrenze pro Schritt; diese Angabe begrenzt die Werte nicht selbst.
     reward_range = (-1.0, 1.0)
 
     def __init__(
@@ -90,6 +96,9 @@ class SpineRLEnv(gym.Env):
         max_simulation_time: float = 10_000.0,
         response_timeout: float = 120.0,
         include_debug_info: bool = True,
+        voluntary_wait_penalty: float = 0.0,
+        voluntary_wait_penalty_mode: str = "constant",
+        voluntary_wait_penalty_cap: int = 10,
     ):
 
 
@@ -98,6 +107,11 @@ class SpineRLEnv(gym.Env):
 
         if not isinstance(include_debug_info, bool):
             raise ValueError("include_debug_info muss True oder False sein.")
+        self.voluntary_wait_penalty = checked_voluntary_wait_penalty(voluntary_wait_penalty)
+        self.voluntary_wait_penalty_mode = checked_voluntary_wait_penalty_mode(voluntary_wait_penalty_mode)
+        self.voluntary_wait_penalty_cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
+        maximum_multiplier = self.voluntary_wait_penalty_cap if self.voluntary_wait_penalty_mode == "progressive" else 1
+        self.reward_range = (-1.0 - self._scaled_wait_penalty(maximum_multiplier), 1.0)
         
         for name, value in (
             ("max_simulation_time", max_simulation_time),
@@ -157,6 +171,7 @@ class SpineRLEnv(gym.Env):
         self._request: DecisionRequest | None = None
         self._observation = self.encoder.empty_observation()
         self._steps = 0
+        self._reset_training_reward_tracking()
         # Noch keine Episode gestartet; True bedeutet: keine laufende Episode. reset() setzt den Wert beim Start auf False.
         self._finished = True
         # Die RL-Umgebung ist nicht geschlossen und kann Episoden starten.
@@ -186,6 +201,7 @@ class SpineRLEnv(gym.Env):
         episode = _Episode(episode_seed)
         self._episode = episode
         self._steps = 0
+        self._reset_training_reward_tracking()
         self._finished = False
         self._request = None
         self._observation = self.encoder.empty_observation()
@@ -203,6 +219,7 @@ class SpineRLEnv(gym.Env):
         observation, _, terminated, truncated, info = self._next_transition()
         if terminated or truncated:
             raise RuntimeError("Die Episode endete vor der ersten Entscheidung: " + str(info.get("truncation_reason", "")))
+        info.update(self._training_reward_info(0.0, 0.0, False))
         return observation, info
 
     
@@ -220,12 +237,80 @@ class SpineRLEnv(gym.Env):
             raise ValueError("Eine ganze Kandidatennummer ist erforderlich.") from error
         if not self.action_space.contains(index) or not self._observation["candidates"]["mask"][index]:
             raise ValueError("Dieser Kandidatenindex ist für die aktuelle Entscheidung ungültig.")
+        # Nur die tatsächlich angebotenen, gültigen Alternativen dieser alten Anfrage zählen.
+        # Die Kandidaten und ihre Maske bleiben unverändert, auch bei aktivierter Strafe.
+        request = self._request
+        mask = self._observation["candidates"]["mask"]
+        voluntary_wait_chosen = (
+            request.candidates[index]["action_type"].startswith("wait_")
+            and any(
+                mask[candidate_index] and not candidate["action_type"].startswith("wait_")
+                for candidate_index, candidate in enumerate(request.candidates)
+            )
+        )
+        object_id = request.observation.current_object_id
+        if not isinstance(object_id, str):
+            raise ValueError("current_object_id muss für die objektbezogene Warte-Strafe ein String sein.")
+        # Betrachtet ausschließlich die externen Netzentscheidungen dieses Objekts.
+        # Andere Objekte und intern automatisch übernommene Aktionen verändern die Folge nicht.
+        wait_streak = self._voluntary_wait_streaks.get(object_id, 0) + 1 if voluntary_wait_chosen else 0
+        multiplier = 0
+        if voluntary_wait_chosen:
+            multiplier = min(wait_streak, self.voluntary_wait_penalty_cap) if self.voluntary_wait_penalty_mode == "progressive" else 1
+        # Vor dem Senden prüfen; ein nicht darstellbarer Betrag darf keine Aktion auslösen.
+        wait_penalty = self._scaled_wait_penalty(multiplier)
         self._steps += 1
         self._request = None
         # RL-Umgebung -> Simulation: den gewählten Kandidatenindex in die Antwortwarteschlange legen.
         self._episode.answers.put(index)
         # Wartet auf die nächste Entscheidung derselben Episode oder ihr Ende; startet keine neue Episode.
-        return self._next_transition()
+        observation, base_reward, terminated, truncated, info = self._next_transition()
+        # Erst eine erfolgreich empfangene Transition zählt, nicht eine ungültige
+        # Aktion, ein Simulationsfehler oder ein Kommunikations-Timeout.
+        reward = base_reward if wait_penalty == 0.0 else base_reward - wait_penalty
+        if wait_streak:
+            self._voluntary_wait_streaks[object_id] = wait_streak
+        else:
+            self._voluntary_wait_streaks.pop(object_id, None)
+        self.voluntary_wait_count += int(voluntary_wait_chosen)
+        self.episode_wait_penalty_units += multiplier
+        self.episode_wait_penalty += wait_penalty
+        self.episode_training_return += reward
+        info.update(self._training_reward_info(base_reward, wait_penalty, voluntary_wait_chosen, wait_streak, multiplier))
+        return observation, reward, terminated, truncated, info
+
+    def _scaled_wait_penalty(self, multiplier):
+        if multiplier == 0 or self.voluntary_wait_penalty == 0.0:
+            return 0.0
+        try:
+            amount = self.voluntary_wait_penalty * multiplier
+        except OverflowError as error:
+            raise ValueError("Die skalierte freiwillige Warte-Strafe muss endlich sein.") from error
+        if not math.isfinite(amount):
+            raise ValueError("Die skalierte freiwillige Warte-Strafe muss endlich sein.")
+        return amount
+
+    def _reset_training_reward_tracking(self):
+        self._voluntary_wait_streaks: dict[str, int] = {}
+        self.voluntary_wait_count = 0
+        self.episode_wait_penalty_units = 0
+        self.episode_wait_penalty = 0.0
+        self.episode_training_return = 0.0
+
+    def _training_reward_info(self, base_reward, wait_penalty, voluntary_wait_chosen, wait_streak=0, multiplier=0):
+        return {
+            "base_reward": base_reward,
+            "wait_penalty": wait_penalty,
+            "voluntary_wait_chosen": voluntary_wait_chosen,
+            "voluntary_wait_count": self.voluntary_wait_count,
+            "voluntary_wait_streak": wait_streak,
+            "wait_penalty_multiplier": multiplier,
+            "episode_wait_penalty_units": self.episode_wait_penalty_units,
+            "voluntary_wait_penalty_mode": self.voluntary_wait_penalty_mode,
+            "voluntary_wait_penalty_cap": self.voluntary_wait_penalty_cap,
+            "episode_wait_penalty": self.episode_wait_penalty,
+            "episode_training_return": self.episode_training_return,
+        }
 
     
     

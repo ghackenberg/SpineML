@@ -309,6 +309,7 @@ class SpineActionGenerator(ActionGenerator):
         extra_payload: dict | None = None,
         *,
         current_time: float,
+        observation: PolicyObservation | None = None,
     ) -> list[dict]:
         actions = []
         if extra_payload is None:
@@ -323,11 +324,50 @@ class SpineActionGenerator(ActionGenerator):
                 ),
             }
             payload.update(extra_payload)
-            actions.append({
+            action = {
                 "action_type": action_type,
                 "payload": payload,
-            })
+            }
+            if observation is None or self._robot_pick_has_current_unload(observation, job):
+                actions.append(action)
         return actions
+
+    def _robot_pick_has_current_unload(self, observation: PolicyObservation, job: dict) -> bool:
+        """Nimmt nur Jobs auf, für die das geladene Objekt jetzt ein reguläres Ablageziel hätte.
+
+        Die vorhandene Place-Erzeugung bleibt allein für Route und Kapazität zuständig.
+        Diese Prüfung reserviert kein künftiges Ziel und garantiert keine Deadlockfreiheit.
+        """
+        snapshot = observation.simulation_configuration_snapshot
+        current_state = self.current_state(observation)
+        object_type = current_state["object_type"]
+        if object_type not in ("main_robot", "corridor_arm_robot"):
+            return True
+        job_id = self.job_id(job)
+        full_job = snapshot["simulation_object_states_by_id"].get(job_id, {})
+        loaded_job = dict(full_job)
+        loaded_job.update(job)
+        loaded_state = dict(current_state)
+        loaded_state.update({
+            "current_job_id": job_id,
+            "current_job_summary": loaded_job,
+            "current_job_processing_state": loaded_job.get("processing_state"),
+            "current_job_general_state": loaded_job.get("general_state"),
+            "current_job_selected_operation_id": loaded_job.get("selected_operation_id"),
+            "current_job_selected_machine_id": loaded_job.get("selected_machine_id"),
+            "current_job_defect_operation_id": loaded_job.get("defect_operation_id"),
+            "current_job_defect_machine_id": loaded_job.get("defect_machine_id"),
+            "load_state": "loaded", "is_loaded": True, "is_empty": False,
+        })
+        hypothetical = dict(snapshot)
+        hypothetical_states = dict(snapshot["simulation_object_states_by_id"])
+        hypothetical_states[observation.current_object_id] = loaded_state
+        hypothetical["simulation_object_states_by_id"] = hypothetical_states
+        loaded_observation = PolicyObservation(hypothetical, observation.current_object_id)
+        place_actions = (self.create_main_robot_place_actions(loaded_observation)
+                         if object_type == "main_robot"
+                         else self.create_corridor_arm_robot_place_actions(loaded_observation))
+        return any(not action["action_type"].startswith("wait_") for action in place_actions)
 
 
     # Prüft, ob die Maschine frei ist und beide Puffer Platz haben.
@@ -658,6 +698,7 @@ class SpineActionGenerator(ActionGenerator):
                 "storage_out_time": current_state["storage_out_time"],
             },
             current_time=current_time,
+            observation=observation,
         ))
 
         for corridor_index, corridor_storage in enumerate(current_state["corridor_storages"]):
@@ -671,6 +712,7 @@ class SpineActionGenerator(ActionGenerator):
                     "storage_out_time": self.model(observation)["corridors_by_id"][corridor_storage["corridor_id"]]["storage_out_time"],
                 },
                 current_time=current_time,
+                observation=observation,
             ))
 
         actions.extend(self.create_main_robot_wait_actions(observation))
@@ -857,6 +899,7 @@ class SpineActionGenerator(ActionGenerator):
                 "storage_out_time": current_state["storage_out_time"],
             },
             current_time=current_time,
+            observation=observation,
         ))
 
         for machine_index, machine_storage in enumerate(current_state["machine_storages"]):
@@ -869,6 +912,7 @@ class SpineActionGenerator(ActionGenerator):
                     "machine_index": machine_index,
                 },
                 current_time=current_time,
+                observation=observation,
             ))
 
         actions.extend(self.create_corridor_arm_robot_wait_actions(observation))

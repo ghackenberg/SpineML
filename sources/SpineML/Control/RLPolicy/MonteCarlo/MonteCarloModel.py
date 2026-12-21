@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Mapping
 import json
 import math
+from numbers import Real
 from pathlib import Path
 
 from gymnasium import spaces
@@ -69,6 +71,8 @@ class MonteCarloModel:
         *,
         network_schema: dict,
         learning_rate: float = 0.0001,
+        gamma: float = 1.0,
+        baseline_mode: str = "none",
         batch_size: int = 64,
         episodes_per_update: int = 4,
         device: str = "cuda",
@@ -98,6 +102,22 @@ class MonteCarloModel:
         if not math.isfinite(learning_rate) or learning_rate <= 0:
             raise ValueError("learning_rate muss endlich und positiv sein.")
         self.learning_rate = float(learning_rate)
+        # Wertet spätere Belohnungen pro Entscheidung ab; 1 lässt sie unverändert.
+        if isinstance(gamma, bool) or not isinstance(gamma, Real) or not 0 < gamma <= 1:
+            raise ValueError("gamma muss endlich und größer als 0 sowie höchstens 1 sein.")
+        self.gamma = float(gamma)
+        if not math.isfinite(self.gamma) or self.gamma <= 0:
+            raise ValueError("gamma muss endlich und größer als 0 sowie höchstens 1 sein.")
+        if not isinstance(baseline_mode, str) or baseline_mode not in ("none", "past-episode-mean"):
+            raise ValueError("baseline_mode muss 'none' oder 'past-episode-mean' sein.")
+        if baseline_mode != "none" and self.gamma != 1.0:
+            raise ValueError("Die Episodenmittel-Baseline ist nur für gamma=1 vorgesehen.")
+        self.baseline_mode = baseline_mode
+        self.baseline_episode_count = 0
+        self.baseline_return_sum = 0.0
+        self._pending_episode_returns = []
+        self._active_collection_baseline = None
+        self.last_learning_signal = {}
 
         self.device = _cuda_device(device)
         self.seed = seed
@@ -185,6 +205,14 @@ class MonteCarloModel:
             raise TypeError("resume muss True oder False sein.")
         if not self.environment_creators:
             raise ValueError("Zum Training werden Simulationsumgebungen benötigt.")
+        if self.baseline_mode != "none":
+            from ..Shared.VoluntaryWaitPenalty import checked_voluntary_wait_penalty
+
+            for creator in self.environment_creators:
+                configuration = getattr(creator, "env_config", None)
+                if isinstance(configuration, Mapping) and checked_voluntary_wait_penalty(
+                        configuration.get("voluntary_wait_penalty", 0.0)) > 0:
+                    raise ValueError("Die terminale Episodenmittel-Baseline unterstützt keine Warte-Zwischenstrafen; baseline_mode='none' verwenden.")
         if resume and not self._loaded_training_checkpoint:
             raise ValueError("Zum Fortsetzen wird ein vollständiger Trainingscheckpoint benötigt.")
         if not resume and (self.episodes_collected or self._loaded_training_checkpoint):
@@ -193,6 +221,8 @@ class MonteCarloModel:
             raise ValueError("Das gesamte Episodenziel darf beim Fortsetzen nicht verkleinert werden.")
         if len(self.worker_episode_counts) != len(self.environment_creators):
             raise ValueError("Die Worker-Anzahl muss zum Trainingscheckpoint passen.")
+        if self._pending_episode_returns or self._active_collection_baseline is not None:
+            raise RuntimeError("Eine unvollständige Baseline-Sammlung benötigt einen früheren Trainingscheckpoint.")
         self.total_episodes = total_episodes
 
         self.algorithm = create_algorithm(self)
@@ -224,8 +254,10 @@ class MonteCarloModel:
                 )
 
                 self._checkpoint_boundary = False
+                self._active_collection_baseline = self.baseline_state["value"] if self.baseline_mode != "none" else None
                 statistics = trainer.execute_epoch()
                 self._update_training_statistics(statistics)
+                self._commit_baseline_collection()
                 self.collections_completed += 1
                 self._checkpoint_boundary = True
                 if checkpoint_callback is not None:
@@ -250,6 +282,13 @@ class MonteCarloModel:
         if length != int(info["decision_count"]):
             raise RuntimeError("Die gespeicherten Entscheidungseinträge stimmen nicht mit der Episode überein; es wurde nicht trainiert.")
 
+        if self.baseline_mode != "none":
+            rewards = np.asarray(episode_batch.rew, dtype=np.float64).reshape(-1)
+            if (len(rewards) != length or not np.isfinite(rewards).all()
+                    or np.any(rewards[:-1] != 0) or not -1 <= rewards[-1] <= 1):
+                raise ValueError("Die Episodenmittel-Baseline benötigt ausschließlich eine endliche Endbelohnung in [-1, 1].")
+            self._pending_episode_returns.append(float(rewards[-1]))
+
         self.episodes_collected += 1
         self.num_timesteps += length
         self.worker_pids.add(int(info["worker_pid"]))
@@ -266,6 +305,52 @@ class MonteCarloModel:
             self.completed_episodes += 1
             self.completed_global_cost_sum += float(info["global_cost"])
 
+
+    @property
+    def baseline_state(self):
+        value = self.baseline_return_sum / self.baseline_episode_count if self.baseline_episode_count else 0.0
+        return {"episode_count": self.baseline_episode_count, "return_sum": self.baseline_return_sum,
+                "value": value}
+
+    @property
+    def return_baseline_value(self):
+        if self._active_collection_baseline is not None:
+            return self._active_collection_baseline
+        return self.baseline_state["value"]
+
+    def _commit_baseline_collection(self):
+        if self.baseline_mode == "none":
+            return
+        count = len(self._pending_episode_returns)
+        if not count or self.baseline_episode_count + count != self.episodes_collected:
+            raise RuntimeError("Die vergangenen Episoden und der neue Baseline-Fortschritt sind unstimmig.")
+        # Erst nach sämtlichen Adam-Schritten: aktuelle Episoden beeinflussen nur die nächste Sammlung.
+        self.baseline_return_sum += math.fsum(self._pending_episode_returns)
+        self.baseline_episode_count += count
+        self._pending_episode_returns.clear()
+        self._active_collection_baseline = None
+
+    def _restore_baseline_state(self, state):
+        if state is None:
+            if self.baseline_mode != "none":
+                raise ValueError("Im Trainingscheckpoint fehlt der Baseline-Zustand.")
+            return
+        if not isinstance(state, dict):
+            raise ValueError("Ungültiger Baseline-Zustand im Trainingscheckpoint.")
+        count, total = state.get("episode_count"), state.get("return_sum")
+        expected = self.episodes_collected if self.baseline_mode != "none" else 0
+        if (isinstance(count, bool) or not isinstance(count, int) or count < 0
+                or count != expected or isinstance(total, bool) or not isinstance(total, Real)
+                or abs(total) > count + 1e-8 or not math.isfinite(total)):
+            raise ValueError("Ungültige Baseline-Zähler im Trainingscheckpoint.")
+        if count != expected or (not count and total != 0):
+            raise ValueError("Baseline-Zähler und Episodenfortschritt widersprechen sich.")
+        value = total / count if count else 0.0
+        if ("value" in state and (isinstance(state["value"], bool)
+                or not isinstance(state["value"], Real) or not math.isfinite(state["value"])
+                or not math.isclose(state["value"], value, rel_tol=1e-12, abs_tol=1e-12))):
+            raise ValueError("Gespeicherter Baseline-Wert und Baseline-Zähler widersprechen sich.")
+        self.baseline_episode_count, self.baseline_return_sum = count, float(total)
 
 
 
@@ -288,6 +373,9 @@ class MonteCarloModel:
         """Sichert den vollständigen Lernstand nur zwischen fertigen Sammel-/Lernphasen."""
         if not self._checkpoint_boundary or self.algorithm is None:
             raise RuntimeError("Trainingscheckpoints sind nur nach vollständig gelernten Sammlungen erlaubt.")
+        if (self._pending_episode_returns or self._active_collection_baseline is not None or (self.baseline_mode != "none"
+                and self.baseline_episode_count != self.episodes_collected)):
+            raise RuntimeError("Vor der Trainingssicherung muss die Baseline-Sammlung vollständig abgeschlossen sein.")
         torch.save({
             "checkpoint_type": "monte_carlo_training", "checkpoint_version": 1,
             "format_version": 6, "algorithm": "TianshouREINFORCE",
@@ -298,6 +386,9 @@ class MonteCarloModel:
             "action_count": int(self.action_space.n),
             "embedding_dim": self.policy.embedding_dim, "hidden_dim": self.policy.hidden_dim,
             "learning_rate": self.learning_rate, "batch_size": self.batch_size,
+            "gamma": self.gamma,
+            "baseline_mode": self.baseline_mode, "baseline_state": self.baseline_state,
+            "last_learning_signal": deepcopy(self.last_learning_signal),
             "episodes_per_update": self.episodes_per_update, "seed": self.seed,
             "policy_state": self.policy.state_dict(),
             "optimizer_state": self.algorithm.optim.state_dict(),
@@ -358,6 +449,8 @@ class MonteCarloModel:
             _restore_space(checkpoint["observation_space"]), spaces.Discrete(checkpoint["action_count"]),
             environment_creators=creators, network_schema=checkpoint["network_schema"],
             learning_rate=checkpoint["learning_rate"], batch_size=checkpoint["batch_size"],
+            gamma=checkpoint.get("gamma", 1.0),
+            baseline_mode=checkpoint.get("baseline_mode", "none"),
             episodes_per_update=checkpoint["episodes_per_update"], seed=checkpoint["seed"],
             embedding_dim=checkpoint["embedding_dim"], hidden_dim=checkpoint["hidden_dim"], device=str(device),
         )
@@ -373,6 +466,12 @@ class MonteCarloModel:
             raise ValueError("Der Trainingscheckpoint enthält nichtendliche Kennzahlen.")
         model.worker_pids = set(statistics["worker_pids"])
         model.worker_episode_counts = list(counts)
+        model._restore_baseline_state(checkpoint.get("baseline_state"))
+        signal = checkpoint.get("last_learning_signal", {})
+        if not isinstance(signal, dict) or any(isinstance(value, bool) or not isinstance(value, Real)
+                                             or not math.isfinite(value) for value in signal.values()):
+            raise ValueError("Ungültiges Baseline-Lernprotokoll im Trainingscheckpoint.")
+        model.last_learning_signal = deepcopy(signal)
         model._resume_optimizer_state = checkpoint["optimizer_state"]
         model._resume_random_state = checkpoint["random_state"]
         model.algorithm = create_algorithm(model)
@@ -394,6 +493,8 @@ class MonteCarloModel:
             "action_count": int(self.action_space.n),
             "embedding_dim": self.policy.embedding_dim,
             "hidden_dim": self.policy.hidden_dim,
+            "gamma": self.gamma,
+            "baseline_mode": self.baseline_mode,
             "policy_state": self.policy.state_dict(),
         }, Path(path))
 
@@ -414,6 +515,8 @@ class MonteCarloModel:
             spaces.Discrete(checkpoint["action_count"]),
             network_schema=checkpoint["network_schema"],
             device=str(device), seed=seed,
+            gamma=checkpoint.get("gamma", 1.0),
+            baseline_mode=checkpoint.get("baseline_mode", "none"),
             embedding_dim=checkpoint["embedding_dim"],
             hidden_dim=checkpoint["hidden_dim"],
         )

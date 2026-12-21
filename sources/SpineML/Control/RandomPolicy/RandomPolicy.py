@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 
 from ..ActionGeneration.ActionGenerator import SpineActionGenerator
+from ..ActionGeneration.FlowSafety import copy_snapshot_for_decision, reserve_destination_in_snapshot
 from ...SimulationInterface.InterfaceTypes import (
     ActionGenerator,
     Policy,
@@ -30,7 +31,7 @@ class RandomPolicy(Policy):
         self.action_generator = action_generator
 
     def make_decision(self, observation: PolicyObservation) -> PolicyDecision:
-        snapshot = observation.simulation_configuration_snapshot
+        snapshot = copy_snapshot_for_decision(observation.simulation_configuration_snapshot)
         selected_actions: list[SelectedObjectAction] = []
         selected_job_ids: set[str] = set()
 
@@ -75,6 +76,7 @@ class RandomPolicy(Policy):
                 payload["queue_priority"] = 0.0
                 selected_job_ids.add(payload["selected_job_id"])
 
+            reserve_destination_in_snapshot(snapshot, action["action_type"], payload)
             selected_actions.append(
                 SelectedObjectAction(object_id, action["action_type"], payload)
             )

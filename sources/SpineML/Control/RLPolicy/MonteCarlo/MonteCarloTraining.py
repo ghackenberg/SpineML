@@ -4,6 +4,8 @@ import os
 from time import perf_counter
 
 import gymnasium as gym
+import math
+import numpy as np
 import torch
 from tianshou.algorithm.modelfree.reinforce import DiscreteActorPolicy, Reinforce
 from tianshou.algorithm.optim import AdamOptimizerFactory
@@ -65,6 +67,37 @@ class CompleteEpisodeCollector(Collector):
         return statistics
 
 
+class PastEpisodeBaselineReinforce(Reinforce):
+    """Subtrahiert nur einen festen Vergleichswert aus früheren Sammlungen."""
+
+    def __init__(self, *, baseline_value, report_signal, **kwargs):
+        super().__init__(**kwargs)
+        self._baseline_value = baseline_value
+        self._report_signal = report_signal
+
+    def _preprocess_batch(self, batch, buffer, indices):
+        batch = super()._preprocess_batch(batch, buffer, indices)
+        baseline = float(self._baseline_value())
+        raw = np.asarray(batch.returns).copy()
+        if not len(raw) or not np.isfinite(raw).all() or not math.isfinite(baseline):
+            raise ValueError("Die Return-Baseline benötigt endliche, nichtleere Lernsignale.")
+        advantage = raw - baseline
+        batch.raw_returns = raw
+        batch.advantages = advantage
+        # Tianshous unveränderter REINFORCE-Loss liest dieses Feld als Lerngewicht.
+        batch.returns = advantage
+        self._report_signal({
+            "baseline_used": baseline, "transitions": int(raw.size),
+            "raw_return_mean": float(raw.mean()), "raw_return_min": float(raw.min()),
+            "raw_return_max": float(raw.max()), "raw_return_std": float(raw.std()),
+            "advantage_mean": float(advantage.mean()), "advantage_std": float(advantage.std()),
+            "advantage_min": float(advantage.min()), "advantage_max": float(advantage.max()),
+            "positive": int((advantage > 0).sum()), "negative": int((advantage < 0).sum()),
+            "zero": int((advantage == 0).sum()),
+        })
+        return batch
+
+
 def create_algorithm(model):
     # Die Tianshou-Hülle macht unser Actor-Netz zu einer RL-Policy mit den Methoden für REINFORCE-Training und stochastische Aktionsauswahl (Exploration).
     policy = DiscreteActorPolicy(
@@ -75,11 +108,18 @@ def create_algorithm(model):
 
     # Konfiguriert das Lernverfahren: REINFORCE berechnet den Loss, PyTorch dessen Gradienten und Adam passt damit Gewichte und Bias an; die Lernrate skaliert die Anpassung.
     # Diese Berechnungen erfolgen erst später beim Lernen, nicht beim Erstellen dieses Objekts.
-    return Reinforce(
+    algorithm_class = Reinforce
+    options = {}
+    if model.baseline_mode == "past-episode-mean":
+        algorithm_class = PastEpisodeBaselineReinforce
+        options = {"baseline_value": lambda: model.return_baseline_value,
+                   "report_signal": lambda signal: setattr(model, "last_learning_signal", signal)}
+    return algorithm_class(
         policy=policy,
-        gamma=1.0,
+        gamma=model.gamma,
         return_standardization=False,
         optim=AdamOptimizerFactory(lr=model.learning_rate),
+        **options,
     )
 
 

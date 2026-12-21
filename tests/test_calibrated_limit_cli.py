@@ -102,6 +102,9 @@ class CalibratedLimitCliTests(unittest.TestCase):
         self.assertEqual(setup.calibrate_references.call_args.args[1], list(range(31, 41)))
         self.assertEqual(setup.build_training_context.call_args.args[2], {
             "max_simulation_time": 600.0, "response_timeout": 120.0,
+            "voluntary_wait_penalty": 0.0,
+            "voluntary_wait_penalty_mode": "constant",
+            "voluntary_wait_penalty_cap": 10,
         })
         train.assert_called_once()
         trained_args, context, baseline, _ = train.call_args.args

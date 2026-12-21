@@ -8,6 +8,11 @@ Der RL-Trainingspfad verwendet **Monte Carlo mit Tianshou REINFORCE**.
 
 Die [Trainingsanleitung](docs/training/NEW_PC_SETUP.md) beschreibt den Start mit neuen Gewichten.
 
+Für den geplanten neuen Lauf auf einem anderen PC: zuerst die
+[Übergabe für den nächsten Chat – 1.000 Monte-Carlo-Episoden](docs/training/NEXT_CHAT_MC1000.md)
+lesen. Sie enthält feste Parameter, den tatsächlichen Pilotstand sowie die
+noch zu ergänzende Episodenprotokollierung und 100er-Zwischenprüfungen.
+
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
   wählt Aktionen; die Simulation führt diese aus.
@@ -2937,6 +2942,26 @@ Das ist **keine Monte-Carlo-Q-Control** mit Q-Schätzung, Policy Evaluation,
 Policy Improvement und Epsilon-Greedy. Es gibt keinen Critic, keine Q-Targets
 und kein erneutes Lernen aus alten Replay-Episoden.
 
+Die folgenden Standarddarstellungen verwenden `gamma=1.0`, wie auch das
+gespeicherte Modell MC201. Für getrennte Entwicklungsversuche ist Gamma nun
+über `--gamma` einstellbar. Der [kontrollierte Gamma-Vergleich](docs/training/GAMMA_COMPARISON.md)
+beschreibt identische Startgewichte, getrennte Entwicklungs-Seeds und die
+Prüfung beider Auswahlmodi. Ein kurzer Vorversuch ist kein Nachweis besserer Endqualität.
+
+Für einen getrennten Versuch mit `gamma=1` gibt es außerdem eine optionale
+[Return-Lernbaseline](docs/training/BASELINE_COMPARISON.md). Sie vergleicht den
+Return mit dem Mittelwert früherer Trainingsepisoden; sie ändert weder die
+Produktionsbelohnung noch die Heuristik-Zeitreferenzen. Standard und MC201
+verwenden weiterhin `--baseline-mode none`.
+
+Ein weiterer, standardmäßig ausgeschalteter Versuch ist der
+[Reward-Abzug bei freiwilligem Warten](docs/training/VOLUNTARY_WAIT_PENALTY.md):
+`--voluntary-wait-penalty` bestraft eine gewählte Warteaktion nur, wenn
+zugleich ein gültiger Nicht-Warten-Kandidat angeboten wird. Warten bleibt
+erlaubt. Im [progressiven Modus](docs/training/PROGRESSIVE_WAIT_PENALTY.md)
+steigt der Abzug bei wiederholtem freiwilligem Warten desselben Objekts
+bis zu einer Obergrenze. Dieser Abzug ändert den Trainingsreward, nicht die globalen Kosten.
+
 ```mermaid
 flowchart TD
     A["Aktueller Actor wählt gültige Kandidaten"]
@@ -2963,7 +2988,7 @@ Episoden_pro_Lernphase = 4          # --episodes-per-update
 Worker = 4                         # --workers
 Minibatchgröße = 64                 # --batch-size
 Lernrate = 0.0001                   # --learning-rate
-gamma = 1
+gamma = 1                         # --gamma; Standard ohne zeitliche Abwertung
 Gesammelte_Episoden = 0
 
 Actor-Netz mit zufälligen Parametern erstellen
@@ -3098,6 +3123,14 @@ die Fabrik gerade bereitstellt.
 **Wichtig:** Ein `step()` kann bei uns zunächst nur die nächste Auswahl für
 denselben Snapshot zurückgeben. Die zuvor gewählte Aktion ist dann vorgemerkt,
 aber noch nicht ausgeführt.
+
+**Schutz vor den untersuchten Pufferblockaden:** Der gemeinsame Generator
+bietet einem Roboter eine Aufnahme nur an, wenn er den Job im aktuellen
+Zustand anschließend regulär ablegen könnte. Bereits zugesagte Lieferungen
+belegen außerdem einen freien Zielplatz, auch solange der Roboter noch
+unterwegs ist. Das gilt für Monte Carlo, Heuristik und Zufallssteuerung.
+Es verhindert nicht jede denkbare Blockade; die Regeln und ihre Grenzen
+stehen unter [Pufferabsicherung](docs/training/FLOW_SAFETY.md).
 
 Für die Auswahl braucht das Netz Zahlen. Der
 [Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py) ist
@@ -3648,7 +3681,7 @@ Ein `step()` kann zunächst die nächste Auswahl für denselben Snapshot liefern
 Die zuvor gewählte Aktion ist dann erst vorgemerkt. Salabim führt die Aktionen
 aus, nachdem die Policy ihre Auswahl für die wartenden Objekte fertig hat.
 
-Während die Episode noch läuft, gibt die Umgebung den Reward `0` zurück.
+Ohne den optionalen Warteabzug gibt die Umgebung während der Episode den Reward `0` zurück.
 Erst am Episodenende berechnet
 [`RLReward`](sources/SpineML/Control/RLPolicy/Shared/RLReward.py) die
 Endbelohnung. Es verwendet dieselben globalen Bewertungsgewichte und
@@ -3659,6 +3692,19 @@ Zeitreferenzen wie der Vergleich mit der Heuristik.
 | Die Episode läuft weiter. | `0` |
 | Alle Jobprozesse sind beendet. | `1 / (1 + global_cost)` |
 | Das Simulationszeitlimit ist erreicht und Jobs sind noch unfertig. | `-1` |
+
+Die Tabelle beschreibt die Basisbelohnung. Bei aktiviertem
+`--voluntary-wait-penalty` wird zusätzlich ein Abzug berechnet, wenn
+das Netz Warten statt einer ebenfalls gültigen Nicht-Warten-Aktion wählt.
+Im Modus `constant` ist es der Grundbetrag; im Modus `progressive` wird er
+mit der begrenzten Wartefolge desselben Objekts multipliziert.
+Das gilt auch beim letzten Schritt. Erzwungenes Warten bleibt straffrei.
+Basisbelohnung, Warteabzug und tatsächlich gelernter Return werden getrennt
+in den Abschlussinfos bereitgestellt; siehe
+[Warteversuch](docs/training/VOLUNTARY_WAIT_PENALTY.md).
+Eine dauerhafte Protokollierung jeder Trainingsepisode ist im normalen
+Trainingspfad noch zu ergänzen, wie in der
+[Übergabe für den nächsten Chat](docs/training/NEXT_CHAT_MC1000.md) beschrieben.
 
 `global_cost` ist die gewichtete Gesamtbewertung des Produktionslaufs.
 Niedrigere Kosten ergeben eine höhere Endbelohnung:
@@ -3802,6 +3848,11 @@ Simulation. `monte-carlo` ist das voreingestellte Verfahren.
 | `--episodes-per-update` | `min(workers, episodes)` | Erst so viele neue Episoden insgesamt sammeln, dann daraus lernen. |
 | `--batch-size` | `64` | Gewünschte Eintragszahl pro Lern-Minibatch für einen Adam-Schritt. Ein Eintrag gehört zu einer Entscheidung, nicht zu einer ganzen Episode. |
 | `--learning-rate` | `0.0001` | Lernrate: Sie skaliert Adams Änderungen an den Netzgewichten. |
+| `--gamma` | `1.0` | Gewichtung späterer Belohnungen pro Entscheidung: `1` unverändert, kleinere positive Werte diskontieren. Gamma-Vergleiche sind getrennte Entwicklungsversuche. |
+| `--baseline-mode` | `none` | Optionaler Lernversuch: `past-episode-mean` zieht bei Gamma 1 den Mittelwert früherer Episoden vom Return ab. Nicht mit der Heuristik-Baseline für Zeitreferenzen verwechseln. |
+| `--voluntary-wait-penalty` | `0.0` | Grundbetrag für gewähltes Warten trotz gültiger Nicht-Warten-Alternative. Nur mit `--baseline-mode none`; globale Kosten bleiben unverändert. |
+| `--voluntary-wait-penalty-mode` | `constant` | `progressive` erhöht den Abzug bei wiederholtem freiwilligem Warten desselben Objekts. Eine Nicht-Warten-Entscheidung setzt dessen Folge zurück. |
+| `--voluntary-wait-penalty-cap` | `10` | Höchster Multiplikator im progressiven Modus: `1×, 2×, …, 10×` Grundbetrag. Siehe [progressive Warte-Strafe](docs/training/PROGRESSIVE_WAIT_PENALTY.md). |
 | `--seed` | `0` | Zufallsstartwert für das Lernen und die Aktionsauswahl. |
 | `--max-simulation-time` | automatisch | Simulierte Stunden pro Episode begrenzen. Ein ausdrücklich gesetzter positiver Wert ersetzt die Kalibrierung. |
 | `--limit-safety-factor` | `2.0` | Reservefaktor der automatischen Zeitgrenze; er muss größer als 1 sein. |

@@ -42,6 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Optionaler lokaler Pfad derselben Fabrikdatei; SHA256 muss übereinstimmen.")
     parser.add_argument("--seeds", type=seed_int, nargs="+",
                         help="Standard: evaluation_seeds aus dem Manifest.")
+    parser.add_argument("--policy-seed", type=seed_int,
+                        help="Unabhängiger Zufallsstartwert für die stochastische Netzauswahl; "
+                             "Standard: jeweils der Simulations-Seed. Argmax zieht keine Aktion zufällig.")
     parser.add_argument("--trace-decisions", type=positive_int, default=100,
                         help="Maximale Entscheidungen je Diagnosepräfix (Standard: 100).")
     parser.add_argument("--modes", choices=("argmax", "sampling"), nargs="+",
@@ -82,12 +85,14 @@ def _check_output_directory(output: Path, run_directory: Path) -> None:
 
 def build_plan(run_dir: Path, output_dir: Path, *, model: Path | None = None,
                seeds: list[int] | None = None, trace_decisions: int = 100,
-               modes: list[str] | None = None) -> dict:
+               modes: list[str] | None = None, policy_seed: int | None = None) -> dict:
     """Schreibfreier Vorabcheck mit ausschließlich der Python-Standardbibliothek."""
     directory, output = run_dir.resolve(), output_dir.resolve()
     _check_output_directory(output, directory)
     if isinstance(trace_decisions, bool) or not isinstance(trace_decisions, int) or trace_decisions < 1:
         raise ValueError("Die Anzahl der Trace-Entscheidungen muss positiv sein.")
+    if policy_seed is not None:
+        policy_seed = _seeds([policy_seed], "Policy")[0]
     modes = ["argmax", "sampling"] if modes is None else list(modes)
     if not modes or any(mode not in ("argmax", "sampling") for mode in modes):
         raise ValueError("Mindestens ein Modus aus argmax und sampling ist erforderlich.")
@@ -150,6 +155,8 @@ def build_plan(run_dir: Path, output_dir: Path, *, model: Path | None = None,
             "manifest_sha256": sha256(manifest_path), "checkpoint": checkpoint,
             "checkpoint_sha256_before": sha256(checkpoint), "model": selected_model,
             "factory_sha256": factory_hash, "test_seeds": selected_seeds,
+            "policy_seed": policy_seed,
+            "policy_seed_mode": "simulation_seed" if policy_seed is None else "independent",
             "modes": modes, "trace_decisions": trace_decisions}
 
 
@@ -218,12 +225,19 @@ def run_trace(plan: dict) -> dict:
                     raise ValueError("Beobachtungs- oder Aktionsraum passt nicht zum Checkpoint.")
                 if network.network_schema != environment.encoder.network_schema:
                     raise ValueError("Die gespeicherte Feldzuordnung passt nicht zum aktuellen Encoder.")
-                trace_file = output / f"{mode}_seed{seed}.jsonl"
+                requested_policy_seed = plan.get("policy_seed")
+                effective_policy_seed = seed if requested_policy_seed is None else requested_policy_seed
+                suffix = "" if requested_policy_seed is None else f"_policy{requested_policy_seed}"
+                trace_file = output / f"{mode}_seed{seed}{suffix}.jsonl"
+                policy_options = {} if requested_policy_seed is None else {"policy_seed": requested_policy_seed}
                 with trace_file.open("x", encoding="utf-8") as stream:
                     result = runtime.trace_prefix(network, environment, seed,
                                                   deterministic=mode == "argmax",
-                                                  trace_decisions=plan["trace_decisions"], stream=stream)
-                result = {**result, "trace_file": trace_file.name}
+                                                  trace_decisions=plan["trace_decisions"], stream=stream,
+                                                  **policy_options)
+                result = {**result, "policy_seed": effective_policy_seed,
+                          "policy_seed_mode": plan.get("policy_seed_mode", "simulation_seed"),
+                          "trace_file": trace_file.name}
                 results.append(result)
                 print(f"Trace {mode}, Seed {seed}: Diagnosepräfix mit {result['decisions']} Entscheidungen; "
                       f"Warten={result['wait_selections']}, Nicht-Warten={result['non_wait_selections']}.", flush=True)
@@ -238,6 +252,10 @@ def run_trace(plan: dict) -> dict:
               "checkpoint_sha256_after": checkpoint_after, "manifest_sha256": plan["manifest_sha256"],
               "factory_model": str(model_path), "factory_sha256": plan["factory_sha256"],
               "test_seeds": plan["test_seeds"], "modes": plan["modes"],
+              "policy_seed": plan.get("policy_seed"),
+              "policy_seed_mode": plan.get("policy_seed_mode", "simulation_seed"),
+              "policy_seed_semantics": "Der Policy-Seed bestimmt den Zufallsstrom der stochastischen "
+                                       "Netzauswahl, nicht den Simulationszufall; Argmax zieht keine Aktion zufällig.",
               "trace_decisions": plan["trace_decisions"], "results": results,
               "elapsed_seconds": perf_counter() - started_at}
     with (output / "summary.json").open("x", encoding="utf-8") as stream:
@@ -251,7 +269,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         plan = build_plan(args.run_dir, args.output_dir, model=args.model, seeds=args.seeds,
-                          trace_decisions=args.trace_decisions, modes=args.modes)
+                          trace_decisions=args.trace_decisions, modes=args.modes, policy_seed=args.policy_seed)
         run_trace(plan)
     except (OSError, ValueError, TypeError, KeyError, ImportError) as error:
         parser.error(str(error))

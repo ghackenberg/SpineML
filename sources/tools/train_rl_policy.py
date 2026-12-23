@@ -161,8 +161,8 @@ def parse_arguments():
              "Standard: 0.0 (deaktiviert); nicht mit --baseline-mode past-episode-mean kombinieren.",
     )
     common.add_argument(
-        "--voluntary-wait-penalty-mode", choices=("constant", "progressive"), default="constant",
-        help="constant: jede freiwillige Wartewahl kostet den Grundbetrag. progressive: wiederholtes freiwilliges Warten "
+        "--voluntary-wait-penalty-mode", choices=("constant", "progressive", "logarithmic"), default="constant",
+        help="logarithmic: Grundbetrag mal min(cap, log2(1 + produktive Aktionen)). constant: jede freiwillige Wartewahl kostet den Grundbetrag. progressive: wiederholtes freiwilliges Warten "
              "desselben Objekts kostet 1x, 2x, ... bis zur Obergrenze; Nicht-Warten und Episodenstart setzen die Serie zurück. "
              "Standard: constant; nur bei positivem --voluntary-wait-penalty wirksam.",
     )
@@ -208,11 +208,21 @@ def parse_arguments():
              "Standard: 1.0; kleinere Werte kennzeichnen einen gesonderten Trainingsversuch.",
     )
     monte_carlo.add_argument(
-        "--baseline-mode", choices=("none", "past-episode-mean"), default="none",
-        help="Optionale REINFORCE-Return-Baseline: past-episode-mean verwendet nur den Mittelwert "
+        "--baseline-mode", choices=("none", "past-episode-mean", "past-total-return"), default="none",
+        help="past-total-return mittelt alle bisher abgeschlossenen Episodenreturns inklusive Zwischenrewards. past-episode-mean verwendet nur den Mittelwert "
              "der vor der aktuellen Sammlung abgeschlossenen Trainingsepisoden und benötigt --gamma 1. Standard: none. "
              "Unabhängig von den Standardheuristik-Läufen für die Zeitreferenzen.",
     )
+    monte_carlo.add_argument("--stop-after", type=positive_int,
+        help="Nach dieser Gesamtzahl gelernter Episoden an einer Sammlungsgrenze pausieren.")
+    monte_carlo.add_argument("--training-wait-weight", type=nonnegative_float,
+        help="Endreward 1/(1+Trainingskosten) mit diesem Gewicht für die freiwillige Wartequote.")
+    monte_carlo.add_argument("--mask-wait", action="store_true",
+        help="Warten bei gültigen produktiven Alternativen in Training und Anwendung ausschließen.")
+    monte_carlo.add_argument("--two-head", action="store_true",
+        help="Separate Entscheidung für Warten und bedingte Aktionsauswahl trainieren.")
+    monte_carlo.add_argument("--development-every", type=positive_int,
+        help="Episoden- und Sammlungshistorie sowie feste Entwicklungsprüfungen im Abstand N Episoden (Seeds 41/42).")
     if resume_manifest is not None:
         parser.set_defaults(**resume_manifest["training_settings"])
         parser.set_defaults(
@@ -222,9 +232,16 @@ def parse_arguments():
 
     # Liest alle Argumente ein und speichert ihre Werte in args.
     args = parser.parse_args()
+    if args.mask_wait and (args.two_head or args.voluntary_wait_penalty or args.training_wait_weight):
+        parser.error("--mask-wait benötigt einen einfachen Actor ohne freiwillige Wartekosten.")
+    logarithmic = args.voluntary_wait_penalty_mode == "logarithmic"
+    if logarithmic and args.training_wait_weight != 0:
+        parser.error("logarithmic benötigt --training-wait-weight 0.")
+    if args.training_wait_weight is not None and ((args.voluntary_wait_penalty and not logarithmic) or args.gamma != 1):
+        parser.error("Kostenreward benötigt Gamma 1 und keine separate Warte-Strafe.")
     if args.baseline_mode != "none" and args.gamma != 1.0:
         parser.error("--baseline-mode past-episode-mean benötigt --gamma 1.")
-    if args.baseline_mode != "none" and args.voluntary_wait_penalty != 0.0:
+    if args.baseline_mode == "past-episode-mean" and args.voluntary_wait_penalty != 0.0:
         parser.error("--baseline-mode past-episode-mean unterstützt keine Zwischenrewards; --voluntary-wait-penalty muss 0 sein.")
     if resume_manifest is not None:
         expected = dict(resume_manifest["training_settings"])
@@ -280,6 +297,15 @@ def _configure_seed_groups(parser, args, configuration):
     if args.evaluation_seeds is None:
         args.evaluation_seeds = list(configuration["test_seeds"])
 
+    if getattr(args, "stop_after", None) is not None:
+        if (args.stop_after >= args.episodes or args.stop_after % args.episodes_per_update
+                or args.checkpoint_every != 1):
+            parser.error("--stop-after requires an earlier collection boundary and checkpoint-every 1")
+    if args.development_every:
+        if args.checkpoint_every != 1 or args.development_every % args.episodes_per_update:
+            parser.error("Entwicklungsintervall muss auf Sammlungsgrenze liegen und checkpoint-every 1 verwenden.")
+        if {41, 42}.intersection(args.train_seeds + args.baseline_seeds + args.evaluation_seeds):
+            parser.error("Entwicklungsseeds 41 und 42 müssen reserviert bleiben.")
     groups = [args.train_seeds, args.baseline_seeds, args.evaluation_seeds]
 
     for seeds in groups:
@@ -405,6 +431,7 @@ def _run_training(parser, args):
     
     
     env_config = {
+        "cost_version": "production_v3",
         "max_simulation_time": args.max_simulation_time,
         "response_timeout": 120.0,
         "voluntary_wait_penalty": args.voluntary_wait_penalty,
@@ -413,6 +440,8 @@ def _run_training(parser, args):
     }
     
     
+    if getattr(args, "training_wait_weight", None) is not None:
+        env_config["training_wait_weight"] = args.training_wait_weight
     context = build_training_context(model_file, evaluation, env_config)
     
     

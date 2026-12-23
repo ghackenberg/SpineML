@@ -25,6 +25,9 @@ class RandomPolicy(Policy):
         seed: int | None = None,
         action_generator: ActionGenerator | None = None,
     ):
+        # Always selects a productive candidate when one is available.
+        self.voluntary_wait_count = 0
+        self.decision_count = 0
         self.random = random.Random(seed)
         if action_generator is None:
             action_generator = SpineActionGenerator()
@@ -69,6 +72,7 @@ class RandomPolicy(Policy):
                 continue
 
             # Jeder verbleibende Kandidat hat dieselbe Auswahlwahrscheinlichkeit.
+            self.decision_count += int(len(available_actions) > 1)
             action = self.random.choice(candidates)
             payload = dict(action["payload"])
             if action["action_type"].startswith("pick_"):

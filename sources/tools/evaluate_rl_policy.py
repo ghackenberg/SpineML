@@ -17,6 +17,8 @@ SOURCES_DIRECTORY = Path(__file__).resolve().parents[1]
 if sys.path[:1] != [str(SOURCES_DIRECTORY)]:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
+from SpineML.GlobalEvaluation.TotalCost import aggregate, total_cost
+
 RL_POLICY = "RL (Tianshou REINFORCE)"
 BASELINES = ("Random", "Heuristic (default)")
 METRIC_NAMES = ("makespan", "total_tardiness", "total_transport_time", "tool_change_time",
@@ -94,7 +96,10 @@ def summarize_results(results: list[dict], cases: list[dict], *, execution_ok: b
             metrics = [GlobalSimulationMetrics(**item["metrics"]) for item in complete]
             mean_global_cost = mean(item["global_cost"] for item in complete)
             mean_metrics = {key: mean(getattr(item, key) for item in metrics) for key in METRIC_NAMES}
+        matrix_ok = (execution_ok and bool(expected) and actual == expected and len(runs) == len(expected)
+                     and all(bool(r.get("terminated")) != bool(r.get("truncated")) for r in runs))
         summary.append({
+            **aggregate(runs if matrix_ok else []),
             "policy": name, "runs": len(runs), "completed_runs": len(complete),
             "truncated_runs": sum(item.get("truncated") is True for item in runs),
             "expected_runs": len(expected), "missing_runs": len(expected - actual),
@@ -115,7 +120,21 @@ def parse_arguments(argv: list[str] | None = None):
     parser.add_argument("--skip-comparisons", action="store_true", help="Nur das RL-Modell ausführen, ohne Zufall und Standardheuristik.")
     parser.add_argument("--stochastic", "--explore", dest="explore", action="store_true", help="Aktionen zufällig aus den gelernten Auswahlwahrscheinlichkeiten ziehen; sonst jeweils die wahrscheinlichste gültige Aktion wählen.")
     parser.add_argument("--policy-seeds", type=nonnegative_int, nargs="+", help="Nur mit --stochastic: jeden Test-Seed mit jedem unabhängigen Policy-RNG-Seed ausführen; Baselines weiter nur einmal pro Test-Seed.")
+    parser.add_argument("--hierarchical", action="store_true",
+                        help="Zuerst Warten oder Arbeiten nach Gesamtwahrscheinlichkeit wählen.")
+    parser.add_argument("--wait-threshold", type=float,
+                        help="Bei produktiven Alternativen nur oberhalb dieser Wahrscheinlichkeit warten (0 bis 1).")
+    parser.add_argument("--mask-wait", action="store_true",
+                        help="Warten nur zulassen, wenn keine produktive Aktion gültig ist.")
     args = parser.parse_args(argv)
+    if args.mask_wait and (args.hierarchical or args.wait_threshold is not None):
+        parser.error("--mask-wait ist nicht mit der Gruppenauswahl kombinierbar.")
+    if args.wait_threshold is not None:
+        if not 0 <= args.wait_threshold <= 1:
+            parser.error("--wait-threshold muss zwischen 0 und 1 liegen.")
+        args.hierarchical = True
+    if args.hierarchical and args.explore:
+        parser.error("--hierarchical und --stochastic schließen sich aus.")
     if args.policy_seeds is not None and not args.explore:
         parser.error("--policy-seeds ist nur mit --stochastic/--explore zulässig.")
     try:
@@ -203,7 +222,12 @@ def main(argv: list[str] | None = None) -> None:
                                 "weights": asdict(optimized_weights)}
         except (OSError, ValueError, TypeError, KeyError) as error:
             parser.error(f"Optimierter Gewichtssatz nicht lesbar: {error}")
-    output = (args.output if args.output else directory / "evaluation.json").resolve()
+    output = (args.output if args.output else directory / (
+        "evaluation_hierarchical.json" if args.hierarchical else "evaluation.json")).resolve()
+    if args.wait_threshold is not None and not args.output:
+        output = directory / f"evaluation_wait_{args.wait_threshold}.json"
+    if args.mask_wait and not args.output:
+        output = directory / ("evaluation_masked_sampling.json" if args.explore else "evaluation_masked.json")
     protected_files = {(directory / "manifest.json").resolve(), checkpoint.resolve(), manifest_checkpoint.resolve()}
     if output in protected_files or output.suffix.lower() in (".zip", ".pt"):
         parser.error("Ein Auswertungsbericht darf weder Manifest noch Modell-Checkpoint ersetzen.")
@@ -239,12 +263,26 @@ def main(argv: list[str] | None = None) -> None:
     mode = {"deterministic": not args.explore, "policy_seeds": args.policy_seeds,
             "policy_seed_mode": "independent_matrix" if args.policy_seeds is not None else "simulation_seed",
             "run_mode": ("stochastic_policy_seed_matrix" if args.policy_seeds is not None else
-                         "stochastic" if args.explore else "deterministic"),
+                         "stochastic" if args.explore else "hierarchical" if args.hierarchical else "deterministic"),
             "voluntary_wait_penalty": float(env_config.get("voluntary_wait_penalty", 0.0)),
             "voluntary_wait_penalty_mode": env_config.get("voluntary_wait_penalty_mode", "constant"),
             "voluntary_wait_penalty_cap": int(env_config.get("voluntary_wait_penalty_cap", 10)),
             "reward_semantics": "RL reward/training_return includes optional voluntary-wait deductions; base_terminal_reward does not.",
             "global_cost_semantics": "Common production cost; unchanged by the optional training penalty."}
+
+    if env_config.get("training_wait_weight") is not None:
+        mode["training_wait_weight"] = env_config["training_wait_weight"]
+        mode["reward_semantics"] = "1/(1+training_cost); total_cost always uses wait weight 1."
+
+    if env_config.get("voluntary_wait_penalty_mode") == "logarithmic":
+        mode["reward_semantics"] = "1/(1+training_cost) minus cumulative logarithmic step penalties. Evaluation total_cost includes wait fraction."
+
+    if args.wait_threshold is not None:
+        mode["wait_threshold"] = args.wait_threshold
+
+    if args.mask_wait:
+        mode["mask_wait"] = True
+        mode["run_mode"] = "masked_" + mode["run_mode"]
 
     def save_progress(status: str = "in_progress", error: BaseException | None = None) -> None:
         # Bei einem späteren Fehler bleiben schon abgeschlossene Läufe als Teilbericht erhalten.
@@ -275,6 +313,7 @@ def main(argv: list[str] | None = None) -> None:
             terminated = False
             truncated = False
             reward_total = 0.0
+            longest_wait = 0
             recurrent_state = None
             while not terminated and not truncated:
                 python_rng = random.getstate()
@@ -286,6 +325,11 @@ def main(argv: list[str] | None = None) -> None:
                         torch.cuda.set_rng_state(policy_cuda_rng, gpu_index)
                         action, recurrent_state = network.predict(
                             observation, state=recurrent_state, deterministic=not args.explore,
+                            **({"mask_wait_candidates": environment.unwrapped._request.candidates}
+                               if args.mask_wait else {}),
+                            **({"hierarchical_candidates": environment.unwrapped._request.candidates}
+                               if args.hierarchical else {}),
+                            **({"wait_threshold": args.wait_threshold} if args.wait_threshold is not None else {}),
                         )
                         policy_cuda_rng = torch.cuda.get_rng_state(gpu_index)
                     policy_python_rng = random.getstate()
@@ -295,6 +339,7 @@ def main(argv: list[str] | None = None) -> None:
                     np.random.set_state(numpy_rng)
                 observation, reward, terminated, truncated, info = environment.step(int(np.asarray(action).item()))
                 reward_total += float(reward)
+                longest_wait = max(longest_wait, int(info.get("voluntary_wait_streak", 0)))
                 decisions = info.get("decision_count", 0)
                 if decisions and decisions % 250 == 0 and not (terminated or truncated):
                     print(
@@ -304,12 +349,16 @@ def main(argv: list[str] | None = None) -> None:
                         flush=True,
                     )
             results.append({
+                "training_cost": info.get("training_cost"),
+                "total_cost": info.get("total_cost"), "cost_complete": bool(terminated),
                 **case, "terminated": bool(terminated),
                 "truncated": bool(truncated), "reward": reward_total, "training_return": reward_total,
+                "longest_voluntary_wait_streak": longest_wait,
+                "simulation_end_time": info.get("simulation_time"),
                 "base_terminal_reward": float(info.get("base_reward", reward_total)),
                 "episode_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
                 "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
-                "episode_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
+                "episode_wait_penalty_units": info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0)),
                 "global_cost": float(info["global_cost"]), "metrics": info["metrics"],
                 "decisions": info["decision_count"], "limit_reason": info.get("truncation_reason"),
                 "elapsed_seconds": perf_counter() - run_started_at,
@@ -343,7 +392,8 @@ def main(argv: list[str] | None = None) -> None:
                     run_started_at = perf_counter()
                     runner.last_metrics = None
                     try:
-                        metrics = runner.run_policy(factory(seed), seed)
+                        policy = factory(seed)
+                        metrics = runner.run_policy(policy, seed)
                     except RuntimeError:
                         # Nur ein reguläres Zeitlimit mit erfassten unfertigen Jobs ist ein Abbruch.
                         # Andere Simulationsfehler bleiben echte Fehler und werden weitergegeben.
@@ -355,7 +405,13 @@ def main(argv: list[str] | None = None) -> None:
                     limit_reason = None
                     if not completed:
                         limit_reason = "max_simulation_time"
+                    waits = getattr(policy, "voluntary_wait_count", None)
+                    decisions = getattr(policy, "decision_count", None)
+                    version = env_config.get("cost_version")
+                    score = (total_cost(cost, asdict(metrics), completed, waits, decisions, version=version)
+                             if waits is not None and version in ("completion_v2", "production_v3") else None)
                     results.append({"policy": name, "seed": seed, "policy_seed": seed,
+                                    "decisions": decisions, "voluntary_wait_count": waits, "cost_complete": completed, "total_cost": score,
                                     "terminated": completed, "truncated": not completed,
                                     "limit_reason": limit_reason,
                                     "global_cost": cost, "metrics": asdict(metrics), "elapsed_seconds": perf_counter() - run_started_at})
@@ -377,6 +433,8 @@ def main(argv: list[str] | None = None) -> None:
         cost = "nicht verfügbar"
         if item["mean_global_cost"] is not None:
             cost = f"{item['mean_global_cost']:.6f}"
+        if item.get("mean_total_cost") is not None:
+            print(f"{item['policy']}: Gesamtkosten {item['mean_total_cost']:.6f}, Erfolgsquote {item['success_rate']:.1%}")
         print(f"{item['policy']}: {item['completed_runs']}/{item['runs']} abgeschlossen, mittlere Kosten={cost}")
     print(f"Bericht: {output}")
 

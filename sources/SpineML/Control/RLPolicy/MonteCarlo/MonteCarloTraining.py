@@ -110,7 +110,7 @@ def create_algorithm(model):
     # Diese Berechnungen erfolgen erst später beim Lernen, nicht beim Erstellen dieses Objekts.
     algorithm_class = Reinforce
     options = {}
-    if model.baseline_mode == "past-episode-mean":
+    if model.baseline_mode in ("past-episode-mean", "past-total-return"):
         algorithm_class = PastEpisodeBaselineReinforce
         options = {"baseline_value": lambda: model.return_baseline_value,
                    "report_signal": lambda signal: setattr(model, "last_learning_signal", signal)}

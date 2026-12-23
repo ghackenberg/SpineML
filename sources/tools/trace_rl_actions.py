@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "Standard: jeweils der Simulations-Seed. Argmax zieht keine Aktion zufällig.")
     parser.add_argument("--trace-decisions", type=positive_int, default=100,
                         help="Maximale Entscheidungen je Diagnosepräfix (Standard: 100).")
-    parser.add_argument("--modes", choices=("argmax", "sampling"), nargs="+",
+    parser.add_argument("--modes", choices=("argmax", "sampling", "hierarchical"), nargs="+",
                         default=["argmax", "sampling"],
                         help="Auswahlmodi (Standard: argmax sampling).")
     return parser
@@ -94,8 +94,8 @@ def build_plan(run_dir: Path, output_dir: Path, *, model: Path | None = None,
     if policy_seed is not None:
         policy_seed = _seeds([policy_seed], "Policy")[0]
     modes = ["argmax", "sampling"] if modes is None else list(modes)
-    if not modes or any(mode not in ("argmax", "sampling") for mode in modes):
-        raise ValueError("Mindestens ein Modus aus argmax und sampling ist erforderlich.")
+    if not modes or any(mode not in ("argmax", "sampling", "hierarchical") for mode in modes):
+        raise ValueError("Mindestens ein Modus aus argmax, hierarchical und sampling ist erforderlich.")
     if len(set(modes)) != len(modes):
         raise ValueError("Doppelte Auswahlmodi sind nicht erlaubt.")
     manifest_path = directory / "manifest.json"
@@ -230,9 +230,11 @@ def run_trace(plan: dict) -> dict:
                 suffix = "" if requested_policy_seed is None else f"_policy{requested_policy_seed}"
                 trace_file = output / f"{mode}_seed{seed}{suffix}.jsonl"
                 policy_options = {} if requested_policy_seed is None else {"policy_seed": requested_policy_seed}
+                if mode == "hierarchical":
+                    policy_options["hierarchical"] = True
                 with trace_file.open("x", encoding="utf-8") as stream:
                     result = runtime.trace_prefix(network, environment, seed,
-                                                  deterministic=mode == "argmax",
+                                                  deterministic=mode != "sampling",
                                                   trace_decisions=plan["trace_decisions"], stream=stream,
                                                   **policy_options)
                 result = {**result, "policy_seed": effective_policy_seed,

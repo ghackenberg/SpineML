@@ -99,6 +99,8 @@ class SpineRLEnv(gym.Env):
         voluntary_wait_penalty: float = 0.0,
         voluntary_wait_penalty_mode: str = "constant",
         voluntary_wait_penalty_cap: int = 10,
+        cost_version: str = "legacy",
+        training_wait_weight: float | None = None,
     ):
 
 
@@ -110,7 +112,7 @@ class SpineRLEnv(gym.Env):
         self.voluntary_wait_penalty = checked_voluntary_wait_penalty(voluntary_wait_penalty)
         self.voluntary_wait_penalty_mode = checked_voluntary_wait_penalty_mode(voluntary_wait_penalty_mode)
         self.voluntary_wait_penalty_cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
-        maximum_multiplier = self.voluntary_wait_penalty_cap if self.voluntary_wait_penalty_mode == "progressive" else 1
+        maximum_multiplier = self.voluntary_wait_penalty_cap if self.voluntary_wait_penalty_mode in ("progressive", "logarithmic") else 1
         self.reward_range = (-1.0 - self._scaled_wait_penalty(maximum_multiplier), 1.0)
         
         for name, value in (
@@ -155,6 +157,17 @@ class SpineRLEnv(gym.Env):
 
 
         # Übernimmt die bereits durch TrainingSetup vorbereiteten Bewertungsgewichte und Zeitreferenzwerte für die spätere Endbelohnungsberechnung.
+        if cost_version not in ("legacy", "completion_v2", "production_v3"):
+            raise ValueError("Unknown cost version")
+        if training_wait_weight is not None and (
+            cost_version != "production_v3"
+            or (self.voluntary_wait_penalty != 0 and not (
+                self.voluntary_wait_penalty_mode == "logarithmic" and training_wait_weight == 0))
+            or not math.isfinite(training_wait_weight) or training_wait_weight < 0
+        ):
+            raise ValueError("Cost reward requires production_v3. Logarithmic step penalties require zero terminal wait weight.")
+        self.training_wait_weight = training_wait_weight
+        self.cost_version = cost_version
         self.reward_model = RLReward(global_evaluation)
         
         self.encoder = RLObservationEncoder(**capacities)
@@ -241,13 +254,12 @@ class SpineRLEnv(gym.Env):
         # Die Kandidaten und ihre Maske bleiben unverändert, auch bei aktivierter Strafe.
         request = self._request
         mask = self._observation["candidates"]["mask"]
-        voluntary_wait_chosen = (
-            request.candidates[index]["action_type"].startswith("wait_")
-            and any(
-                mask[candidate_index] and not candidate["action_type"].startswith("wait_")
-                for candidate_index, candidate in enumerate(request.candidates)
-            )
+        productive_count = sum(
+            bool(mask[i]) and not action["action_type"].startswith("wait_")
+            for i, action in enumerate(request.candidates)
         )
+        voluntary_wait_chosen = (productive_count > 0 and
+                                 request.candidates[index]["action_type"].startswith("wait_"))
         object_id = request.observation.current_object_id
         if not isinstance(object_id, str):
             raise ValueError("current_object_id muss für die objektbezogene Warte-Strafe ein String sein.")
@@ -256,7 +268,11 @@ class SpineRLEnv(gym.Env):
         wait_streak = self._voluntary_wait_streaks.get(object_id, 0) + 1 if voluntary_wait_chosen else 0
         multiplier = 0
         if voluntary_wait_chosen:
-            multiplier = min(wait_streak, self.voluntary_wait_penalty_cap) if self.voluntary_wait_penalty_mode == "progressive" else 1
+            multiplier = 1
+            if self.voluntary_wait_penalty_mode == "progressive":
+                multiplier = min(wait_streak, self.voluntary_wait_penalty_cap)
+            elif self.voluntary_wait_penalty_mode == "logarithmic":
+                multiplier = min(math.log2(1 + productive_count), self.voluntary_wait_penalty_cap)
         # Vor dem Senden prüfen; ein nicht darstellbarer Betrag darf keine Aktion auslösen.
         wait_penalty = self._scaled_wait_penalty(multiplier)
         self._steps += 1
@@ -274,8 +290,25 @@ class SpineRLEnv(gym.Env):
             self._voluntary_wait_streaks.pop(object_id, None)
         self.voluntary_wait_count += int(voluntary_wait_chosen)
         self.episode_wait_penalty_units += multiplier
+        weight = getattr(self, "training_wait_weight", None)
+        if weight is not None and (terminated or truncated):
+            from SpineML.GlobalEvaluation.TotalCost import cost_reward
+            params = (info["global_cost"], info["metrics"], terminated,
+                      self.voluntary_wait_count, info["decision_count"])
+            _, base_reward = cost_reward(*params, 0)
+            info["training_cost"], reward = cost_reward(*params, weight)
+            if self.voluntary_wait_penalty_mode == "logarithmic":
+                reward -= wait_penalty
+            else:
+                # The terminal cost already contains the wait penalty.
+                wait_penalty = base_reward - reward
         self.episode_wait_penalty += wait_penalty
         self.episode_training_return += reward
+        if (terminated or truncated) and getattr(self, "cost_version", "legacy") in ("completion_v2", "production_v3"):
+            from SpineML.GlobalEvaluation.TotalCost import total_cost
+            info["total_cost"] = total_cost(info["global_cost"], info["metrics"], terminated,
+                                            self.voluntary_wait_count, info["decision_count"],
+                                            version=self.cost_version)
         info.update(self._training_reward_info(base_reward, wait_penalty, voluntary_wait_chosen, wait_streak, multiplier))
         return observation, reward, terminated, truncated, info
 
@@ -557,9 +590,13 @@ class SpineRLEnv(gym.Env):
 
 
             # Berechnet aus metrics die Endbelohnung (reward) und Zusatzinfos (reward_info).
-            # Regulärer Abschluss: 1.0 / (1.0 + global_cost); Abbruch durch ein Limit: -1.0.
+            # Die versionierte Endbewertung wird vor dem freiwilligen Warteabzug berechnet.
             # Zwischenschritte erhalten 0.0 in _next_transition(), nicht in dieser Endauswertung.
             reward, reward_info = self.reward_model.evaluate(metrics, terminated=terminated, truncated=truncated)
+            if self.cost_version in ("completion_v2", "production_v3"):
+                from SpineML.GlobalEvaluation.TotalCost import terminal_reward
+                reward = terminal_reward(reward_info["global_cost"], metrics.completed_jobs,
+                                         metrics.unfinished_jobs, terminated)
             
             
             snapshot = None

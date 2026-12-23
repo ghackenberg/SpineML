@@ -16,7 +16,7 @@ from .RLSimulationPolicy import DecisionRequest, RLSimulationPolicy
 from .RLObservationEncoder import CAPACITY_NAMES, RLObservationEncoder
 
 
-# deterministic: True wählt den wahrscheinlichsten Kandidaten; False zieht zufällig gemäß den Auswahlwahrscheinlichkeiten.
+# deterministic: True wählt den besten erlaubten Kandidaten; False zieht zufällig gemäß den Auswahlwahrscheinlichkeiten.
 # seed: Zufallsstartwert dieser Policy für reproduzierbare Zufallsauswahl; keine neuen NN-Gewichte.
 def _validate_options(deterministic: bool, seed: int) -> int:
     if not isinstance(deterministic, bool):
@@ -79,6 +79,8 @@ class TrainedCandidatePolicy(Policy):
         deterministic: bool = True,
         seed: int = 0,
         device: str = "cuda",
+        hierarchical: bool = True,
+        mask_wait: bool = True,
     ):
 
         # Prüft Auswahlmodus und Policy-Seed (Standard 0) für reproduzierbare Zufallsauswahl; 
@@ -140,6 +142,8 @@ class TrainedCandidatePolicy(Policy):
         self._decision_count = 0
         self._recurrent_state = None
         self.deterministic = deterministic
+        self.hierarchical = hierarchical
+        self.mask_wait = mask_wait
         capacities = {}
         
         
@@ -250,7 +254,10 @@ class TrainedCandidatePolicy(Policy):
             action, self._recurrent_state = self.model.predict(
                 observation,
                 state=self._recurrent_state,
-                deterministic=self.deterministic,  # True: wahrscheinlichsten Kandidaten wählen; False: gemäß Wahrscheinlichkeiten ziehen.
+                deterministic=self.deterministic,
+                mask_wait_candidates=request.candidates if self.mask_wait else None,
+                hierarchical_candidates=(request.candidates if self.deterministic and self.hierarchical
+                                         and not self.mask_wait else None),
             )
             # Merkt sich die neue Position der Policy-Zufallsfolge für die nächste Aktionsauswahl.
             self._cuda_rng_state = th.cuda.get_rng_state(self._rng_devices[0])
@@ -288,6 +295,8 @@ class TrainedPolicyFactory:
     run_directory: str | Path
     deterministic: bool = True
     device: str = "cuda"
+    hierarchical: bool = True
+    mask_wait: bool = True
 
     def __post_init__(self) -> None:
         _validate_options(self.deterministic, 0)
@@ -299,4 +308,6 @@ class TrainedPolicyFactory:
             deterministic=self.deterministic,
             seed=seed,
             device=self.device,
+            hierarchical=self.hierarchical,
+            mask_wait=self.mask_wait,
         )

@@ -21,9 +21,30 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def reward_metadata(voluntary_wait_penalty: float, voluntary_wait_penalty_mode="constant", voluntary_wait_penalty_cap=10) -> dict:
+def reward_metadata(voluntary_wait_penalty: float, voluntary_wait_penalty_mode="constant", voluntary_wait_penalty_cap=10, training_wait_weight=None) -> dict:
     """Trennt die unveränderte Endbewertung vom optional erweiterten Lernreward."""
     penalty = checked_voluntary_wait_penalty(voluntary_wait_penalty)
+    if voluntary_wait_penalty_mode == "logarithmic":
+        cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
+        return dict(reward_mode="terminal_cost_logarithmic_wait", training_wait_weight=0,
+                    voluntary_wait_penalty=penalty, voluntary_wait_penalty_mode="logarithmic",
+                    voluntary_wait_penalty_cap=cap, reward_semantics=dict(
+                        base_terminal_reward="1/(1+training_cost)",
+                        training_cost="global_cost + 20*unfinished fraction + 30*timeout",
+                        total_cost="training_cost + voluntary wait fraction (evaluation only)",
+                        training_reward="terminal reward if terminal, otherwise zero, minus current wait penalty",
+                        episode_wait_penalty="sum of rate * min(cap, log2(1 + valid non-wait count)) on wait actions",
+                        episode_training_return="base_terminal_reward - episode_wait_penalty"))
+    if training_wait_weight is not None:
+        return dict(reward_mode="terminal_cost", training_wait_weight=training_wait_weight,
+                    voluntary_wait_penalty=0.0, voluntary_wait_penalty_mode=voluntary_wait_penalty_mode,
+                    voluntary_wait_penalty_cap=voluntary_wait_penalty_cap,
+                    reward_semantics=dict(
+                        base_terminal_reward="1/(1+training cost excluding waits)",
+                        training_reward="zero except terminal 1/(1+training_cost)",
+                        training_cost="global_cost + 20*unfinished fraction + 30*timeout + training_wait_weight*voluntary wait fraction",
+                        total_cost="same formula with common wait weight 1",
+                        episode_wait_penalty="difference between base and actual reward, no further deduction"))
     mode = checked_voluntary_wait_penalty_mode(voluntary_wait_penalty_mode)
     cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
     rule = "fixed penalty only when wait is chosen and a non-wait action is valid; otherwise zero"
@@ -43,12 +64,13 @@ def reward_metadata(voluntary_wait_penalty: float, voluntary_wait_penalty_mode="
         "voluntary_wait_penalty_cap": cap,
         "reward_mode": reward_mode,
         "reward_semantics": {
-            "base_terminal_reward": "unchanged RLReward from global cost; -1 on simulation limit",
+            "base_terminal_reward": "unchanged 1/(1+production cost) on success; limit: -0.5 - 0.5 * unfinished fraction for completion_v2 and production_v3, -1 for legacy",
             "training_reward": "base_reward - wait_penalty",
             "episode_training_return": "undiscounted sum of training rewards: base terminal reward - episode_wait_penalty",
             "wait_penalty_rule": rule,
             "wait_penalty_units": units,
             "global_cost": "unchanged formula and weights; excludes wait penalties",
+            "total_cost": "production_v3: production cost + 20 * unfinished fraction + voluntary wait fraction + 30 * timeout; evaluation only. completion_v2: 1 - base terminal reward + 0.0001 * voluntary waits",
         },
     }
 
@@ -61,7 +83,7 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
     if float(getattr(model, "gamma", 1.0)) != gamma:
         raise ValueError("Modell und angeforderter Gamma-Wert widersprechen sich.")
     baseline_mode = getattr(args, "baseline_mode", "none")
-    if baseline_mode not in ("none", "past-episode-mean"):
+    if baseline_mode not in ("none", "past-episode-mean", "past-total-return"):
         raise ValueError("Unbekannter Return-Baseline-Modus.")
     if baseline_mode != "none" and gamma != 1.0:
         raise ValueError("Die Return-Baseline past-episode-mean benötigt gamma=1.")
@@ -69,7 +91,7 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
         raise ValueError("Modell und angeforderter Return-Baseline-Modus widersprechen sich.")
     penalty = validate_wait_penalty_configuration(training_settings(args), context)
     reward = reward_metadata(penalty, getattr(args, "voluntary_wait_penalty_mode", "constant"),
-                             getattr(args, "voluntary_wait_penalty_cap", 10))
+                             getattr(args, "voluntary_wait_penalty_cap", 10), getattr(args, "training_wait_weight", None))
     versions = {}
     for name in ("torch", "tianshou", "gymnasium", "SpineML"):
         versions[name] = importlib.metadata.version(name)
@@ -114,7 +136,10 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
         "learning_rule": "tianshou.algorithm.modelfree.reinforce.Reinforce",
         "training_mode": "on_policy_complete_episodes",
         "return_estimation": "undiscounted" if gamma == 1.0 else "discounted_return_experiment",
-        "training_limit_semantics": "terminal failure (-1); no timeout value bootstrap",
+        "training_limit_semantics": (
+            "terminal 1/(1+training_cost), includes 30 for timeout and 20 * unfinished fraction"
+            if getattr(args, "training_wait_weight", None) is not None
+            else "terminal failure according to cost_version; no timeout value bootstrap"),
         **reward,
         "versions": versions,
         "runtime": runtime,
@@ -139,7 +164,7 @@ class MonteCarloReports:
         self.baseline_mode = getattr(args, "baseline_mode", "none")
         self.reward_metadata = reward_metadata(getattr(args, "voluntary_wait_penalty", 0.0),
                                                getattr(args, "voluntary_wait_penalty_mode", "constant"),
-                                               getattr(args, "voluntary_wait_penalty_cap", 10))
+                                               getattr(args, "voluntary_wait_penalty_cap", 10), getattr(args, "training_wait_weight", None))
 
     def finished_report(self, model, interrupted: bool) -> dict:
         mean_cost = None

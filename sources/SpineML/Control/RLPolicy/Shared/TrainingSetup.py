@@ -41,6 +41,8 @@ _ENVIRONMENT_DEFAULTS = {
     "voluntary_wait_penalty": 0.0,
     "voluntary_wait_penalty_mode": "constant",
     "voluntary_wait_penalty_cap": 10,
+    "cost_version": "legacy",
+    "training_wait_weight": None,
 }
 
 
@@ -377,6 +379,8 @@ def validate_training_context(
         # Ältere Manifeste bleiben ladbar, ohne ihr ehemaliges Entscheidungslimit zu reaktivieren.
         saved_config.pop("max_decisions", None)
         # Nur die lokale Kopie ergänzen: alte signierte Kontexte bleiben unverändert.
+        saved_config.setdefault("cost_version", "legacy")
+        saved_config.setdefault("training_wait_weight", None)
         saved_config.setdefault("voluntary_wait_penalty", 0.0)
         saved_config.setdefault("voluntary_wait_penalty_mode", "constant")
         saved_config.setdefault("voluntary_wait_penalty_cap", 10)

@@ -153,6 +153,34 @@ class MonteCarloBaselineTests(unittest.TestCase):
         self.assertEqual(model.baseline_episode_count, 3)
         self.assertAlmostEqual(model.return_baseline_value, 0.25 / 3)
 
+    def test_total_return_uses_only_previous_collections_and_centers_reward_to_go(self):
+        model = self._boundary_model(mode="past-total-return")
+        self._record(model, .5, rewards=[-.25, .5])
+        self.assertEqual(model.return_baseline_value, 0)
+        model._commit_baseline_collection()
+        self.assertEqual(model.return_baseline_value, .25)
+        self._record(model, .75, rewards=[-.125, .75])
+        batch = self._preprocess(model.algorithm, [[-.125, .75]])
+        self.np.testing.assert_allclose(batch.raw_returns, [.625, .75])
+        self.np.testing.assert_allclose(batch.returns, [.375, .5])
+        model._commit_baseline_collection()
+        self.assertEqual(model.return_baseline_value, .4375)
+
+    def test_wait_mask_batched_training_and_forced_wait(self):
+        model = self._model(mask_wait_columns=(1,), baseline_mode="past-total-return")
+        np = self.np
+        obs = dict(context=np.zeros((2, 2), np.float32),
+                   entities=dict(objects=np.zeros((2, 1, 3), np.float32),
+                                 objects_mask=np.ones((2, 1), bool)),
+                   candidates=dict(features=np.array([[[0, 1], [1, 0]], [[0, 1], [0, 0]]], np.float32),
+                                   mask=np.array([[1, 1], [1, 0]], bool)))
+        logits = model.policy.logits(obs)
+        probs = logits.softmax(1)
+        self.torch.testing.assert_close(probs, self.torch.tensor([[0., 1.], [1., 0.]]))
+        (-logits.log_softmax(1)[0, 1]).backward()
+        self.assertTrue(all(self.torch.isfinite(p.grad).all() for p in model.policy.parameters()
+                            if p.grad is not None))
+
     def test_disabled_mode_neither_queues_nor_updates_baseline(self):
         model = self._model()
         self._record(model, 0.75)

@@ -142,7 +142,7 @@ def _observation_fingerprint(observation):
     return digest.hexdigest()
 
 
-def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, stream, policy_seed=None):
+def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, stream, policy_seed=None, hierarchical=False):
     """Beobachtet nur einen Präfix. Ein Diagnose-Stopp ist kein Episodenlimit."""
     if isinstance(trace_decisions, bool) or not isinstance(trace_decisions, Integral) or trace_decisions < 1:
         raise ValueError("Die Protokolllänge muss eine positive ganze Zahl sein.")
@@ -157,7 +157,7 @@ def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, 
     import numpy as np
     import torch
 
-    mode = "argmax" if deterministic else "sampling"
+    mode = "hierarchical" if hierarchical else "argmax" if deterministic else "sampling"
     device = torch.device(network.policy.device)
     devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
     policy_python = random.Random(selection_seed).getstate()
@@ -184,7 +184,10 @@ def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, 
                 else:
                     torch.set_rng_state(policy_torch)
                 logits, probabilities = distribution(network, observation)
-                action, recurrent_state = network.predict(observation, state=recurrent_state, deterministic=deterministic)
+                action, recurrent_state = network.predict(
+                    observation, state=recurrent_state, deterministic=deterministic,
+                    **({"hierarchical_candidates": request.candidates} if hierarchical else {}),
+                )
                 policy_torch = torch.cuda.get_rng_state(devices[0]) if devices else torch.get_rng_state()
             policy_python, policy_numpy = random.getstate(), np.random.get_state()
         finally:
@@ -207,7 +210,7 @@ def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, 
                                 "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
                                 "voluntary_wait_streak": int(info.get("voluntary_wait_streak", 0)),
                                 "wait_penalty_multiplier": int(info.get("wait_penalty_multiplier", 0)),
-                                "episode_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
+                                "episode_wait_penalty_units": info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0)),
                                 "voluntary_wait_penalty_mode": info.get("voluntary_wait_penalty_mode", "constant"),
                                 "voluntary_wait_penalty_cap": int(info.get("voluntary_wait_penalty_cap", 10))}
         stream.write(json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n")
@@ -222,7 +225,7 @@ def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, 
               "observed_training_return": reward_total,
               "observed_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
               "observed_voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
-              "observed_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
+              "observed_wait_penalty_units": info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0)),
               "max_voluntary_wait_streak": max(row["transition"]["voluntary_wait_streak"] for row in records),
               "max_wait_penalty_multiplier": max(row["transition"]["wait_penalty_multiplier"] for row in records),
               "voluntary_wait_penalty_mode": info.get("voluntary_wait_penalty_mode", "constant"),
@@ -236,7 +239,7 @@ def trace_prefix(network, environment, seed, *, deterministic, trace_decisions, 
                                     "base_terminal_reward": float(info.get("base_reward", reward_total)),
                                     "episode_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
                                     "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
-                                    "episode_wait_penalty_units": int(info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0))),
+                                    "episode_wait_penalty_units": info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0)),
                                     "metrics": _plain(info["metrics"]),
                                     "limit_reason": info.get("truncation_reason")}
     return result

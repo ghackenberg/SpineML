@@ -79,6 +79,8 @@ class MonteCarloModel:
         seed: int | None = 0,
         embedding_dim: int = 32,
         hidden_dim: int = 64,
+        wait_columns=(),
+        mask_wait_columns=(),
     ):
         # Eingabeformat für Fabrikzustände und Kandidatenmerkmale.
         self.observation_space = observation_space
@@ -108,8 +110,8 @@ class MonteCarloModel:
         self.gamma = float(gamma)
         if not math.isfinite(self.gamma) or self.gamma <= 0:
             raise ValueError("gamma muss endlich und größer als 0 sowie höchstens 1 sein.")
-        if not isinstance(baseline_mode, str) or baseline_mode not in ("none", "past-episode-mean"):
-            raise ValueError("baseline_mode muss 'none' oder 'past-episode-mean' sein.")
+        if not isinstance(baseline_mode, str) or baseline_mode not in ("none", "past-episode-mean", "past-total-return"):
+            raise ValueError("Unbekannter baseline_mode.")
         if baseline_mode != "none" and self.gamma != 1.0:
             raise ValueError("Die Episodenmittel-Baseline ist nur für gamma=1 vorgesehen.")
         self.baseline_mode = baseline_mode
@@ -130,7 +132,8 @@ class MonteCarloModel:
 
         self.policy = MonteCarloPolicy(
             observation_space, action_space, embedding_dim, hidden_dim,
-            network_schema=self.network_schema,
+            network_schema=self.network_schema, wait_columns=wait_columns,
+            mask_wait_columns=mask_wait_columns,
         ).to(self.device)
 
         # REINFORCE wird erst beim Start von learn() erstellt.
@@ -161,7 +164,7 @@ class MonteCarloModel:
 
 
     # Wählt mit dem aktuellen Actor-Netz Kandidaten aus, ohne die Netzgewichte anzupassen.
-    def predict(self, observation, state=None, deterministic=True):
+    def predict(self, observation, state=None, deterministic=True, *, hierarchical_candidates=None, wait_threshold=0.5, mask_wait_candidates=None):
 
 
 
@@ -176,7 +179,30 @@ class MonteCarloModel:
             logits = self.policy.logits(observation)
 
             # deterministic bestimmt die Auswahl, unabhängig vom Auswertungsmodus eval().
-            if deterministic:
+            if mask_wait_candidates is not None:
+                from SpineML.Control.RLPolicy.Shared.ActionSelection import productive_mask
+
+                if logits.shape[0] != 1 or hierarchical_candidates is not None:
+                    raise ValueError("Wartemaske benötigt eine einzelne Anfrage ohne Gruppenauswahl.")
+                keep = productive_mask(mask_wait_candidates, observation["candidates"]["mask"])
+                logits = logits.masked_fill(~torch.as_tensor(keep, device=logits.device), -torch.inf)
+
+            if hierarchical_candidates is not None:
+                from SpineML.Control.RLPolicy.Shared.ActionSelection import hierarchical_index
+
+                if not deterministic or logits.shape[0] != 1:
+                    raise ValueError("Zweistufige Auswahl benötigt eine einzelne deterministische Anfrage.")
+                index = hierarchical_index(logits[0].tolist(), hierarchical_candidates,
+                                           observation["candidates"]["mask"], wait_threshold=wait_threshold)
+                actions = torch.tensor([index])
+            elif deterministic and self.policy.wait_columns:
+                # Ohne Rohkandidaten ebenfalls zuerst die wahrscheinlichere Gruppe wählen.
+                features = self.policy._observations(observation)["candidates"]["features"]
+                wait = features[:, :, list(self.policy.wait_columns)].bool().any(dim=-1)
+                mass = logits.softmax(dim=1)
+                prefer_wait = (mass * wait).sum(1) > (mass * ~wait).sum(1)
+                actions = logits.masked_fill(wait != prefer_wait[:, None], -torch.inf).argmax(1)
+            elif deterministic:
 
                 # Wählt pro Beobachtung den Kandidatenindex mit dem höchsten Logit.
                 actions = logits.argmax(dim=1)
@@ -205,7 +231,7 @@ class MonteCarloModel:
             raise TypeError("resume muss True oder False sein.")
         if not self.environment_creators:
             raise ValueError("Zum Training werden Simulationsumgebungen benötigt.")
-        if self.baseline_mode != "none":
+        if self.baseline_mode == "past-episode-mean":
             from ..Shared.VoluntaryWaitPenalty import checked_voluntary_wait_penalty
 
             for creator in self.environment_creators:
@@ -284,11 +310,16 @@ class MonteCarloModel:
 
         if self.baseline_mode != "none":
             rewards = np.asarray(episode_batch.rew, dtype=np.float64).reshape(-1)
-            if (len(rewards) != length or not np.isfinite(rewards).all()
-                    or np.any(rewards[:-1] != 0) or not -1 <= rewards[-1] <= 1):
+            if len(rewards) != length or not np.isfinite(rewards).all():
+                raise ValueError("Zwischenrewards und Endbelohnung müssen vollständig und endlich sein.")
+            if self.baseline_mode == "past-episode-mean" and (
+                    np.any(rewards[:-1] != 0) or not -1 <= rewards[-1] <= 1):
                 raise ValueError("Die Episodenmittel-Baseline benötigt ausschließlich eine endliche Endbelohnung in [-1, 1].")
-            self._pending_episode_returns.append(float(rewards[-1]))
+            self._pending_episode_returns.append(math.fsum(rewards))
 
+        observer = getattr(self, "episode_observer", None)
+        if observer is not None:
+            observer(self.episodes_collected + 1, info, np.asarray(episode_batch.rew, dtype=np.float64))
         self.episodes_collected += 1
         self.num_timesteps += length
         self.worker_pids.add(int(info["worker_pid"]))
@@ -341,7 +372,8 @@ class MonteCarloModel:
         expected = self.episodes_collected if self.baseline_mode != "none" else 0
         if (isinstance(count, bool) or not isinstance(count, int) or count < 0
                 or count != expected or isinstance(total, bool) or not isinstance(total, Real)
-                or abs(total) > count + 1e-8 or not math.isfinite(total)):
+                or (self.baseline_mode != "past-total-return" and abs(total) > count + 1e-8)
+                or not math.isfinite(total)):
             raise ValueError("Ungültige Baseline-Zähler im Trainingscheckpoint.")
         if count != expected or (not count and total != 0):
             raise ValueError("Baseline-Zähler und Episodenfortschritt widersprechen sich.")
@@ -385,6 +417,8 @@ class MonteCarloModel:
             "observation_space": _space_schema(self.observation_space),
             "action_count": int(self.action_space.n),
             "embedding_dim": self.policy.embedding_dim, "hidden_dim": self.policy.hidden_dim,
+            "wait_columns": self.policy.wait_columns,
+            "mask_wait_columns": self.policy.mask_wait_columns,
             "learning_rate": self.learning_rate, "batch_size": self.batch_size,
             "gamma": self.gamma,
             "baseline_mode": self.baseline_mode, "baseline_state": self.baseline_state,
@@ -453,6 +487,8 @@ class MonteCarloModel:
             baseline_mode=checkpoint.get("baseline_mode", "none"),
             episodes_per_update=checkpoint["episodes_per_update"], seed=checkpoint["seed"],
             embedding_dim=checkpoint["embedding_dim"], hidden_dim=checkpoint["hidden_dim"], device=str(device),
+            wait_columns=checkpoint.get("wait_columns", ()),
+            mask_wait_columns=checkpoint.get("mask_wait_columns", ()),
         )
         model.policy.load_state_dict(checkpoint["policy_state"], strict=True)
         model.training_run_id = run_id
@@ -493,6 +529,8 @@ class MonteCarloModel:
             "action_count": int(self.action_space.n),
             "embedding_dim": self.policy.embedding_dim,
             "hidden_dim": self.policy.hidden_dim,
+            "wait_columns": self.policy.wait_columns,
+            "mask_wait_columns": self.policy.mask_wait_columns,
             "gamma": self.gamma,
             "baseline_mode": self.baseline_mode,
             "policy_state": self.policy.state_dict(),
@@ -519,6 +557,8 @@ class MonteCarloModel:
             baseline_mode=checkpoint.get("baseline_mode", "none"),
             embedding_dim=checkpoint["embedding_dim"],
             hidden_dim=checkpoint["hidden_dim"],
+            wait_columns=checkpoint.get("wait_columns", ()),
+            mask_wait_columns=checkpoint.get("mask_wait_columns", ()),
         )
         model.policy.load_state_dict(checkpoint["policy_state"], strict=True)
         model.policy.eval()

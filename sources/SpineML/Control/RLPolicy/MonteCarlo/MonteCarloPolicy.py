@@ -37,6 +37,8 @@ class MonteCarloPolicy(nn.Module):
         hidden_dim: int = 64,
         *,
         network_schema: dict,
+        wait_columns=(),
+        mask_wait_columns=(),
     ):
         super().__init__()
         self.embedding_dim = positive_integer("embedding_dim", embedding_dim)
@@ -83,6 +85,19 @@ class MonteCarloPolicy(nn.Module):
         # Allgemeine Zusammenfassung, aktuelles Objekt und Kandidatenbezüge.
         summary_count = 1 + 2 * len(self.table_names) + 2 + len(self.context_references)
         input_count = summary_count + 1 + len(self.candidate_references)
+        self.mask_wait_columns = tuple(mask_wait_columns)
+        if self.mask_wait_columns and (wait_columns or min(self.mask_wait_columns) < 0
+                                       or max(self.mask_wait_columns) >= candidate_size):
+            raise ValueError("Invalid wait mask columns or incompatible two-head actor.")
+        self.wait_columns = tuple(wait_columns)
+        if self.wait_columns:
+            if min(self.wait_columns) < 0 or max(self.wait_columns) >= candidate_size:
+                raise ValueError("Ungültige Spalten für Warteaktionen.")
+            self.wait_head = nn.Sequential(
+                nn.Linear(summary_count * self.embedding_dim, self.hidden_dim),
+                nn.Tanh(),
+                nn.Linear(self.hidden_dim, 2),
+            )
         self.scorer = nn.Sequential(
             nn.Linear(input_count * self.embedding_dim, self.hidden_dim),
             nn.Tanh(),
@@ -207,7 +222,26 @@ class MonteCarloPolicy(nn.Module):
                 candidates, tables, encoded_tables, masks, reference,
             ))
         logits = self.scorer(torch.cat(candidate_parts, dim=2)).squeeze(-1)
+        if self.mask_wait_columns:
+            wait = candidates[:, :, list(self.mask_wait_columns)].bool().any(dim=-1)
+            productive = action_mask & ~wait
+            action_mask = torch.where(productive.any(dim=1, keepdim=True), productive, action_mask)
+        if self.wait_columns:
+            wait = candidates[:, :, list(self.wait_columns)].bool().any(dim=-1)
+            return self.joint_logits(self.wait_head(summary), logits, wait, action_mask)
         return logits.masked_fill(~action_mask, -torch.inf)
+
+    @staticmethod
+    def joint_logits(group_scores, scores, wait, valid):
+        """log P(Aktion) = log P(Gruppe) + log P(Aktion | Gruppe)."""
+        members = torch.stack((valid & ~wait, valid & wait), dim=1)
+        available = members.any(dim=2)
+        groups = group_scores.masked_fill(~available, -torch.inf).log_softmax(dim=1)
+        within = scores.unsqueeze(1).masked_fill(~members, -torch.inf)
+        # Leere Gruppen vor log_softmax neutralisieren, damit Gradienten endlich bleiben.
+        within = within.masked_fill(~available.unsqueeze(2), 0).log_softmax(dim=2)
+        joint = groups.unsqueeze(2) + within
+        return torch.where(wait, joint[:, 1], joint[:, 0]).masked_fill(~valid, -torch.inf)
 
     # Tianshou ruft forward() auf; ein rekurrenter Zustand wird hier nicht verwendet.
     def forward(self, obs: Any, state: Any = None, info: Any = None):

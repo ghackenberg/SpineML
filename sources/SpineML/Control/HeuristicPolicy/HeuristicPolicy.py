@@ -24,6 +24,8 @@ class HeuristicPolicy(Policy):
     ):
         if action_selector is None:
             action_selector = HeuristicActionSelector()
+        self.voluntary_wait_count = 0
+        self.decision_count = 0
         self.action_selector = action_selector
         if action_generator is None:
             action_generator = SpineActionGenerator()
@@ -96,4 +98,9 @@ class HeuristicPolicy(Policy):
             observation=observation,
             target_id=observation.current_object_id,
         )
+        if len(actions) > 1 and decision.actions:
+            self.decision_count += 1
+        if (any(a.action_type.startswith("wait_") for a in decision.actions)
+                and any(not a["action_type"].startswith("wait_") for a in actions)):
+            self.voluntary_wait_count += 1
         return decision

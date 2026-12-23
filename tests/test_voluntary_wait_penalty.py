@@ -120,6 +120,34 @@ class VoluntaryWaitTransitionTests(unittest.TestCase):
                      "metrics": {"makespan": 3.0}},
         }))
 
+    def test_logarithmic_mask_forced_work_and_cap(self):
+        for count, index, cap, expected in [(0, 0, 3, 0), (1, 0, 3, 1),
+                (2, 0, 3, math.log2(3)), (3, 0, 3, 2), (4, 0, 2, 2), (2, 1, 3, 0)]:
+            env = self.environment(request("wait_job", *(["release_job"] * 5)),
+                                   penalty=1e-5, mask=[True] * (count+1) + [False] * (5-count))
+            env.voluntary_wait_penalty_mode = "logarithmic"
+            env.voluntary_wait_penalty_cap = cap
+            self.next_decision(env)
+            _, reward, _, _, info = env.step(index)
+            self.assertAlmostEqual(reward, -1e-5 * expected)
+            self.assertAlmostEqual(info["episode_wait_penalty_units"], expected)
+
+    def test_logarithmic_terminal_wait_counted_once(self):
+        env = self.environment(request("wait_job", "release_job"), penalty=1e-5)
+        env.voluntary_wait_penalty_mode = "logarithmic"
+        env.training_wait_weight = 0
+        env.cost_version = "production_v3"
+        self.next_decision(env, request("wait_job", "release_job", "release_job"))
+        env.step(0)
+        env._episode.messages.put(("done", dict(reward=0, terminated=True, truncated=False,
+            snapshot={}, info=dict(global_cost=2., reward_reason="completed",
+                metrics=dict(completed_jobs=24, unfinished_jobs=0)))))
+        _, reward, _, _, info = env.step(0)
+        self.assertAlmostEqual(reward, 1/3 - 1e-5 * math.log2(3))
+        self.assertAlmostEqual(info["episode_training_return"], reward - 1e-5)
+        self.assertEqual(info["training_cost"], 2.)
+        self.assertEqual(info["total_cost"], 3.)
+
     def test_wait_with_valid_non_wait_alternative_is_penalized(self):
         old_request = request("pick_main_robot", "wait_main_robot")
         environment = self.environment(old_request)

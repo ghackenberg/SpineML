@@ -106,7 +106,7 @@ def read_resume_manifest(directory):
             and hyperparameters["gamma"] != gamma):
         raise ValueError("Gamma in Manifest und gespeicherten Trainingseinstellungen widersprechen sich.")
     baseline_mode = settings.get("baseline_mode", "none")
-    if baseline_mode not in ("none", "past-episode-mean"):
+    if baseline_mode not in ("none", "past-episode-mean", "past-total-return"):
         raise ValueError("Der gespeicherte Return-Baseline-Modus ist nicht unterstützt.")
     if baseline_mode != "none" and gamma != 1.0:
         raise ValueError("Die gespeicherte Return-Baseline past-episode-mean benötigt gamma=1.")
@@ -140,6 +140,8 @@ def validate_wait_penalty_configuration(settings: Mapping, context: Mapping) -> 
     if not isinstance(environment, Mapping):
         raise ValueError("Der Trainingskontext enthält keine gültigen Environment-Einstellungen.")
     saved_penalty = checked_voluntary_wait_penalty(environment.get("voluntary_wait_penalty", 0.0))
+    if settings.get("training_wait_weight") != environment.get("training_wait_weight"):
+        raise ValueError("Inconsistent training wait weight")
     if saved_penalty != penalty:
         raise ValueError("voluntary_wait_penalty in Trainingskontext und Trainingseinstellungen widersprechen sich.")
     for name, default, validator in (
@@ -147,7 +149,7 @@ def validate_wait_penalty_configuration(settings: Mapping, context: Mapping) -> 
             ("voluntary_wait_penalty_cap", 10, checked_voluntary_wait_penalty_cap)):
         if validator(settings.get(name, default)) != validator(environment.get(name, default)):
             raise ValueError(f"{name} in Trainingskontext und Trainingseinstellungen widersprechen sich.")
-    if penalty and settings.get("baseline_mode", "none") != "none":
+    if penalty and settings.get("baseline_mode", "none") not in ("none", "past-total-return"):
         raise ValueError("Die Return-Baseline past-episode-mean unterstützt keine Zwischenrewards; voluntary_wait_penalty muss 0 sein.")
     return penalty
 
@@ -160,6 +162,14 @@ def training_settings(args):
         settings.setdefault("voluntary_wait_penalty", 0.0)
         settings.setdefault("voluntary_wait_penalty_mode", "constant")
         settings.setdefault("voluntary_wait_penalty_cap", 10)
+    if getattr(args, "training_wait_weight", None) is not None:
+        settings["training_wait_weight"] = args.training_wait_weight
+    if getattr(args, "development_every", None):
+        settings["development_every"] = args.development_every
+    if getattr(args, "two_head", False):
+        settings["two_head"] = True
+    if getattr(args, "mask_wait", False):
+        settings["mask_wait"] = True
     return settings
 
 

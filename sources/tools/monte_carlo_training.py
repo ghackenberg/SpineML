@@ -39,6 +39,13 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
     environment = environment_creators[0]()
     try:
         # Erstellt das MonteCarloModel mit einem dazu passenden, noch untrainierten Actor-Netz; das Lernen beginnt erst bei model.learn(...).
+        mask_wait = getattr(args, "mask_wait", False)
+        columns = ()
+        if mask_wait or getattr(args, "two_head", False):
+            from SpineML.Control.RLPolicy.Shared.ObservationSchema import ACTION_TYPES
+            fields = environment.unwrapped.encoder.field_names["candidates"]
+            columns = tuple(fields.index(f"action_type.value[{name}]")
+                            for name in ACTION_TYPES if name.startswith("wait_"))
         if resuming:
             model = MonteCarloModel.load_training_checkpoint(
                 checkpoint_path(args.output, manifest),
@@ -48,9 +55,13 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
                 model, manifest, environment.observation_space, environment.action_space,
                 environment.unwrapped.encoder.network_schema,
             )
+            if getattr(getattr(model, "policy", None), "mask_wait_columns", ()) != (columns if mask_wait else ()):
+                raise ValueError("Die Wartemaske passt nicht zum Checkpoint.")
         else:
             model = MonteCarloModel(
                 environment.observation_space, environment.action_space,
+                wait_columns=() if mask_wait else columns,
+                mask_wait_columns=columns if mask_wait else (),
                 network_schema=environment.unwrapped.encoder.network_schema,
                 environment_creators=environment_creators,
                 learning_rate=args.learning_rate,
@@ -76,12 +87,16 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
             "gamma": float(getattr(model, "gamma", 1.0)),
             "baseline_mode": getattr(model, "baseline_mode", "none"),
             **reward_metadata(penalty, getattr(args, "voluntary_wait_penalty_mode", "constant"),
-                              getattr(args, "voluntary_wait_penalty_cap", 10)),
+                              getattr(args, "voluntary_wait_penalty_cap", 10), getattr(args, "training_wait_weight", None)),
         })
     else:
         runtime, manifest = write_manifest(args, context, baseline_report, model, active_workers)
     model.training_run_id = manifest["training_run_id"]
     save_checkpoint = checkpoint_callback(args, manifest)
+    if getattr(args, "development_every", None):
+        from tools.training_history import TrainingHistory
+        save_checkpoint = TrainingHistory(args, manifest, save_checkpoint)
+        model.episode_observer = save_checkpoint.episode
     reports = MonteCarloReports(args, runtime, baseline_report, started_at)
 
     print(f"Tianshou REINFORCE: Ziel {args.episodes} Episoden, davon {model.episodes_collected} gelernt; bis zu {active_workers} "
@@ -92,15 +107,43 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
           f"Return-Baseline {getattr(model, 'baseline_mode', 'none')}; "
           f"freiwilliges Warten: Grundabzug {penalty:g}, Modus {getattr(args, 'voluntary_wait_penalty_mode', 'constant')}, "
           f"maximaler Multiplikator {getattr(args, 'voluntary_wait_penalty_cap', 10)}.", flush=True)
+    if getattr(args, "training_wait_weight", None) is not None:
+        print(f"Kostenreward 1/(1+K), Gewicht der Wartequote {args.training_wait_weight:g}", flush=True)
+
+    class PlannedStop(Exception):
+        pass
+
+    stop = getattr(args, "stop_after", None)
+    if stop is not None:
+        original_callback = save_checkpoint
+
+        def save_checkpoint(current):
+            if current.episodes_collected > stop:
+                raise ValueError("Checkpoint beyond requested stop")
+            original_callback(current)
+            if current.episodes_collected == stop:
+                raise PlannedStop
+
+    planned = False
     interrupted = False
     try:
         try:
             model.learn(args.episodes, resume=resuming, checkpoint_callback=save_checkpoint)
+        except PlannedStop:
+            planned = True
+            interrupted = True
+            print(f"Vergleichsziel {stop} erreicht.", flush=True)
         except KeyboardInterrupt:
             interrupted = True
             print("Training unterbrochen; aktuellen Netzstand speichern ...", flush=True)
         model.save(output / "model.pt")
         report = reports.finished_report(model, interrupted)
+        if getattr(args, "development_every", None):
+            import json
+            from SpineML.GlobalEvaluation.TotalCost import aggregate
+            report.update(aggregate([json.loads(line) for line in (original_callback if stop is not None else save_checkpoint).episodes]))
+        if planned:
+            report.update(status="planned_stop", comparison_target=stop)
     except BaseException as error:
         reports.write_report(reports.failed_report(model, error))
         raise

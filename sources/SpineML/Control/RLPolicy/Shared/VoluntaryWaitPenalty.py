@@ -20,8 +20,8 @@ def checked_voluntary_wait_penalty(value) -> float:
 
 def checked_voluntary_wait_penalty_mode(value) -> str:
     """Die konstante Altsemantik bleibt der Standard; progressiv ist ausdrücklich opt-in."""
-    if not isinstance(value, str) or value not in ("constant", "progressive"):
-        raise ValueError("voluntary_wait_penalty_mode muss 'constant' oder 'progressive' sein.")
+    if not isinstance(value, str) or value not in ("constant", "progressive", "logarithmic"):
+        raise ValueError("voluntary_wait_penalty_mode muss 'constant', 'progressive' oder 'logarithmic' sein.")
     return value
 
 

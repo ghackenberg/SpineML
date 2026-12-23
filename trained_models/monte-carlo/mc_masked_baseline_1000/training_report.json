@@ -1,0 +1,81 @@
+{
+  "status": "finished",
+  "algorithm": "TianshouREINFORCE",
+  "requested_episodes": 1000,
+  "episodes": 1000,
+  "completed_episodes": 1000,
+  "limit_episodes": 0,
+  "actual_timesteps": 416502,
+  "gradient_updates": 6246,
+  "collections_completed": 500,
+  "last_loss": 0.003966946348858376,
+  "worker_pids": [
+    3624,
+    15640
+  ],
+  "mean_completed_global_cost": 12.134287923650886,
+  "baseline_state": {
+    "episode_count": 1000,
+    "return_sum": 76.91850429598576,
+    "value": 0.07691850429598576
+  },
+  "last_learning_signal": {
+    "baseline_used": 0.07689914377178697,
+    "transitions": 810,
+    "raw_return_mean": 0.08659702967039538,
+    "raw_return_min": 0.08420019297628789,
+    "raw_return_max": 0.08895861876606012,
+    "raw_return_std": 0.002379147620660259,
+    "advantage_mean": 0.009697885898608413,
+    "advantage_std": 0.002379147620660259,
+    "advantage_min": 0.00730104920450092,
+    "advantage_max": 0.01205947499427315,
+    "positive": 810,
+    "negative": 0,
+    "zero": 0
+  },
+  "success_rate": 1,
+  "mean_total_cost": 12.134287923650884,
+  "gamma": 1.0,
+  "baseline_mode": "past-total-return",
+  "reward_mode": "terminal_cost",
+  "training_wait_weight": 0.0,
+  "voluntary_wait_penalty": 0.0,
+  "voluntary_wait_penalty_mode": "constant",
+  "voluntary_wait_penalty_cap": 10,
+  "reward_semantics": {
+    "base_terminal_reward": "1/(1+training cost excluding waits)",
+    "training_reward": "zero except terminal 1/(1+training_cost)",
+    "training_cost": "global_cost + 20*unfinished fraction + 30*timeout + training_wait_weight*voluntary wait fraction",
+    "total_cost": "same formula with common wait weight 1",
+    "episode_wait_penalty": "difference between base and actual reward, no further deduction"
+  },
+  "return_estimation": "undiscounted",
+  "runtime": {
+    "requested_device": "cuda",
+    "actual_device": "cuda",
+    "torch_version": "2.11.0+cu128",
+    "torch_cuda_version": "12.8",
+    "cuda_available": true,
+    "gpu_name": "NVIDIA RTX A1000",
+    "gamma": 1.0,
+    "baseline_mode": "past-total-return",
+    "reward_mode": "terminal_cost",
+    "training_wait_weight": 0.0,
+    "voluntary_wait_penalty": 0.0,
+    "voluntary_wait_penalty_mode": "constant",
+    "voluntary_wait_penalty_cap": 10,
+    "reward_semantics": {
+      "base_terminal_reward": "1/(1+training cost excluding waits)",
+      "training_reward": "zero except terminal 1/(1+training_cost)",
+      "training_cost": "global_cost + 20*unfinished fraction + 30*timeout + training_wait_weight*voluntary wait fraction",
+      "total_cost": "same formula with common wait weight 1",
+      "episode_wait_penalty": "difference between base and actual reward, no further deduction"
+    }
+  },
+  "resumed": false,
+  "timing_scope": "current_invocation",
+  "baseline_elapsed_seconds": 303.0464712000103,
+  "training_elapsed_seconds": 43918.02657819999,
+  "total_elapsed_seconds": 44221.337353399984
+}

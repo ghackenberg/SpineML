@@ -1,0 +1,721 @@
+Tianshou 2.0.1: REINFORCE
+Referenzen aus vollständigen Standardheuristik-Läufen berechnen ...
+  Baseline-Seed 31
+  Baseline-Seed 32
+  Baseline-Seed 33
+  Baseline-Seed 34
+  Baseline-Seed 35
+  Baseline-Seed 36
+  Baseline-Seed 37
+  Baseline-Seed 38
+  Baseline-Seed 39
+  Baseline-Seed 40
+Simulierte Zeitgrenze: 1570 Stunden (automatisch kalibriert; empirische Reserve, keine Garantie).
+Schemaorientierte Netzeingabe: context, entities und candidates.
+Automatische Tabellenkapazitäten: {'max_actions': 37, 'max_entities': 43, 'max_stores': 35, 'max_operations': 12, 'max_products': 8, 'max_tools': 5, 'max_config_machines': 12, 'max_corridors': 3, 'max_layouts': 1, 'max_orders': 8, 'max_scenarios': 1, 'max_jobs': 24, 'max_routes': 3024, 'max_route_steps': 3}
+Tianshou REINFORCE: Ziel 1000 Episoden, davon 0 gelernt; bis zu 2 Simulationsprozessen; nach jeweils höchstens 2 Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.
+Netzberechnungen auf cuda; PyTorch 2.11.0+cu128; Gamma 1; Return-Baseline past-total-return; freiwilliges Warten: Grundabzug 0, Modus constant, maximaler Multiplikator 10.
+Kostenreward 1/(1+K), Gewicht der Wartequote 0
+Trainingsstand gesichert: 0/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 2/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 4/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 6/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 8/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 10/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 12/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 14/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 16/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 18/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 20/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 22/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 24/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 26/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 28/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 30/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 32/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 34/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 36/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 38/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 40/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 42/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 44/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 46/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 48/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 50/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 52/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 54/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 56/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 58/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 60/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 62/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 64/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 66/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 68/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 70/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 72/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 74/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 76/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 78/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 80/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 82/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 84/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 86/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 88/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 90/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 92/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 94/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 96/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 98/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 100/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 100: deterministic, SHA-256 4c64b9694e0797c0b9256f930827c1d2b8334f27ff438a7541f42aec1cbed6e3
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=330.12 h, Laufzeit=23.4 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.09083, Kosten=10.00998
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=323.84 h, Laufzeit=24.0 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.09171, Kosten=9.90453
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 9.957253, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=9.957253
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0100_deterministic.partial.json
+Entwicklungsprüfung 100: stochastic, SHA-256 4c64b9694e0797c0b9256f930827c1d2b8334f27ff438a7541f42aec1cbed6e3
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=366.38 h, Laufzeit=32.9 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.06080, Kosten=15.44658
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=371.27 h, Laufzeit=33.8 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.06455, Kosten=14.49069
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 14.968637, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=14.968637
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0100_stochastic.partial.json
+Trainingsstand gesichert: 102/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 104/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 106/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 108/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 110/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 112/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 114/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 116/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 118/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 120/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 122/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 124/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 126/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 128/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 130/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 132/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 134/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 136/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 138/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 140/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 142/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 144/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 146/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 148/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 150/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 152/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 154/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 156/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 158/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 160/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 162/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 164/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 166/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 168/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 170/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 172/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 174/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 176/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 178/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 180/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 182/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 184/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 186/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 188/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 190/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 192/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 194/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 196/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 198/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 200/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 200: deterministic, SHA-256 89bde3d96c815ae42fcd3a849f444f6ae12359bb8981b584d9e126ad4f5a62c3
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=364.73 h, Laufzeit=24.9 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.09251, Kosten=9.81022
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=343.13 h, Laufzeit=28.3 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.09398, Kosten=9.64034
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 9.725281, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=9.725281
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0200_deterministic.partial.json
+Entwicklungsprüfung 200: stochastic, SHA-256 89bde3d96c815ae42fcd3a849f444f6ae12359bb8981b584d9e126ad4f5a62c3
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=343.87 h, Laufzeit=31.7 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.07074, Kosten=13.13551
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=309.53 h, Laufzeit=29.6 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.06969, Kosten=13.34941
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 13.242461, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=13.242461
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0200_stochastic.partial.json
+Trainingsstand gesichert: 202/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 204/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 206/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 208/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 210/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 212/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 214/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 216/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 218/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 220/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 222/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 224/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 226/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 228/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 230/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 232/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 234/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 236/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 238/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 240/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 242/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 244/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 246/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 248/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 250/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 252/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 254/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 256/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 258/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 260/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 262/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 264/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 266/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 268/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 270/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 272/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 274/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 276/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 278/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 280/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 282/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 284/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 286/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 288/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 290/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 292/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 294/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 296/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 298/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 300/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 300: deterministic, SHA-256 ba255149724038bfe2b8e5735899f5e6408ed5134c8d9d07ae88f3511b48ab2f
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=335.52 h, Laufzeit=25.2 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08896, Kosten=10.24102
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=370.59 h, Laufzeit=25.1 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.09392, Kosten=9.64720
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 9.944113, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=9.944113
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0300_deterministic.partial.json
+Entwicklungsprüfung 300: stochastic, SHA-256 ba255149724038bfe2b8e5735899f5e6408ed5134c8d9d07ae88f3511b48ab2f
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=313.77 h, Laufzeit=28.6 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.07485, Kosten=12.35990
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=320.85 h, Laufzeit=31.1 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.07605, Kosten=12.15004
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 12.254971, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=12.254971
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0300_stochastic.partial.json
+Trainingsstand gesichert: 302/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 304/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 306/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 308/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 310/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 312/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 314/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 316/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 318/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 320/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 322/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 324/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 326/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 328/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 330/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 332/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 334/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 336/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 338/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 340/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 342/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 344/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 346/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 348/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 350/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 352/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 354/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 356/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 358/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 360/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 362/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 364/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 366/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 368/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 370/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 372/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 374/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 376/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 378/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 380/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 382/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 384/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 386/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 388/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 390/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 392/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 394/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 396/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 398/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 400/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 400: deterministic, SHA-256 6d1dcc765940d6b06ea1a688e13aadde0e3bd18094cea5e6418c3e61ce2df946
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=296.86 h, Laufzeit=22.0 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08237, Kosten=11.14067
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=309.89 h, Laufzeit=22.2 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.08475, Kosten=10.79911
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 10.969887, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=10.969887
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0400_deterministic.partial.json
+Entwicklungsprüfung 400: stochastic, SHA-256 6d1dcc765940d6b06ea1a688e13aadde0e3bd18094cea5e6418c3e61ce2df946
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=325.86 h, Laufzeit=30.4 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.07917, Kosten=11.63046
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=321.54 h, Laufzeit=30.5 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.07824, Kosten=11.78048
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 11.705472, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=11.705472
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0400_stochastic.partial.json
+Trainingsstand gesichert: 402/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 404/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 406/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 408/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 410/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 412/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 414/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 416/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 418/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 420/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 422/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 424/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 426/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 428/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 430/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 432/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 434/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 436/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 438/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 440/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 442/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 444/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 446/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 448/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 450/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 452/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 454/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 456/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 458/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 460/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 462/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 464/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 466/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 468/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 470/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 472/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 474/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 476/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 478/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 480/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 482/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 484/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 486/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 488/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 490/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 492/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 494/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 496/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 498/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 500/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 500: deterministic, SHA-256 a57a8749cd797ccbfcc8c510ffcbf66d99914f72286d45c5c86b92a67df0bfef
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=341.17 h, Laufzeit=24.0 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08754, Kosten=10.42308
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=316.77 h, Laufzeit=22.7 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.08886, Kosten=10.25375
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 10.338414, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=10.338414
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0500_deterministic.partial.json
+Entwicklungsprüfung 500: stochastic, SHA-256 a57a8749cd797ccbfcc8c510ffcbf66d99914f72286d45c5c86b92a67df0bfef
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=306.73 h, Laufzeit=27.9 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.07241, Kosten=12.81010
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=298.92 h, Laufzeit=29.7 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.08002, Kosten=11.49709
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 12.153597, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=12.153597
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0500_stochastic.partial.json
+Trainingsstand gesichert: 502/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 504/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 506/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 508/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 510/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 512/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 514/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 516/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 518/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 520/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 522/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 524/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 526/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 528/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 530/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 532/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 534/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 536/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 538/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 540/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 542/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 544/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 546/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 548/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 550/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 552/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 554/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 556/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 558/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 560/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 562/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 564/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 566/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 568/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 570/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 572/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 574/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 576/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 578/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 580/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 582/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 584/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 586/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 588/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 590/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 592/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 594/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 596/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 598/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 600/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 600: deterministic, SHA-256 10c1c10888d79b5511b0495528ffbbba616a84669e9744cb6834eb04174ac818
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=312.09 h, Laufzeit=23.0 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.09401, Kosten=9.63732
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=353.67 h, Laufzeit=24.2 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.09735, Kosten=9.27210
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 9.454710, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=9.454710
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0600_deterministic.partial.json
+Entwicklungsprüfung 600: stochastic, SHA-256 10c1c10888d79b5511b0495528ffbbba616a84669e9744cb6834eb04174ac818
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=279.69 h, Laufzeit=25.7 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.07883, Kosten=11.68582
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=287.09 h, Laufzeit=27.5 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.08102, Kosten=11.34261
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 11.514215, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=11.514215
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0600_stochastic.partial.json
+Trainingsstand gesichert: 602/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 604/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 606/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 608/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 610/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 612/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 614/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 616/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 618/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 620/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 622/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 624/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 626/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 628/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 630/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 632/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 634/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 636/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 638/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 640/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 642/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 644/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 646/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 648/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 650/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 652/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 654/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 656/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 658/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 660/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 662/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 664/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 666/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 668/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 670/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 672/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 674/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 676/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 678/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 680/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 682/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 684/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 686/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 688/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 690/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 692/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 694/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 696/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 698/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 700/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 700: deterministic, SHA-256 ad5bc91fd1650b8e72e725609551ba1f56cff2b1ab056237997a23f9f0c65c91
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=255.04 h, Laufzeit=21.6 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08387, Kosten=10.92365
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=234.23 h, Laufzeit=22.2 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.08814, Kosten=10.34593
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 10.634792, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=10.634792
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0700_deterministic.partial.json
+Entwicklungsprüfung 700: stochastic, SHA-256 ad5bc91fd1650b8e72e725609551ba1f56cff2b1ab056237997a23f9f0c65c91
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=281.20 h, Laufzeit=29.5 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.08231, Kosten=11.14876
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=316.62 h, Laufzeit=30.3 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.08258, Kosten=11.10881
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 11.128785, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=11.128785
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0700_stochastic.partial.json
+Trainingsstand gesichert: 702/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 704/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 706/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 708/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 710/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 712/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 714/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 716/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 718/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 720/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 722/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 724/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 726/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 728/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 730/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 732/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 734/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 736/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 738/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 740/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 742/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 744/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 746/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 748/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 750/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 752/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 754/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 756/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 758/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 760/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 762/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 764/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 766/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 768/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 770/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 772/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 774/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 776/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 778/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 780/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 782/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 784/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 786/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 788/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 790/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 792/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 794/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 796/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 798/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 800/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 800: deterministic, SHA-256 dd8c834134fce18f8d842f7dada71ada8a3c97b3c64bde22c665ff937f806535
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=253.79 h, Laufzeit=22.2 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08455, Kosten=10.82779
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=247.57 h, Laufzeit=23.2 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.08752, Kosten=10.42654
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 10.627161, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=10.627161
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0800_deterministic.partial.json
+Entwicklungsprüfung 800: stochastic, SHA-256 dd8c834134fce18f8d842f7dada71ada8a3c97b3c64bde22c665ff937f806535
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=282.94 h, Laufzeit=29.0 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.07644, Kosten=12.08196
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=288.48 h, Laufzeit=29.2 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.08468, Kosten=10.80856
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 11.445258, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=11.445258
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0800_stochastic.partial.json
+Trainingsstand gesichert: 802/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 804/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 806/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 808/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 810/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 812/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 814/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 816/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 818/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 820/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 822/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 824/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 826/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 828/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 830/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 832/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 834/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 836/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 838/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 840/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 842/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 844/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 846/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 848/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 850/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 852/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 854/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 856/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 858/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 860/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 862/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 864/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 866/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 868/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 870/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 872/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 874/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 876/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 878/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 880/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 882/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 884/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 886/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 888/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 890/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 892/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 894/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 896/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 898/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 900/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 900: deterministic, SHA-256 4869e8e9105a6311b6030bbc54e6e74ab3239e79f91c3f8823c786639fc3f03c
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=242.16 h, Laufzeit=24.1 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08381, Kosten=10.93242
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=232.04 h, Laufzeit=22.8 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.08654, Kosten=10.55560
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 10.744008, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=10.744008
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0900_deterministic.partial.json
+Entwicklungsprüfung 900: stochastic, SHA-256 4869e8e9105a6311b6030bbc54e6e74ab3239e79f91c3f8823c786639fc3f03c
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=273.23 h, Laufzeit=27.7 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.08393, Kosten=10.91468
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=287.04 h, Laufzeit=27.8 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.08203, Kosten=11.19068
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 11.052684, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=11.052684
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_0900_stochastic.partial.json
+Trainingsstand gesichert: 902/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 904/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 906/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 908/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 910/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 912/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 914/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 916/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 918/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 920/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 922/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 924/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 926/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 928/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 930/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 932/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 934/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 936/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 938/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 940/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 942/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 944/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 946/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 948/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 950/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 952/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 954/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 956/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 958/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 960/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 962/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 964/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 966/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 968/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 970/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 972/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 974/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 976/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 978/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 980/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 982/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 984/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 986/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 988/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 990/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 992/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 994/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 996/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 998/1000 Episoden (training_checkpoint.pt).
+Trainingsstand gesichert: 1000/1000 Episoden (training_checkpoint.pt).
+Entwicklungsprüfung 1000: deterministic, SHA-256 a21203d347bad6646ebad76bca2e27b8609667a9a1cbb41219a5240fa0219557
+RL (Tianshou REINFORCE), Seed 41: 250 Entscheidungen, Simulationszeit=246.06 h, Laufzeit=23.1 s
+RL (Tianshou REINFORCE), Seed 41: abgeschlossen=True, Reward=0.08555, Kosten=10.68899
+RL (Tianshou REINFORCE), Seed 42: 250 Entscheidungen, Simulationszeit=250.84 h, Laufzeit=24.0 s
+RL (Tianshou REINFORCE), Seed 42: abgeschlossen=True, Reward=0.08632, Kosten=10.58506
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 10.637028, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=10.637028
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_1000_deterministic.partial.json
+Entwicklungsprüfung 1000: stochastic, SHA-256 a21203d347bad6646ebad76bca2e27b8609667a9a1cbb41219a5240fa0219557
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=277.72 h, Laufzeit=27.4 s
+RL (Tianshou REINFORCE), Seed 41, Policy-Seed 501: abgeschlossen=True, Reward=0.08272, Kosten=11.08863
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: 250 Entscheidungen, Simulationszeit=287.04 h, Laufzeit=27.9 s
+RL (Tianshou REINFORCE), Seed 42, Policy-Seed 501: abgeschlossen=True, Reward=0.08037, Kosten=11.44185
+
+Vergleich (Mittelwerte nur, wenn sämtliche Test-Seeds abgeschlossen wurden):
+RL (Tianshou REINFORCE): Gesamtkosten 11.265244, Erfolgsquote 100.0%
+RL (Tianshou REINFORCE): 2/2 abgeschlossen, mittlere Kosten=11.265244
+Bericht: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000\development_1000_stochastic.partial.json
+Modell und Berichte gespeichert: C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000
+Prüfen: python sources/tools/evaluate_rl_policy.py --run-dir "C:\Users\P29814\OneDrive - FH OOe\Desktop\foroogh\SpineML-Training\rl_runs\mc_masked_baseline_1000"

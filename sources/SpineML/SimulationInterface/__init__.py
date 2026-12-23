@@ -1,4 +1,4 @@
-from .InterfaceTypes import (
+from .PolicyInterface import (
     ActionEvaluator,
     ActionGenerator,
     ActionSelector,

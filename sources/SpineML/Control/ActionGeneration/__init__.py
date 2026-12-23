@@ -1,5 +1,5 @@
 """Gemeinsame Erzeugung vollständiger, technisch möglicher Aktionskandidaten."""
 
-from .ActionGenerator import SpineActionGenerator
+from .SpineActionGenerator import SpineActionGenerator
 
 __all__ = ["SpineActionGenerator"]

@@ -1,6 +1,6 @@
 """Modellladen und Simulationsausführung für beliebige übergebene Policies."""
 
-from .ModelLoader import load_layout_and_scenario
+from .FactoryLoader import load_layout_and_scenario
 from .SimulationRunner import SimulationRunner
 from .ParallelSimulationRunner import (
     ParallelSimulationRunner,

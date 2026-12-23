@@ -15,7 +15,7 @@ from ..Configuration import (
     SCENARIOS,
     TOOL_TYPES,
 )
-from .InterfaceTypes import (
+from .PolicyInterface import (
     ConfigurationObjectObserver,
     Policy,
     PolicyObservation,
@@ -51,7 +51,7 @@ class SimulationBridge(sim.Component):
             "simulation bridge triggers for policy",
             env=self.env,
         )
- 
+
         # Ordnet jeder Simulationskomponente ihren persönlichen Aktions-Store zu.
         self.sim_action_stores: dict[sim.Component, sim.Store] = {}
 
@@ -88,7 +88,7 @@ class SimulationBridge(sim.Component):
 
         # ID-basiertes Konfigurationsmodell der Fabrik; anfangs noch nicht erstellt.
         self.policy_model: dict[str, object] | None = None
-        
+
         # Laufende Nummer für erzeugte Policy-Trigger.
         self._policy_trigger_event_number = 0
         # Laufende Nummer für erzeugte Simulationsaktionen.
@@ -186,21 +186,30 @@ class SimulationBridge(sim.Component):
 
     def _active_destination_reservations(self):
         """Read-only view excluding completed insertions, including before sender resumes."""
-        return {
-            sender: reservation
-            for sender, reservation in self._destination_reservations.items()
-            if not any(item is reservation.expected_job for item in
-                       self.policy_store_id_to_simulation_store[reservation.store_id].as_list())
-        }
+        active = {}
+        for sender, reservation in self._destination_reservations.items():
+            store = self.policy_store_id_to_simulation_store[reservation.store_id]
+            job_has_arrived = False
+            for item in store.as_list():
+                if item is reservation.expected_job:
+                    job_has_arrived = True
+                    break
+            if not job_has_arrived:
+                active[sender] = reservation
+        return active
 
     def _validated_destination_reservations(self, decision):
         """Stage a whole decision atomically; never book slots or change counters on failure."""
-        from ..Control.ActionGeneration.FlowSafety import action_destination_store_id
+        from ..Control.ActionGeneration.StoreCapacityReservations import action_destination_store_id
 
         active = self._active_destination_reservations()
-        counts = Counter(reservation.store_id for reservation in active.values())
+        counts = Counter()
+        for reservation in active.values():
+            counts[reservation.store_id] += 1
         seen_senders = set()
-        seen_jobs = {id(reservation.expected_job) for reservation in active.values()}
+        seen_jobs = set()
+        for reservation in active.values():
+            seen_jobs.add(id(reservation.expected_job))
         proposed = {}
         for action in decision.actions:
             sender = self.policy_object_id_to_simulation_object.get(action.target_id)
@@ -231,7 +240,9 @@ class SimulationBridge(sim.Component):
                                  "no actions were dispatched.")
             job_id = self.simulation_object_to_policy_object_id.get(job, str(getattr(job, "number", "unregistered")))
             proposed[sender] = _DestinationReservation(store_id, job, job_id)
-        return {**active, **proposed}
+        reservations = dict(active)
+        reservations.update(proposed)
+        return reservations
 
     # Legt einen Trigger im zentralen Store ab,
     # damit die Policy den aktuellen Snapshot bewertet.
@@ -282,7 +293,7 @@ class SimulationBridge(sim.Component):
     # Sammelt die Zustände aller registrierten Simulationsobjekte und fügt
     # das ID-basierte Konfigurationsmodell in den Policy-Snapshot ein.
     def build_policy_simulation_snapshot(self) -> dict[str, object]:
-        from ..Control.ActionGeneration.FlowSafety import apply_store_reservations
+        from ..Control.ActionGeneration.StoreCapacityReservations import apply_store_reservations
 
         # Count a completed insertion physically OR as a reservation, never both.
         self._destination_reservations = self._active_destination_reservations()
@@ -307,11 +318,13 @@ class SimulationBridge(sim.Component):
             )
             snapshot["simulation_object_states_by_id"][object_id] = observation
 
-        apply_store_reservations(snapshot, Counter(
-            reservation.store_id for reservation in self._destination_reservations.values()))
+        reserved_slots = Counter()
+        for reservation in self._destination_reservations.values():
+            reserved_slots[reservation.store_id] += 1
+        apply_store_reservations(snapshot, reserved_slots)
 
         # Der gemeinsame Generator bereitet Restfolgen vor, bevor irgendeine Policy bewertet.
-        from ..Control.ActionGeneration.ActionGenerator import SpineActionGenerator
+        from ..Control.ActionGeneration.SpineActionGenerator import SpineActionGenerator
 
         generator = getattr(self.policy, "action_generator", None)
         if not isinstance(generator, SpineActionGenerator):
@@ -350,7 +363,7 @@ class SimulationBridge(sim.Component):
         # SimulationAction exists, including proposals from custom policies.
         reservations = self._validated_destination_reservations(decision)
         prepared_actions = []
-        
+
         # Erstellt die Zuordnung, mit der Policy-IDs in echte
         # Simulationsobjekte für den Aktions-Payload umgewandelt werden.
         payload_id_mappings = policy_payload_id_mappings(self)
@@ -465,7 +478,7 @@ class SimulationBridge(sim.Component):
             while True:
                 # Erstellt einen Snapshot für alle gesammelten Trigger.
                 policy_snapshot = self.create_policy_observation(policy_triggers)
-                
+
                 # Übergibt die Beobachtung an die Policy und erhält eine
                 # Entscheidung mit den ausgewählten Aktionen zurück.
                 selected_action_policy = self.policy.make_decision(policy_snapshot)

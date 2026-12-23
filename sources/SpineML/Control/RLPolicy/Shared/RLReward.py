@@ -46,8 +46,9 @@ class RLReward:
                 raise ValueError(f"Referenzwert {name!r} muss vorhanden, endlich und größer als 0 sein.") from error
             references[name] = value
 
+        checked_weights = GlobalSimulationWeights(**weights)
         self._evaluation = GlobalSimulationEvaluation(
-            GlobalSimulationWeights(**weights),
+            checked_weights,
             baseline_reference_values=references,
         )
 
@@ -83,7 +84,8 @@ class RLReward:
                 "reward_reason": "truncated",
             }
 
-        return 1.0 / (1.0 + global_cost), {
+        reward = 1.0 / (1.0 + global_cost)
+        return reward, {
             "global_cost": global_cost,
             "reward_reason": "completed",
         }

@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from .MonteCarloPolicy import MonteCarloPolicy, positive_integer
-from ..Shared.TrainingCheckpoint import capture_random_state, restore_random_state
+from ..Shared.TrainingStateStorage import capture_random_state, restore_random_state
 
 
 def _cuda_device(device: str) -> torch.device:
@@ -35,7 +35,10 @@ def _space_schema(space) -> dict:
             fields[name] = _space_schema(child)
         return {"kind": "dict", "fields": fields}
     if isinstance(space, spaces.MultiBinary):
-        dimensions = int(space.n) if np.isscalar(space.n) else list(space.n)
+        if np.isscalar(space.n):
+            dimensions = int(space.n)
+        else:
+            dimensions = list(space.n)
         return {"kind": "mask", "shape": list(space.shape), "dimensions": dimensions}
     if isinstance(space, spaces.Box):
         return {"kind": "box", "shape": list(space.shape), "dtype": str(space.dtype)}
@@ -93,12 +96,12 @@ class MonteCarloModel:
 
         # Erzeuger der Simulationsumgebungen für die Worker-Prozesse.
         self.environment_creators = tuple(environment_creators)
-        
-        
+
+
         # Gewünschte Anzahl von Einträgen (Beobachtung, gewählte Aktion, Return) pro Minibatch für ein gemeinsames Netzupdate.
         self.batch_size = positive_integer("batch_size", batch_size)
-        
-        
+
+
         # Anzahl neuer Episoden vor jeder Lernphase.
         self.episodes_per_update = positive_integer("episodes_per_update", episodes_per_update)
         if not math.isfinite(learning_rate) or learning_rate <= 0:
@@ -130,11 +133,12 @@ class MonteCarloModel:
             # Reproduzierbare Anfangsgewichte und Aktionsauswahl.
             torch.manual_seed(seed)
 
-        self.policy = MonteCarloPolicy(
+        policy = MonteCarloPolicy(
             observation_space, action_space, embedding_dim, hidden_dim,
             network_schema=self.network_schema, wait_columns=wait_columns,
             mask_wait_columns=mask_wait_columns,
-        ).to(self.device)
+        )
+        self.policy = policy.to(self.device)
 
         # REINFORCE wird erst beim Start von learn() erstellt.
         self.algorithm = None
@@ -162,10 +166,8 @@ class MonteCarloModel:
         self._resume_random_state = None
 
 
-
     # Wählt mit dem aktuellen Actor-Netz Kandidaten aus, ohne die Netzgewichte anzupassen.
     def predict(self, observation, state=None, deterministic=True, *, hierarchical_candidates=None, wait_threshold=0.5, mask_wait_candidates=None):
-
 
 
         # Stellt den Auswertungsmodus der Netzschichten ein.
@@ -219,12 +221,10 @@ class MonteCarloModel:
         return result, state
 
 
-
-
     def learn(self, total_episodes: int, *, resume=False, checkpoint_callback=None):
 
 
-        from .MonteCarloTraining import create_algorithm, create_collector, create_trainer
+        from .ReinforceTrainingComponents import create_algorithm, create_collector, create_trainer
 
         total_episodes = positive_integer("total_episodes", total_episodes)
         if not isinstance(resume, bool):
@@ -280,7 +280,10 @@ class MonteCarloModel:
                 )
 
                 self._checkpoint_boundary = False
-                self._active_collection_baseline = self.baseline_state["value"] if self.baseline_mode != "none" else None
+                if self.baseline_mode != "none":
+                    self._active_collection_baseline = self.baseline_state["value"]
+                else:
+                    self._active_collection_baseline = None
                 statistics = trainer.execute_epoch()
                 self._update_training_statistics(statistics)
                 self._commit_baseline_collection()
@@ -339,7 +342,10 @@ class MonteCarloModel:
 
     @property
     def baseline_state(self):
-        value = self.baseline_return_sum / self.baseline_episode_count if self.baseline_episode_count else 0.0
+        if self.baseline_episode_count:
+            value = self.baseline_return_sum / self.baseline_episode_count
+        else:
+            value = 0.0
         return {"episode_count": self.baseline_episode_count, "return_sum": self.baseline_return_sum,
                 "value": value}
 
@@ -369,7 +375,10 @@ class MonteCarloModel:
         if not isinstance(state, dict):
             raise ValueError("Ungültiger Baseline-Zustand im Trainingscheckpoint.")
         count, total = state.get("episode_count"), state.get("return_sum")
-        expected = self.episodes_collected if self.baseline_mode != "none" else 0
+        if self.baseline_mode != "none":
+            expected = self.episodes_collected
+        else:
+            expected = 0
         if (isinstance(count, bool) or not isinstance(count, int) or count < 0
                 or count != expected or isinstance(total, bool) or not isinstance(total, Real)
                 or (self.baseline_mode != "past-total-return" and abs(total) > count + 1e-8)
@@ -377,13 +386,15 @@ class MonteCarloModel:
             raise ValueError("Ungültige Baseline-Zähler im Trainingscheckpoint.")
         if count != expected or (not count and total != 0):
             raise ValueError("Baseline-Zähler und Episodenfortschritt widersprechen sich.")
-        value = total / count if count else 0.0
+        if count:
+            value = total / count
+        else:
+            value = 0.0
         if ("value" in state and (isinstance(state["value"], bool)
                 or not isinstance(state["value"], Real) or not math.isfinite(state["value"])
                 or not math.isclose(state["value"], value, rel_tol=1e-12, abs_tol=1e-12))):
             raise ValueError("Gespeicherter Baseline-Wert und Baseline-Zähler widersprechen sich.")
         self.baseline_episode_count, self.baseline_return_sum = count, float(total)
-
 
 
     def _update_training_statistics(self, statistics):
@@ -442,7 +453,7 @@ class MonteCarloModel:
     @classmethod
     def load_training_checkpoint(cls, path: str | Path, *, environment_creators=(), device="cuda"):
         """Lädt Netz, Adam, Zähler und Zufallszustände; keine alten On-Policy-Einträge."""
-        from .MonteCarloTraining import create_algorithm
+        from .ReinforceTrainingComponents import create_algorithm
 
         device = _cuda_device(device)
         checkpoint = torch.load(Path(path), map_location="cpu", weights_only=True)
@@ -461,12 +472,16 @@ class MonteCarloModel:
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"Ungültiger Trainingszähler {name!r} im Checkpoint.")
         counts = statistics["worker_episode_counts"]
-        if (not isinstance(counts, list) or not counts
-                or any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in counts)
-                or sum(counts) != statistics["episodes_collected"]
+        counts_message = "Die Episodenzähler des Trainingscheckpoints sind unstimmig."
+        if not isinstance(counts, list) or not counts:
+            raise ValueError(counts_message)
+        for count in counts:
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError(counts_message)
+        if (sum(counts) != statistics["episodes_collected"]
                 or statistics["completed_episodes"] > statistics["episodes_collected"]
                 or statistics["episodes_collected"] > statistics["total_episodes"]):
-            raise ValueError("Die Episodenzähler des Trainingscheckpoints sind unstimmig.")
+            raise ValueError(counts_message)
         creators = tuple(environment_creators)
         if creators and len(creators) != len(counts):
             raise ValueError("Die Worker-Anzahl muss zum Trainingscheckpoint passen.")
@@ -474,11 +489,13 @@ class MonteCarloModel:
         if run_id is not None and (not isinstance(run_id, str) or not run_id):
             raise ValueError("Der Trainingscheckpoint enthält eine ungültige Laufkennung.")
         signature = checkpoint.get("training_signature")
-        if signature is not None and (
-            not isinstance(signature, str) or len(signature) != 64
-            or any(character not in "0123456789abcdefABCDEF" for character in signature)
-        ):
-            raise ValueError("Der Trainingscheckpoint enthält eine ungültige Trainingssignatur.")
+        if signature is not None:
+            signature_message = "Der Trainingscheckpoint enthält eine ungültige Trainingssignatur."
+            if not isinstance(signature, str) or len(signature) != 64:
+                raise ValueError(signature_message)
+            for character in signature:
+                if character not in "0123456789abcdefABCDEF":
+                    raise ValueError(signature_message)
         model = cls(
             _restore_space(checkpoint["observation_space"]), spaces.Discrete(checkpoint["action_count"]),
             environment_creators=creators, network_schema=checkpoint["network_schema"],
@@ -504,9 +521,11 @@ class MonteCarloModel:
         model.worker_episode_counts = list(counts)
         model._restore_baseline_state(checkpoint.get("baseline_state"))
         signal = checkpoint.get("last_learning_signal", {})
-        if not isinstance(signal, dict) or any(isinstance(value, bool) or not isinstance(value, Real)
-                                             or not math.isfinite(value) for value in signal.values()):
+        if not isinstance(signal, dict):
             raise ValueError("Ungültiges Baseline-Lernprotokoll im Trainingscheckpoint.")
+        for value in signal.values():
+            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+                raise ValueError("Ungültiges Baseline-Lernprotokoll im Trainingscheckpoint.")
         model.last_learning_signal = deepcopy(signal)
         model._resume_optimizer_state = checkpoint["optimizer_state"]
         model._resume_random_state = checkpoint["random_state"]

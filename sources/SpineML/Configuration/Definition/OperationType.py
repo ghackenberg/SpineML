@@ -6,7 +6,6 @@ class OperationType:
     from .MachineType import MachineType
     from .ProductType import ProductType
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         name: str,
@@ -17,7 +16,7 @@ class OperationType:
         consumes_product_type: ProductType,
         produces_product_type: ProductType,
     ) -> None:
-        
+
         self.name = name
         self.duration = duration
         self.consumes_life_units = consumes_life_units
@@ -33,9 +32,8 @@ class OperationType:
 
         OPERATION_TYPES.append(self)
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def __repr__(self) -> str:
-        
+
         return f"{self.name}"
 
 OPERATION_TYPES: list[OperationType] = []

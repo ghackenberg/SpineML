@@ -18,7 +18,6 @@ class SimOrderJob(sim.Component):
         "job_scrap",
     }
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(self, layout: Layout, scenario: Scenario, order: Order, number: int, store_start: sim.Store, bridge: SimulationBridge, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -60,10 +59,10 @@ class SimOrderJob(sim.Component):
 
         # Aktueller Produktzustand bzw. Name des Produkttyps; anfangs "unconfigured".
         self.processing_state = sim.State("ProcessingState", value="unconfigured", env=self.env)
-       
+
         # Allgemeiner Qualitätszustand des Jobs: intact, defect oder scrap.
         self.general_state = sim.State("General state", value="intact", env=self.env)
-        
+
         # Aktueller Terminstatus des Jobs, zum Beispiel on-time oder late; anfangs None.
         self.due_state = sim.State("Due", value=None, env=self.env)
 
@@ -80,14 +79,14 @@ class SimOrderJob(sim.Component):
         # Maschine, auf der der letzte Defekt entstanden ist.
         self.defect_machine: Machine | None = None
 
-        
+
         # Produktzustand vor der fehlerhaften Operation.
         self.defect_product_state_before = None
         # Produktzustand, den die fehlerhafte Operation erzeugen sollte.
         self.defect_product_state_target = None
         # Schweregrad des letzten Defekts.
         self.defect_severity = None
-        
+
         # Ausgewählte Strategie für die Behandlung eines Defekts.
         self.defect_recovery_strategy = None
         # Bleibt während des Recovery-Transports und der Recovery-Nacharbeit aktiv.
@@ -99,9 +98,8 @@ class SimOrderJob(sim.Component):
         # Anzahl der Ausschussentscheidungen; im normalen Ablauf höchstens einmal.
         self.scrap_count = 0
 
-    # Führt den Prozess dieser Simulationskomponente aus.
     def process(self):
-       
+
         while True:
             yield self.bridge.request_action(self)
             action = yield self.bridge.action(self)
@@ -170,7 +168,7 @@ class SimOrderJob(sim.Component):
 
             if action.action_type == "release_job":
                 yield self.bridge.notify_state_change(self)
-              
+
                 yield self.hold(1.0)
                 continue
 
@@ -196,12 +194,12 @@ class SimOrderJob(sim.Component):
                 self.process_finished = True
                 break
 
-    # Wird von SimRobotMain beim Einlagern im Endlager aufgerufen 
+    # Wird von SimRobotMain beim Einlagern im Endlager aufgerufen
     # und speichert die Abschlusszeit des Jobs.
     def mark_finished(self):
         self.completed_time = self.env.now()
 
-    # Speichert einen von SimMachine festgestellten Defekt 
+    # Speichert einen von SimMachine festgestellten Defekt
     # und seine zugehörigen Daten im Job.
     def mark_defective(
         self,
@@ -221,6 +219,5 @@ class SimOrderJob(sim.Component):
         self.defect_severity = defect_severity
         self.defect_recovery_strategy = None
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def printStatistics(self):
         return None

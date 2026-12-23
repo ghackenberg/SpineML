@@ -18,7 +18,8 @@ from ....GlobalEvaluation.GlobalSimulationEvaluation import (
     GlobalSimulationEvaluation,
     GlobalSimulationWeights,
 )
-from ....SimulationExecution.ModelLoader import _resolve_model_path
+from ....SimulationExecution.FactoryLoader import _resolve_model_path
+from ....SimulationExecution.FactoryIdentity import model_file_matches
 from .RLObservationEncoder import (
     CAPACITY_NAMES,
     observation_capacities,
@@ -30,8 +31,6 @@ from .VoluntaryWaitPenalty import (
     checked_voluntary_wait_penalty_cap,
     checked_voluntary_wait_penalty_mode,
 )
-
-
 
 
 _ENVIRONMENT_DEFAULTS = {
@@ -46,30 +45,24 @@ _ENVIRONMENT_DEFAULTS = {
 }
 
 
-
-
-
 for capacity_name in CAPACITY_NAMES:
 
     _ENVIRONMENT_DEFAULTS[capacity_name] = None
 
 
-
-
 def load_app_configuration() -> dict:
-    
-    
-    app_path = Path(__file__).resolve().parents[4] / "apps" / "heuristic_optimization_app.py"
-    
-    
-    
+
+
+    app_path = Path(__file__).resolve().parents[4] / "apps" / "web_app.py"
+
+
     configuration = runpy.run_path(str(app_path), run_name="__mp_main__")
 
     evaluation = configuration["_global_evaluation"]()
 
 
     return {
-        # Dateiname der Fabrikkonfiguration, z. B. "example-5.py"; lädt die Fabrik hier noch nicht.
+        # Dateiname der Fabrikkonfiguration, z. B. "example_5.py"; lädt die Fabrik hier noch nicht.
         "model_file": configuration["EXAMPLE_FILE"],
         # Seeds für die Referenzläufe mit der Standardheuristik, z. B. [1, 2].
         "baseline_seeds": list(configuration["SEEDS"]),
@@ -78,8 +71,6 @@ def load_app_configuration() -> dict:
         # Gewichte der globalen Kostenbewertung; asdict() wandelt das Gewichtsobjekt in ein Dictionary um.
         "global_weights": asdict(evaluation.weights),
     }
-
-
 
 
 # Prüft die übergebenen Seeds und gibt sie als Tupel zurück, z. B. [1, 2] -> (1, 2).
@@ -122,10 +113,14 @@ def calibrated_simulation_time_limit(run_statistics: Iterable[Mapping], *, safet
                 raise ValueError(f"Ungültiger Messwert {name} für die Zeitkalibrierung.")
         records.append({"seed": seed, "simulation_end_time": float(end_time),
                         "elapsed_seconds": float(elapsed), "completed": True, "unfinished_jobs": 0})
-    seeds = [record["seed"] for record in records]
+    seeds = []
+    for record in records:
+        seeds.append(record["seed"])
     if len(seeds) < 2 or len(set(seeds)) != len(seeds):
         raise ValueError("Die automatische Zeitgrenze benötigt mindestens zwei unterschiedliche Heuristik-Seeds.")
-    end_times = [record["simulation_end_time"] for record in records]
+    end_times = []
+    for record in records:
+        end_times.append(record["simulation_end_time"])
     maximum = max(end_times)
     scaled_limit = maximum * factor
     if not math.isfinite(scaled_limit) or maximum <= 0:
@@ -153,13 +148,11 @@ def calibrate_references(
 ) -> tuple[GlobalSimulationEvaluation, dict]:
 
 
-    
     from ...HeuristicPolicy.HeuristicPolicyFactory import HeuristicPolicyFactory
-    from ....SimulationExecution.ModelLoader import load_layout_and_scenario
+    from ....SimulationExecution.FactoryLoader import load_layout_and_scenario
     from ....SimulationExecution.SimulationRunner import SimulationRunner
 
-    
-    
+
     seeds = _validated_seeds(seeds)
     if len(set(seeds)) != len(seeds):
         raise ValueError("Heuristik-Seeds dürfen keine Duplikate enthalten.")
@@ -177,33 +170,31 @@ def calibrate_references(
     evaluation = GlobalSimulationEvaluation(GlobalSimulationWeights(**weights))
     started_at = perf_counter()
     layout, scenario = load_layout_and_scenario(model_file)
-    
-    
-    
+
+
     runner = SimulationRunner(layout, scenario)
     policy_factory = HeuristicPolicyFactory()
     metrics_by_seed = []
     run_statistics = []
-    
+
     for seed in seeds:
         if progress is not None:
             progress(seed)
         metrics_by_seed.append(runner.run_policy(policy_factory(seed), seed))
         run_statistics.append(dict(runner.last_run_statistics))
-    
-    
-  
+
+
     references = evaluation.calculate_baseline_reference_values(metrics_by_seed)
-    
-    
+
+
     RLReward(evaluation)  # Dieselben positiven Referenzen wie im Environment prüfen.
-    
-    
+
+
     metric_reports = []
     for seed, metrics in zip(seeds, metrics_by_seed):
         metric_reports.append({"seed": seed, "metrics": asdict(metrics)})
-    
-    
+
+
     report = {
         "seeds": list(seeds),
         "reference_values": references,
@@ -218,9 +209,6 @@ def calibrate_references(
             run_statistics, safety_factor=limit_safety_factor,
         )
     return evaluation, report
-
-
-
 
 
 # Prüft die Einstellungen für SpineRLEnv und gibt sie als vollständiges Dictionary zurück.
@@ -253,7 +241,10 @@ def _environment_config(config: Mapping | None) -> dict:
     for name in CAPACITY_NAMES:
         value = values[name]
         # Kandidatenplätze mindestens 1; andere Kapazitäten dürfen 0 sein.
-        minimum = 1 if name == "max_actions" else 0
+        if name == 'max_actions':
+            minimum = 1
+        else:
+            minimum = 0
         if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
             raise ValueError(f"{name} muss eine ganze Zahl ab {minimum} sein.")
         values[name] = int(value)
@@ -275,37 +266,29 @@ def _environment_config(config: Mapping | None) -> dict:
     return values
 
 
-
-
-
-
-
-
 # Stellt aus gespeicherten Gewichten und Zeitreferenzwerten ein geprüftes GlobalSimulationEvaluation-Objekt wieder her, ohne neue Simulationsläufe.
 def evaluation_from_context(context: Mapping) -> GlobalSimulationEvaluation:
     try:
         weights = {}
-        
+
         for name, value in context["global_weights"].items():
             weights[name] = float(value)
         weights = GlobalSimulationWeights(**weights)
-        
-        references = {}        
+
+        references = {}
         for name, value in context["baseline_reference_values"].items():
             references[name] = float(value)
-        
+
         evaluation = GlobalSimulationEvaluation(
             weights,
             baseline_reference_values=references,
         )
-    
-    
+
+
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise ValueError("Der Checkpoint-Kontext enthält keine gültige globale Bewertung.") from error
     RLReward(evaluation)
     return evaluation
-
-
 
 
 # Erstellt vor dem Training ein Dictionary mit Fabrikkonfiguration, Bewertung, Umgebungseinstellungen und Netzeingabebeschreibung.
@@ -323,7 +306,7 @@ def build_training_context(
         if environment.get(name) is None:
             needs_capacities = True
     if needs_capacities:
-        from ....SimulationExecution.ModelLoader import load_layout_and_scenario
+        from ....SimulationExecution.FactoryLoader import load_layout_and_scenario
 
         layout, scenario = load_layout_and_scenario(model_path)
         capacities = observation_capacities(layout, scenario)
@@ -353,8 +336,6 @@ def build_training_context(
         # Feldbeschreibung von context, entities und candidates; keine tatsächlichen Zustandsdaten oder Zahlenarrays.
         "observation_schema": observation_schema(),
     }
-
-
 
 
 # Prüft beim Erstellen einer Trainingsumgebung oder Laden eines Netzes, ob Fabrikdatei, Eingabeschema, RL-Einstellungen und Bewertung zum gespeicherten Kontext passen.
@@ -405,13 +386,10 @@ def validate_training_context(
         requested_config.update(env_config)
         if saved_config != _environment_config(requested_config):
             raise ValueError("Die RL-Checkpoint-Einstellungen weichen vom angeforderten Environment ab.")
-    if hashlib.sha256(model_path.read_bytes()).hexdigest() != context.get("model_sha256"):
+    if not model_file_matches(model_path, context.get("model_sha256")):
         raise ValueError("Der Modell-SHA256 des RL-Checkpoints weicht von der aktuellen Datei ab.")
     evaluation = evaluation_from_context(context)
     return model_path, evaluation, saved_config
-
-
-
 
 
 class EpisodeSeedWrapper(gym.Wrapper):
@@ -421,8 +399,8 @@ class EpisodeSeedWrapper(gym.Wrapper):
         *, use_supplied_seed: bool = False,
     ):
         super().__init__(env)
-        
-        
+
+
         self.seeds = _validated_seeds(seeds)
         if isinstance(worker_number, bool) or not isinstance(worker_number, Integral) or worker_number < 0:
             raise ValueError("Die Worker-Nummer muss eine nichtnegative ganze Zahl sein.")
@@ -442,22 +420,22 @@ class EpisodeSeedWrapper(gym.Wrapper):
             episode_seed = _validated_seeds((seed,))[0]
         else:
             episode_seed = self.seeds[(self.worker_number + self.episode_index) % len(self.seeds)]
-        
-        
+
+
         observation, info = self.env.reset(seed=episode_seed, options=options)
         return observation, info
 
     # Leitet die Aktion weiter, zählt beendete Episoden und meldet Zeitlimitabbrüche für das Training als endgültig beendet.
     def step(self, action):
-        
-        
+
+
         observation, reward, terminated, truncated, info = self.env.step(action)
-        
-        
+
+
         if terminated or truncated:
             self.episode_index += 1
-        
-        
+
+
         if truncated:
             info = dict(info)
             info["training_limit_terminated"] = True

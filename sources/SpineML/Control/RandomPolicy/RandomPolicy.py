@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import random
 
-from ..ActionGeneration.ActionGenerator import SpineActionGenerator
-from ..ActionGeneration.FlowSafety import copy_snapshot_for_decision, reserve_destination_in_snapshot
-from ...SimulationInterface.InterfaceTypes import (
+from ..ActionGeneration.SpineActionGenerator import SpineActionGenerator
+from ..ActionGeneration.StoreCapacityReservations import copy_snapshot_for_decision, reserve_destination_in_snapshot
+from ...SimulationInterface.PolicyInterface import (
     ActionGenerator,
     Policy,
     PolicyDecision,

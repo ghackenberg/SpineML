@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from numbers import Integral
 from typing import Callable
 
-from ...ActionGeneration.ActionGenerator import SpineActionGenerator
-from ...ActionGeneration.FlowSafety import copy_snapshot_for_decision, reserve_destination_in_snapshot
-from ....SimulationInterface.InterfaceTypes import (
+from ...ActionGeneration.SpineActionGenerator import SpineActionGenerator
+from ...ActionGeneration.StoreCapacityReservations import copy_snapshot_for_decision, reserve_destination_in_snapshot
+from ....SimulationInterface.PolicyInterface import (
     ActionGenerator,
     Policy,
     PolicyDecision,
@@ -97,10 +97,13 @@ class RLSimulationPolicy(Policy):
             if len(available_actions) > 1 or self.ask_rl_when_only_one_candidate:
                 # Falls die Entscheidungsfunktion diese Daten verändert,
                 # bleiben die ursprünglichen Daten der Simulation unverändert.
+                copied_observation = deepcopy(object_observation)
+                copied_candidates = deepcopy(tuple(available_actions))
+                copied_selected_actions = deepcopy(tuple(selected_actions))
                 request = DecisionRequest(
-                    observation=deepcopy(object_observation),
-                    candidates=deepcopy(tuple(available_actions)),
-                    selected_actions=deepcopy(tuple(selected_actions)),
+                    observation=copied_observation,
+                    candidates=copied_candidates,
+                    selected_actions=copied_selected_actions,
                 )
 
                 index = self.decision_callback(request)
@@ -119,9 +122,10 @@ class RLSimulationPolicy(Policy):
             chosen = deepcopy(available_actions[index])
             reserve_destination_in_snapshot(snapshot, chosen["action_type"], chosen["payload"])
 
-            selected_actions.append(
-                SelectedObjectAction(object_id, chosen["action_type"], chosen["payload"])
+            selected_action = SelectedObjectAction(
+                object_id, chosen["action_type"], chosen["payload"]
             )
+            selected_actions.append(selected_action)
 
             # Merkt den gewählten Job,
             # damit kein weiterer Roboter denselben Job zum Aufnehmen auswählt.

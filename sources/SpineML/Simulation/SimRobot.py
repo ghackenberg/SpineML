@@ -3,7 +3,6 @@ import salabim as sim
 import matplotlib.pyplot as plt
 
 class SimRobot(sim.Component):
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(self, label: str, indent: int, x: float, y: float, z: float, color: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -46,8 +45,7 @@ class SimRobot(sim.Component):
             return self.z
         else:
             return self.z + (self.next_z - self.z) * (t - self.t) / (self.next_t - self.t)
-        
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def take_selected_job_from_store(self, action, target_store):
         selected_job = action.payload["selected_job"]
         current_items = target_store.as_list()
@@ -68,7 +66,6 @@ class SimRobot(sim.Component):
         self.movement_speed_multiplier = random.uniform(0.95, 1.05)
         return speed * self.movement_speed_multiplier
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_x(self, next_x: float, speed: float):
         effective_speed = self.effective_movement_speed(speed)
         self.movement_speed = effective_speed
@@ -83,8 +80,7 @@ class SimRobot(sim.Component):
         self.t = self.env.now()
         self.next_t = self.t
         self.movement_speed = 0.0
-        
-    # Führt die angeforderte Bewegung oder Aktion aus.
+
     def move_y(self, next_y: float, speed: float):
         effective_speed = self.effective_movement_speed(speed)
         self.movement_speed = effective_speed
@@ -99,8 +95,7 @@ class SimRobot(sim.Component):
         self.t = self.env.now()
         self.next_t = self.t
         self.movement_speed = 0.0
-        
-    # Führt die angeforderte Bewegung oder Aktion aus.
+
     def move_z(self, next_z: float, speed: float):
         effective_speed = self.effective_movement_speed(speed)
         self.movement_speed = effective_speed
@@ -115,8 +110,7 @@ class SimRobot(sim.Component):
         self.t = self.env.now()
         self.next_t = self.t
         self.movement_speed = 0.0
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def utilization(self):
         waiting = self.state_move.value.value_duration('waiting')
 
@@ -132,13 +126,11 @@ class SimRobot(sim.Component):
             return moving / total
         else:
             return 1
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def printStatistics(self):
         return None
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
-    def plot(self, legend = False):        
+
+    def plot(self, legend = False):
         categories = ['Loaded', 'Empty', 'Waiting', 'Moving_x', 'Moving_y', 'Moving_z']
 
         loaded = self.state_load.value.value_duration('loaded')

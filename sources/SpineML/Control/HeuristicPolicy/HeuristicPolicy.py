@@ -1,7 +1,7 @@
-from ..ActionGeneration.ActionGenerator import SpineActionGenerator
-from ..ActionGeneration.FlowSafety import copy_snapshot_for_decision, reserve_destination_in_snapshot
+from ..ActionGeneration.SpineActionGenerator import SpineActionGenerator
+from ..ActionGeneration.StoreCapacityReservations import copy_snapshot_for_decision, reserve_destination_in_snapshot
 from .HeuristicActionSelector import HeuristicActionSelector
-from ...SimulationInterface.InterfaceTypes import (
+from ...SimulationInterface.PolicyInterface import (
     ActionEvaluator,
     ActionGenerator,
     ActionSelector,
@@ -15,7 +15,6 @@ from ...SimulationInterface.InterfaceTypes import (
 class HeuristicPolicy(Policy):
     # Verbindet Aktionserzeugung, Bewertung und Auswahl.
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         action_selector: ActionSelector | None = None,
@@ -42,12 +41,13 @@ class HeuristicPolicy(Policy):
             LocalHeuristicActionEvaluator,
         )
 
-        return LocalHeuristicActionEvaluator(
-            HeuristicWeights(),
+        weights = HeuristicWeights()
+        evaluator = LocalHeuristicActionEvaluator(
+            weights,
             action_generator=self.action_generator,
         )
+        return evaluator
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def make_decision(self, observation: PolicyObservation) -> PolicyDecision:
         # Übernimmt den von der SimulationBridge erzeugten Snapshot aus der Observation.
         snapshot = copy_snapshot_for_decision(observation.simulation_configuration_snapshot)
@@ -100,7 +100,20 @@ class HeuristicPolicy(Policy):
         )
         if len(actions) > 1 and decision.actions:
             self.decision_count += 1
-        if (any(a.action_type.startswith("wait_") for a in decision.actions)
-                and any(not a["action_type"].startswith("wait_") for a in actions)):
-            self.voluntary_wait_count += 1
+
+        selected_wait_action = False
+        for selected_action in decision.actions:
+            if selected_action.action_type.startswith("wait_"):
+                selected_wait_action = True
+                break
+
+        # Warten ist nur freiwillig, wenn auch eine produktive Aktion möglich war.
+        if selected_wait_action:
+            productive_action_available = False
+            for action in actions:
+                if not action["action_type"].startswith("wait_"):
+                    productive_action_available = True
+                    break
+            if productive_action_available:
+                self.voluntary_wait_count += 1
         return decision

@@ -7,7 +7,6 @@ from .SimCorridorArm import SimCorridorArm
 
 
 class SimCorridor(sim.Component):
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         corridor: Corridor,
@@ -72,21 +71,17 @@ class SimCorridor(sim.Component):
         sim.Animate3dBox(x_len=0.25, y_len=0.25, z_len=1.5, color="red", x=0, y=y, z=1.625)
 
         sim.Animate3dBox(x_len=3, y_len=1, z_len=1, color='orange', x=0, y=y, z=0.5)
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def printStatistics(self):
         self.sim_arm_left.printStatistics()
         self.sim_arm_right.printStatistics()
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def robotCount(self):
         return self.sim_arm_left.robotCount() + self.sim_arm_right.robotCount()
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def machineCount(self):
         return self.sim_arm_left.machineCount() + self.sim_arm_right.machineCount()
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def robotUtilization(self):
         left_cnt = self.sim_arm_left.robotCount()
         right_cnt = self.sim_arm_right.robotCount()
@@ -101,7 +96,6 @@ class SimCorridor(sim.Component):
         else:
             return 1
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def machineUtilization(self):
         left_cnt = self.sim_arm_left.machineCount()
         right_cnt = self.sim_arm_right.machineCount()
@@ -115,9 +109,8 @@ class SimCorridor(sim.Component):
             return right_utl
         else:
             return 1
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def plot(self):
         pass
-    
+
 

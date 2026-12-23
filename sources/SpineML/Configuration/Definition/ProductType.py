@@ -2,7 +2,6 @@ class ProductType:
 
     """Representation of raw material, intermediate products, and end products."""
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         name: str,
@@ -15,7 +14,7 @@ class ProductType:
         from .OperationType import OperationType
 
         from ..Evaluation import Order
-        
+
         self.name = name
         self.length = length
         self.width = width
@@ -28,7 +27,6 @@ class ProductType:
 
         PRODUCT_TYPES.append(self)
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def __repr__(self) -> str:
 
         return f"{self.name}"

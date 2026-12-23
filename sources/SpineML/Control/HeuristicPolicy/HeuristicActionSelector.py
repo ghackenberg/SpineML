@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from typing import Any
 
-from ...SimulationInterface.InterfaceTypes import (
+from ...SimulationInterface.PolicyInterface import (
     ActionEvaluator,
     ActionSelector,
     PolicyDecision,

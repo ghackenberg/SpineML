@@ -1,7 +1,7 @@
 from typing import Any
 
-from ..ActionGeneration.ActionGenerator import SpineActionGenerator
-from ...SimulationInterface.InterfaceTypes import ActionEvaluator, PolicyObservation
+from ..ActionGeneration.SpineActionGenerator import SpineActionGenerator
+from ...SimulationInterface.PolicyInterface import ActionEvaluator, PolicyObservation
 from .HeuristicWeights import HeuristicWeights
 
 class LocalHeuristicActionEvaluator(ActionEvaluator):
@@ -541,7 +541,6 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
         return 0.0
 
 
-
     # Wählt die passende Bewertungsmethode für einen Roboter- oder Maschinen-Pick aus.
     # Beispiel: pick_main_robot wird an evaluate_robot_pick_action weitergeleitet.
     def evaluate_pick_action(
@@ -629,15 +628,13 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
 
         consumed_life = float(operation.get("consumed_life_units", 0.0))
         if consumed_life > 0.0:
-            remaining_life = float(
-                machine_state.get("remaining_life_units_by_tool", {})
-                .get(required_tool_id, 0.0)
-            )
+            remaining_life_by_tool = machine_state.get("remaining_life_units_by_tool", {})
+            remaining_life_value = remaining_life_by_tool.get(required_tool_id, 0.0)
+            remaining_life = float(remaining_life_value)
             # Eine größere Lebensdauerreserve ist besser. Das Verhältnis
             # zur benötigten Lebensdauer wird deshalb direkt skaliert.
-            tool_life_score = self.direct_scale(
-                remaining_life / consumed_life
-            )
+            tool_life_ratio = remaining_life / consumed_life
+            tool_life_score = self.direct_scale(tool_life_ratio)
             parts.append((tool_life_score, self.weights.machine_pick_tool_reserve_weight))
         # Verbindet die Teilwerte zu ihrem gewichteten Durchschnitt.
         return self.calculate_action_score(parts)
@@ -738,12 +735,22 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
             observation.simulation_configuration_snapshot,
             target_store_id,
         )
-        travel_distance = (
-            abs(float(target["x"]) - float(current_state["x"]))
-            + abs(float(target["y"]) - float(current_state["y"]))
-            + abs(float(target["z"]) - float(current_state["z"]))
-        )
-        movement_speed = float(self.current_state(observation)["movement_speed"])
+        target_x = float(target["x"])
+        current_x = float(current_state["x"])
+        x_distance = abs(target_x - current_x)
+
+        target_y = float(target["y"])
+        current_y = float(current_state["y"])
+        y_distance = abs(target_y - current_y)
+        xy_distance = x_distance + y_distance
+
+        target_z = float(target["z"])
+        current_z = float(current_state["z"])
+        z_distance = abs(target_z - current_z)
+        travel_distance = xy_distance + z_distance
+
+        movement_state = self.current_state(observation)
+        movement_speed = float(movement_state["movement_speed"])
         if movement_speed <= 0.0:
             return 0.0
         estimated_transport_time = travel_distance / movement_speed
@@ -842,7 +849,8 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
         if operation_id is None:
             return None
         model = observation.simulation_configuration_snapshot["configuration_model"]
-        duration = float(model["operations_by_id"][operation_id]["duration"])
+        operation = model["operations_by_id"][operation_id]
+        duration = float(operation["duration"])
         return self.inverse_scale(duration)
 
 

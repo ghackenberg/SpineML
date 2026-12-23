@@ -24,7 +24,7 @@ except ImportError as error:
 from ....Simulation import SimLayout, SimScenario
 from ....Simulation.SimMachine import SimMachine
 from ....GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationEvaluation
-from ....SimulationExecution.ModelLoader import _resolve_model_path, load_layout_and_scenario
+from ....SimulationExecution.FactoryLoader import _resolve_model_path, load_layout_and_scenario
 from ....SimulationExecution.SimulationRunner import SimulationRunner
 from ....SimulationInterface.SimulationBridge import SimulationBridge
 from .RLSimulationPolicy import DecisionRequest, RLSimulationPolicy
@@ -112,26 +112,28 @@ class SpineRLEnv(gym.Env):
         self.voluntary_wait_penalty = checked_voluntary_wait_penalty(voluntary_wait_penalty)
         self.voluntary_wait_penalty_mode = checked_voluntary_wait_penalty_mode(voluntary_wait_penalty_mode)
         self.voluntary_wait_penalty_cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
-        maximum_multiplier = self.voluntary_wait_penalty_cap if self.voluntary_wait_penalty_mode in ("progressive", "logarithmic") else 1
+        if self.voluntary_wait_penalty_mode in ('progressive', 'logarithmic'):
+            maximum_multiplier = self.voluntary_wait_penalty_cap
+        else:
+            maximum_multiplier = 1
         self.reward_range = (-1.0 - self._scaled_wait_penalty(maximum_multiplier), 1.0)
-        
+
         for name, value in (
             ("max_simulation_time", max_simulation_time),
             ("response_timeout", response_timeout),
         ):
             if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} muss endlich und positiv sein.")
-        
-        
-        
+
+
         self.model_file = _resolve_model_path(model_file)
-        
+
         self._model = load_layout_and_scenario(self.model_file)
-        
-        
+
+
         capacities = observation_capacities(*self._model)
-        
-        
+
+
         requested_capacities = {
             "max_actions": max_actions,
             "max_entities": max_entities,
@@ -148,12 +150,11 @@ class SpineRLEnv(gym.Env):
             "max_routes": max_routes,
             "max_route_steps": max_route_steps,
         }
-        
-        
+
+
         for name, value in requested_capacities.items():
             if value is not None:
                 capacities[name] = value
-
 
 
         # Übernimmt die bereits durch TrainingSetup vorbereiteten Bewertungsgewichte und Zeitreferenzwerte für die spätere Endbelohnungsberechnung.
@@ -169,17 +170,17 @@ class SpineRLEnv(gym.Env):
         self.training_wait_weight = training_wait_weight
         self.cost_version = cost_version
         self.reward_model = RLReward(global_evaluation)
-        
+
         self.encoder = RLObservationEncoder(**capacities)
-        
-                
+
+
         self.max_simulation_time = float(max_simulation_time)
         self.response_timeout = float(response_timeout)
         self.include_debug_info = include_debug_info
 
         self.action_space = spaces.Discrete(self.encoder.max_actions)
         self.observation_space = self.encoder.observation_space()
-        
+
         self._episode: _Episode | None = None
         self._request: DecisionRequest | None = None
         self._observation = self.encoder.empty_observation()
@@ -190,17 +191,16 @@ class SpineRLEnv(gym.Env):
         # Die RL-Umgebung ist nicht geschlossen und kann Episoden starten.
         self._closed = False
 
-    
-    
+
     # Startet eine neue Episode in einem Simulationsthread und liefert die erste Beobachtung mit Kandidaten und info.
     def reset(self, *, seed=None, options=None):
         if self._closed:
             raise RuntimeError("Die Umgebung wurde geschlossen; bitte eine neue Instanz erstellen.")
         if options:
             raise ValueError("Für diese Umgebung sind noch keine reset-Optionen definiert.")
-        
+
         super().reset(seed=seed)
-        
+
         # Beendet eine noch laufende vorherige Episode dieser Umgebung und räumt ihre Verwaltung auf.
         # Wartet dabei auf das Ende ihres Simulationsthreads, bevor der neue Lauf vorbereitet wird.
         self._stop_episode("reset")
@@ -219,7 +219,7 @@ class SpineRLEnv(gym.Env):
         self._request = None
         self._observation = self.encoder.empty_observation()
         episode.thread = threading.Thread(target=self._simulate, args=(episode,), daemon=True)
-        
+
         try:
             # Startet den zuvor erstellten Python-Thread; er führt _simulate(episode) und darin die Salabim-Simulation aus.
             episode.thread.start()
@@ -235,9 +235,7 @@ class SpineRLEnv(gym.Env):
         info.update(self._training_reward_info(0.0, 0.0, False))
         return observation, info
 
-    
-    
-    
+
     # Übergibt den gewählten Kandidatenindex an die Simulation und liefert die nächste Beobachtung, Reward, Endflags und info.
     def step(self, action):
         if self._closed or self._finished or self._episode is None or self._request is None:
@@ -254,10 +252,10 @@ class SpineRLEnv(gym.Env):
         # Die Kandidaten und ihre Maske bleiben unverändert, auch bei aktivierter Strafe.
         request = self._request
         mask = self._observation["candidates"]["mask"]
-        productive_count = sum(
-            bool(mask[i]) and not action["action_type"].startswith("wait_")
-            for i, action in enumerate(request.candidates)
-        )
+        productive_count = 0
+        for position, candidate in enumerate(request.candidates):
+            if bool(mask[position]) and not candidate["action_type"].startswith("wait_"):
+                productive_count += 1
         voluntary_wait_chosen = (productive_count > 0 and
                                  request.candidates[index]["action_type"].startswith("wait_"))
         object_id = request.observation.current_object_id
@@ -265,7 +263,10 @@ class SpineRLEnv(gym.Env):
             raise ValueError("current_object_id muss für die objektbezogene Warte-Strafe ein String sein.")
         # Betrachtet ausschließlich die externen Netzentscheidungen dieses Objekts.
         # Andere Objekte und intern automatisch übernommene Aktionen verändern die Folge nicht.
-        wait_streak = self._voluntary_wait_streaks.get(object_id, 0) + 1 if voluntary_wait_chosen else 0
+        if voluntary_wait_chosen:
+            wait_streak = self._voluntary_wait_streaks.get(object_id, 0) + 1
+        else:
+            wait_streak = 0
         multiplier = 0
         if voluntary_wait_chosen:
             multiplier = 1
@@ -283,7 +284,10 @@ class SpineRLEnv(gym.Env):
         observation, base_reward, terminated, truncated, info = self._next_transition()
         # Erst eine erfolgreich empfangene Transition zählt, nicht eine ungültige
         # Aktion, ein Simulationsfehler oder ein Kommunikations-Timeout.
-        reward = base_reward if wait_penalty == 0.0 else base_reward - wait_penalty
+        if wait_penalty == 0.0:
+            reward = base_reward
+        else:
+            reward = base_reward - wait_penalty
         if wait_streak:
             self._voluntary_wait_streaks[object_id] = wait_streak
         else:
@@ -345,14 +349,12 @@ class SpineRLEnv(gym.Env):
             "episode_training_return": self.episode_training_return,
         }
 
-    
-    
+
     def action_masks(self):
         """True kennzeichnet die in genau diesem Zustand wählbaren Kandidaten."""
         return np.asarray(self._observation["candidates"]["mask"], dtype=bool).copy()
 
-    
-    
+
     def close(self):
         self._stop_episode("closed")
         self._closed = True
@@ -407,23 +409,21 @@ class SpineRLEnv(gym.Env):
                     kind, value = episode.messages.get(timeout=limit-self.response_timeout)
                     print(f"Seed {episode.seed}: Simulation antwortet wieder.", flush=True)
 
-                
+
                 # Die Simulation fordert eine Aktionsauswahl an; value ist ein DecisionRequest mit drei Feldern:
                 # observation: Fabrik-Snapshot und aktuelles Objekt, z. B. current_object_id="Main robot".
                 # candidates: Aktions-Dictionaries, z. B. pick_main_robot für Job 1 oder Job 2 und wait_main_robot.
                 # selected_actions: bereits gewählte Aktionen dieses Snapshots; () falls noch keine vorgemerkt ist.
                 # Diese Rohdaten werden in der folgenden Zeile vom Encoder in Zahlenarrays umgewandelt.
                 if kind == "decision":
-                    
-                    
+
 
                     # kodierte Netzeingabe mit context , entities, candidates
                     self._observation = self.encoder.encode(value)
 
                     self._request = value
-                    
-                    
-                    
+
+
                     info = {
                         # Verwendeter Zufallsstartwert dieses Simulationslaufs, nicht die Episodennummer.
                         "episode_seed": episode.seed,
@@ -432,24 +432,24 @@ class SpineRLEnv(gym.Env):
                         "current_object_id": value.observation.current_object_id,
                     }
                     # Training benötigt nur die Zahlenfelder, nicht nochmals den Roh-Snapshot.
-                    
-                    
+
+
                     if self.include_debug_info:
                         info.update({
                             "candidates": copy.deepcopy(list(value.candidates)),
                             "policy_observation": copy.deepcopy(value.observation),
                             "pending_actions": copy.deepcopy(value.selected_actions),
                         })
-                    
-                    
+
+
                     # Kopie der kodierten Beobachtung mit Kandidaten für die nächste Aktionsauswahl.
                     # Danach: Reward 0, terminated=False, truncated=False und Zusatzinfos; die Episode läuft weiter.
                     return self._observation_copy(), 0.0, False, False, info
-                
-                
+
+
                 if kind == "error":
                     raise RuntimeError("Salabim-RL-Episode fehlgeschlagen: " + value)
-                
+
                 # kommt vom Simulationsthread, wenn die Episode beendet ist
                 if kind == "done":
                     self._join_episode(episode)
@@ -457,27 +457,27 @@ class SpineRLEnv(gym.Env):
                     self._finished = True
                     terminated = value["terminated"]
                     info = value["info"]
-                    
+
                     if terminated:
                         self._observation = self.encoder.empty_observation()
-                    
+
                     else:
                         self._observation = self.encoder.encode_snapshot(value["snapshot"])
                     info.update(episode_seed=episode.seed, decision_count=self._steps)
-                    
-                    
+
+
                     return (
                         self._observation_copy(), value["reward"], terminated,
                         value["truncated"], copy.deepcopy(info),
                     )
-                
-                
+
+
                 raise RuntimeError("Unbekannte Nachricht der RL-Simulation.")
-        
+
         except queue.Empty as error:
             self._stop_episode("response_timeout")
             raise TimeoutError("Keine neue RL-Entscheidung innerhalb des Zeitlimits erhalten.") from error
-        
+
         except BaseException:
             self._stop_episode("error")
             raise
@@ -487,13 +487,11 @@ class SpineRLEnv(gym.Env):
         return copy.deepcopy(self._observation)
 
 
-
-
     def _simulate(self, episode):
 
         try:
             layout, scenario = self._model
-            
+
             job_count = 0
             for order in scenario.orders:
                 job_count += order.quantity
@@ -505,10 +503,9 @@ class SpineRLEnv(gym.Env):
                 if episode.cancelled.is_set():
                     raise _EpisodeAbort(episode.abort_reason)
 
-            
-            
+
             def request_decision(request):
-                
+
                 check_cancelled()
 
 
@@ -517,16 +514,16 @@ class SpineRLEnv(gym.Env):
 
                 # RL-Umgebung → Simulation: auf den gewählten Kandidatenindex oder eine Abbruchnachricht warten.
                 answer = episode.answers.get()
-                
+
                 if isinstance(answer, _EpisodeAbort):
                     raise answer
-                
+
                 check_cancelled()
-                
+
                 # Gibt den gewählten Kandidatenindex an RLSimulationPolicy zurück.
                 return answer
 
-            
+
             sim.yieldless(False)
 
             random.seed(episode.seed)
@@ -534,35 +531,33 @@ class SpineRLEnv(gym.Env):
             SimMachine.QUALITY_SEED = episode.seed
 
 
-
             env = sim.Environment(time_unit="hours", random_seed=episode.seed)
             policy = RLSimulationPolicy(request_decision, cancellation_check=check_cancelled)
             bridge = SimulationBridge(policy, env=env)
-            
-            
+
+
             sim_layout = SimLayout(layout, scenario, bridge, env=env)
             sim_scenario = SimScenario(layout, scenario, sim_layout.store_start, bridge, env=env)
-            
-            
+
+
             try:
-                
+
                 # Führt die Simulation bis zum Stopp oder zur simulierten Zeitgrenze in Stunden aus.
                 env.run(till=self.max_simulation_time)
-            
+
             # Regulären Simulationsstopp abfangen; danach mit der Auswertung weitermachen.
             except sim.SimulationStopped:
                 pass
-            
+
             except _EpisodeAbort:
                 # Bei reset(), close() oder einem Kommunikations-Timeout die Episode nur aufräumen.
                 return
-            
-            
+
+
             jobs = []
             for order in sim_scenario.sim_orders:
                 for job in order.sim_jobs:
                     jobs.append(job)
-
 
 
             # Zunächst annehmen, dass alle Jobs fertig sind.
@@ -575,12 +570,14 @@ class SpineRLEnv(gym.Env):
                     break
 
 
-
             # Dieser Block wird erst nach dem Ende von env.run(...) ausgeführt, nicht während die Simulation läuft.
             # Alle Jobs fertig: truncated=False; mindestens ein Job unfertig: truncated=True.
             truncated = not terminated
             # Unfertige Jobs nach env.run() bedeuten, dass die simulierte Zeitgrenze erreicht wurde.
-            truncation_reason = "max_simulation_time" if truncated else None
+            if truncated:
+                truncation_reason = 'max_simulation_time'
+            else:
+                truncation_reason = None
 
 
             # Sammelt die Produktionskennzahlen des beendeten Laufs; startet keine neue Simulation.
@@ -597,26 +594,24 @@ class SpineRLEnv(gym.Env):
                 from SpineML.GlobalEvaluation.TotalCost import terminal_reward
                 reward = terminal_reward(reward_info["global_cost"], metrics.completed_jobs,
                                          metrics.unfinished_jobs, terminated)
-            
-            
+
+
             snapshot = None
-            
-            
-            
+
+
             if truncated:
 
                 snapshot = bridge.build_policy_simulation_snapshot()
-
 
 
     #         info = {
     # "global_cost": 2.0,
     # "reward_reason": "truncated",
     #            }
-            
+
             info = dict(reward_info)
-            
-            
+
+
             # Ergänzt die Abschlussinfos für Collector und Berichte, nicht die Eingabemerkmale des Netzes.
             info.update({
                 # Produktionskennzahlen als Dictionary statt als GlobalSimulationMetrics-Objekt.
@@ -632,8 +627,6 @@ class SpineRLEnv(gym.Env):
             })
 
 
-
-
             episode.messages.put(
             ("done", {
                 "reward": reward, "terminated": terminated, "truncated": truncated,
@@ -642,11 +635,8 @@ class SpineRLEnv(gym.Env):
             }))
 
 
-
         except BaseException as error:
             episode.messages.put(("error", f"{type(error).__name__}: {error}"))
-
-
 
 
         finally:

@@ -5,7 +5,6 @@ wählt keine Dispatching-Merkmale aus und berechnet keine Ersatzkennzahlen.
 """
 
 
-
 # Zahlen und Wahrheitswerte stehen direkt als float beziehungsweise bool im Schema.
 # Normale Dictionaries beschreiben feste Felder, Tupel die erlaubten Textwerte.
 # id_from nennt das ID-Verzeichnis; items beschreibt die Elemente einer Liste.
@@ -288,8 +287,6 @@ for name, descriptor in {
     }
 
 
-
-
 PRODUCT_FIELDS = {
     "product_type_id": {"id_from": "products"},
     "length": float, "width": float, "depth": float, "weight": float,
@@ -349,9 +346,6 @@ SCENARIO_FIELDS = {
 }
 
 
-
-
-
 CONFIGURATION_TABLES = {
     "products": {"source": "product_types_by_id", "id_field": "product_type_id", "capacity": "max_products", "fields": PRODUCT_FIELDS},
     "operations": {"source": "operations_by_id", "id_field": "operation_id", "capacity": "max_operations", "fields": OPERATION_FIELDS},
@@ -365,7 +359,7 @@ CONFIGURATION_TABLES = {
 
 # Verbindet die Maschinenkonfiguration in machines mit dem aktuellen Zustand in objects.
 # Die Konfiguration bleibt während eines Laufs gleich; der Zustand kann sich verändern.
-# Beispiel aus Example 5, vor der Zahlenkodierung; jeweils nur einige Felder einer Zeile:
+# Beispiel aus example_5.py, vor der Zahlenkodierung; gekürzte Zeilen:
 # Konfigurationszeile in machines:
 # {
 #     "machine_id": "Near basic",

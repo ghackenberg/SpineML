@@ -8,7 +8,6 @@ from .SimRobotCorridorArm import SimRobotCorridorArm
 
 
 class SimCorridorArm(sim.Component):
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         corridor: Corridor,
@@ -55,33 +54,28 @@ class SimCorridorArm(sim.Component):
             sim.Animate3dBox(x_len=x_len, y_len=0.25, z_len=0.25, color="green", x=x, y=y, z=2.5)
 
             sim.Animate3dBox(x_len=0.25, y_len=0.25, z_len=1.5, color="green", x=dx, y=y, z=1.625)
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def printStatistics(self):
         if len(self.machines) != 0:
             self.sim_arm_robot.printStatistics()
         for sim_machine in self.sim_machines:
             sim_machine.printStatistics()
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def robotCount(self):
         if self.machineCount() > 0:
             return 1
         else:
             return 0
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def machineCount(self):
         return len(self.sim_machines)
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def robotUtilization(self):
         if self.machineCount() > 0:
             return self.sim_arm_robot.utilization()
         else:
             return 1
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def machineUtilization(self):
         cnt = self.machineCount()
         if cnt > 0:
@@ -91,8 +85,7 @@ class SimCorridorArm(sim.Component):
             return utl
         else:
             return 1
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def plot(self):
         pass
 

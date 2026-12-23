@@ -10,7 +10,6 @@ from .SimulationInterface import Policy, SimulationBridge
 from .Simulation import SimLayout, SimMachineShutdown, SimScenario
 
 
-# Führt die Funktion mit den übergebenen Werten aus.
 def guard_zero_sized_salabim_3d_window():
     """Skip OpenGL drawing while a closing or minimized window has no height."""
     from OpenGL import GLUT as glut
@@ -20,7 +19,6 @@ def guard_zero_sized_salabim_3d_window():
     if getattr(draw, "_spineml_zero_size_guard", False):
         return
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def draw_with_zero_size_guard(animation, time):
         window_height = glut.glutGet(glut.GLUT_WINDOW_HEIGHT)
         if window_height <= 0:
@@ -30,7 +28,6 @@ def guard_zero_sized_salabim_3d_window():
     draw_with_zero_size_guard._spineml_zero_size_guard = True
     _AnimateIntro.draw = draw_with_zero_size_guard
 
-# Führt die Funktion mit den übergebenen Werten aus.
 def simulate(
     layout: Layout,
     scenario: Scenario,

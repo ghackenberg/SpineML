@@ -8,10 +8,9 @@ class Machine:
 
     from ..Definition import MachineType
     from ..Definition import ToolType
-    
+
     from .Corridor import Corridor
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         name: str,
@@ -51,7 +50,7 @@ class Machine:
         else:
             self.tool_types = list(tool_types)
 
-        machine_type.machines.append(self)  
+        machine_type.machines.append(self)
         if left:
             corridor.machines_left.append(self)
         else:
@@ -76,7 +75,6 @@ class Machine:
         probability_rng = random.Random(probability_seed)
         return probability_rng.random()
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def __repr__(self) -> str:
 
         return f"{self.name}"

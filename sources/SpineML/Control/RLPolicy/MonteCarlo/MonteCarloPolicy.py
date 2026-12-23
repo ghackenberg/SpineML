@@ -127,7 +127,10 @@ class MonteCarloPolicy(nn.Module):
         # Nur belegte Zeilen beeinflussen Mittelwert und Maximum.
         empty_rows = ~mask.unsqueeze(-1)
         count = mask.sum(dim=1, keepdim=True)
-        mean = rows.masked_fill(empty_rows, 0).sum(dim=1) / count.clamp_min(1)
+        masked_rows = rows.masked_fill(empty_rows, 0)
+        row_sum = masked_rows.sum(dim=1)
+        safe_count = count.clamp_min(1)
+        mean = row_sum / safe_count
         if rows.shape[1] == 0:
             return mean, mean
         maximum = rows.masked_fill(empty_rows, -torch.inf).amax(dim=1)
@@ -165,7 +168,10 @@ class MonteCarloPolicy(nn.Module):
 
     def _observations(self, observation: Any) -> dict:
         unbatched = np.ndim(observation["context"]) == 1
-        batch_size = 1 if unbatched else observation["context"].shape[0]
+        if unbatched:
+            batch_size = 1
+        else:
+            batch_size = observation["context"].shape[0]
         return self._convert_observation(
             observation, self.observation_space, unbatched, batch_size, "observation",
         )
@@ -193,7 +199,9 @@ class MonteCarloPolicy(nn.Module):
         if not bool(torch.isfinite(values["context"]).all()) or not bool(torch.isfinite(candidates).all()):
             raise ValueError("Aktive Beobachtungsmerkmale müssen endlich sein.")
 
-        tables, encoded_tables, masks = {}, {}, {}
+        tables = {}
+        encoded_tables = {}
+        masks = {}
         parts = [self.context_encoder(values["context"])]
         for name in self.table_names:
             mask = values["entities"][self.table_masks[name]]
@@ -218,10 +226,13 @@ class MonteCarloPolicy(nn.Module):
         summary_per_candidate = summary.unsqueeze(1).expand(-1, self.max_actions, -1)
         candidate_parts = [summary_per_candidate, candidate_features]
         for reference in self.candidate_references:
-            candidate_parts.append(self._reference_features(
+            related_features = self._reference_features(
                 candidates, tables, encoded_tables, masks, reference,
-            ))
-        logits = self.scorer(torch.cat(candidate_parts, dim=2)).squeeze(-1)
+            )
+            candidate_parts.append(related_features)
+        scorer_input = torch.cat(candidate_parts, dim=2)
+        scores = self.scorer(scorer_input)
+        logits = scores.squeeze(-1)
         if self.mask_wait_columns:
             wait = candidates[:, :, list(self.mask_wait_columns)].bool().any(dim=-1)
             productive = action_mask & ~wait

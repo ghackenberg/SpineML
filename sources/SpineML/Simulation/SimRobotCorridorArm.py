@@ -11,7 +11,6 @@ from .SimOrderJob import SimOrderJob
 
 
 class SimRobotCorridorArm(SimRobot):
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(self, corridor: Corridor, machines: list[Machine], direction: str, store_in: sim.Store, store_out_arm: sim.Store, store_out_main: sim.Store, sim_machines: list[SimMachine], bridge: SimulationBridge, dx: float, y: float, *args, **kwargs):
         super().__init__(f"Arm {direction} robot", 2, dx, y, 2.5, "green", *args, **kwargs)
         self.configured_movement_speed = 1.5
@@ -25,8 +24,8 @@ class SimRobotCorridorArm(SimRobot):
         self.store_in = store_in
         self.store_out_arm = store_out_arm
         self.store_out_main = store_out_main
-        
-        
+
+
         self.dx = dx
         self.sim_machines = sim_machines
         self.current_job: SimOrderJob | None = None
@@ -40,30 +39,24 @@ class SimRobotCorridorArm(SimRobot):
     def compute_machine_x(self, machine_num: int) -> float:
         return (3 + machine_num * 2) * self.dx
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_to_corridor_storage_x(self, speed: float):
         if self.x != self.dx:
             yield from self.move_x(self.dx, speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_to_machine_storage(self, machine_num: int, speed: float):
         x = self.compute_machine_x(machine_num)
         if self.x != x:
             yield from self.move_x(x, speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_down_to_corridor_storage(self, speed: float):
         yield from self.move_z(1.25, speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_down_to_machine_storage(self, speed: float):
         yield from self.move_z(1.5, speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_up_from_storage(self, speed: float):
         yield from self.move_z(2.5, speed)
 
-    # Führt den Prozess dieser Simulationskomponente aus.
     def process(self):
         while True:
             yield self.bridge.request_action(self)
@@ -76,7 +69,6 @@ class SimRobotCorridorArm(SimRobot):
             elif action.action_type == "wait_corridor_arm_robot":
                 yield self.hold(1.0)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def execute_pick_action(self, action):
         target_type = action.payload["target_type"]
         target_store = action.payload["target_store"]
@@ -114,7 +106,6 @@ class SimRobotCorridorArm(SimRobot):
 
         return
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def execute_place_action(self, action):
         if self.current_job is None:
             return

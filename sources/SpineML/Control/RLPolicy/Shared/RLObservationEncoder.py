@@ -9,8 +9,8 @@ import numpy as np
 from ....Configuration import (
     OPERATION_TYPES, PRODUCT_TYPES, TOOL_TYPES, MACHINES, CORRIDORS, LAYOUTS, ORDERS, SCENARIOS,
 )
-from ....SimulationInterface.InterfaceTypes import ConfigurationObjectObserver, PolicyObservation
-from ...ActionGeneration.ActionGenerator import SpineActionGenerator
+from ....SimulationInterface.PolicyInterface import ConfigurationObjectObserver, PolicyObservation
+from ...ActionGeneration.SpineActionGenerator import SpineActionGenerator
 from .FieldEncoder import FieldEncoder
 from .ObservationSchema import (
     ACTION_FIELDS, SELECTED_ACTION_FIELDS, ACTION_REQUIRED_PAYLOAD_FIELDS,
@@ -55,14 +55,11 @@ def _route_capacities(layout, scenario):
         machine_choices[operation_id] = choices
 
 
-
     capacity = 0
     longest = 0
     maxima_by_target = {}
 
 
-
-    
     for order in scenario.orders:
 
         if order.quantity == 0:
@@ -79,7 +76,7 @@ def _route_capacities(layout, scenario):
             for product_id in model["product_types_by_id"]:
                 sequences = generator.calculate_operation_sequences_between(product_id, target, model)
                 route_count = 0
-                
+
                 for operation_sequence in sequences:
                     if not operation_sequence:
                         continue
@@ -91,7 +88,6 @@ def _route_capacities(layout, scenario):
                     route_count += combinations
 
 
-                    
                     if combinations:
                         longest = max(longest, len(operation_sequence))
 
@@ -99,22 +95,20 @@ def _route_capacities(layout, scenario):
                 maximum = max(maximum, route_count)
 
 
-
-
             for operation_id, operation in model["operations_by_id"].items():
                 first_choices = machine_choices[operation_id]
-                
+
                 if not first_choices:
                     continue
-                
-                
+
+
                 suffixes = generator.calculate_operation_sequences_between(
                     operation["produces_product_type_id"], target, model,
                 )
 
 
                 route_count = 0
-                
+
                 for suffix in suffixes:
                     combinations = first_choices
                     for suffix_operation in suffix:
@@ -122,18 +116,16 @@ def _route_capacities(layout, scenario):
                     route_count += combinations
                     if combinations:
                         longest = max(longest, len(suffix) + 1)
-                
-                
-                maximum = max(maximum, route_count)
-            
 
-                
-            
+
+                maximum = max(maximum, route_count)
+
+
             maxima_by_target[target] = maximum
-        
+
         capacity += order.quantity * maxima_by_target[target]
 
-    
+
     return capacity, longest
 
 
@@ -150,7 +142,7 @@ def _action_capacity(job_count, route_pairs, machine_count):
         "job_rework_on_alternative_machine": max(0, machine_count - 1),
         "job_rework_on_defect_machine": min(1, machine_count),
 
-        
+
         "job_scrap": 1,
         "downgrade_product": 1,
         "pick_main_robot": job_count,
@@ -192,10 +184,6 @@ def _action_capacity(job_count, route_pairs, machine_count):
     return maximum
 
 
-
-
-
-
 def observation_capacities(layout, scenario):
 
     job_count = 0
@@ -213,14 +201,12 @@ def observation_capacities(layout, scenario):
 
 
         robot_count += bool(corridor.machines_left) + bool(corridor.machines_right)
-    
-    
-    
+
+
     operations = {}
     for operation in OPERATION_TYPES:
         operations[operation.name] = operation
-    
-    
+
 
     route_pairs = 0
 
@@ -241,17 +227,17 @@ def observation_capacities(layout, scenario):
 
     return {
         "max_actions": _action_capacity(job_count, route_pairs, len(machines)),
-        
+
         "max_entities": job_count + len(machines) + robot_count,
-        
+
         "max_jobs": job_count,
-        
+
         "max_routes": max_routes,
-        
+
         "max_route_steps": max_route_steps,
 
         "max_stores": 2 + 3 * len(layout.corridors) + 2 * len(machines),
-        
+
         "max_operations": len(operations),
         "max_products": _configuration_count(PRODUCT_TYPES),
         "max_tools": _configuration_count(TOOL_TYPES),
@@ -332,20 +318,21 @@ class RLObservationEncoder:
         for name, value in capacities.items():
 
 
-            minimum = 1 if name == "max_actions" else 0
+            if name == 'max_actions':
+                minimum = 1
+            else:
+                minimum = 0
             if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
                 raise ValueError(f"{name} muss eine ganze Zahl ab {minimum} sein.")
-        
-        
+
+
         self.capacities = capacities
         self.max_actions = int(max_actions)
         self.max_entities = int(max_entities)
 
 
-
-
         # Dictionary mit Tabellenbeschreibungen, noch ohne tatsächliche Zustandsdaten.
-        # Beispiel aus example-5.py:
+        # Beispiel aus example_5.py:
         # self.tables = {
         #     "objects": {
         #         "capacity": 43,
@@ -384,24 +371,12 @@ class RLObservationEncoder:
         #     # Weitere Tabellenbeschreibungen ...
         # }
         self.tables = {
-            
+
             "objects": {"capacity": max_entities, "id_field": "object_id", "fields": OBJECT_FIELDS},
-            
-            
-            
 
-            
 
-            
-            
             "stores": {"capacity": max_stores, "id_field": "store_id", "fields": STORE_FIELDS},
         }
-        
-
-
-
-        
-        
 
 
         for name, description in CONFIGURATION_TABLES.items():
@@ -413,30 +388,16 @@ class RLObservationEncoder:
             }
 
 
-
-
-
-
-
-
         self.tables["configuration_maxima"] = {
-
 
 
             "capacity": 1, "id_field": None, "fields": CONFIGURATION_MAXIMA_FIELDS,
         }
 
 
-
-
-        
-        
         self.tables["selected_actions"] = {
             "capacity": max_entities, "id_field": None, "fields": SELECTED_ACTION_FIELDS,
         }
-
-
-
 
 
         self.tables["routes"] = {
@@ -444,28 +405,24 @@ class RLObservationEncoder:
         }
 
 
-
-
-
         # Erstellt ein FieldEncoder-Objekt und speichert es in self.fields; es merkt sich capacities und kodiert später einzelne Feldwerte.
         self.fields = FieldEncoder(capacities)
 
 
-        
         self.context_schema = CONTEXT_FIELDS
 
         self.candidate_schema = ACTION_FIELDS
-        
+
 
         self.field_names = {
             "context": self.fields.columns(self.context_schema),
             "candidates": self.fields.columns(self.candidate_schema),
         }
-        
+
         for name, table in self.tables.items():
             self.field_names[name] = self.fields.columns(table["fields"])
-        
-        
+
+
         self.context_size = len(self.field_names["context"])
 
         self.candidate_feature_size = len(self.field_names["candidates"])
@@ -473,13 +430,11 @@ class RLObservationEncoder:
         self.entity_feature_size = len(self.field_names["objects"])
         self.network_schema = self._network_schema()
 
-    
-    
-    
+
     # Beschreibt für das Netz, welche Maske zu jeder Tabelle gehört und welche Kennungsfelder
     # im Kontext oder in Kandidaten auf welche Kennungsspalten der Entitätstabellen verweisen.
     # Enthält Namen und Spaltenpositionen, keine tatsächlichen Objektkennungen oder Zustandswerte.
-    # Konkrete Rückgabe für example-5.py, gekürzt; Spaltenpositionen beginnen bei 0:
+    # Konkrete Rückgabe für example_5.py, gekürzt; Spaltenpositionen beginnen bei 0:
     # result = {
     #     "tables": {
     #         "objects": {"mask": "objects_mask"},
@@ -517,7 +472,7 @@ class RLObservationEncoder:
 
             tables[name] = {"mask": name + "_mask"}
 
-            
+
             if table["id_field"] is not None:
                 column = self.field_names[name].index(table["id_field"] + ".value")
                 targets[name] = [(name, column)]
@@ -530,14 +485,16 @@ class RLObservationEncoder:
                 targets[registry].append((table, column))
 
 
-                
         result = {"tables": tables}
-        
-        
-        
+
+
         for name, schema in (("context", self.context_schema), ("candidate", self.candidate_schema)):
             references = []
-            columns = self.field_names["context" if name == "context" else "candidates"]
+            if name == "context":
+                table_name = "context"
+            else:
+                table_name = "candidates"
+            columns = self.field_names[table_name]
             for field_name, registry in self.fields.references(schema):
                 for target_table, target_column in targets.get(registry, ()):
                     references.append({
@@ -545,15 +502,15 @@ class RLObservationEncoder:
                         "target_column": target_column,
                     })
             result[name + "_references"] = references
-        
+
         return result
 
     def empty_observation(self):
         entities = {}
         for name, table in self.tables.items():
-            
+
             entities[name] = np.zeros((table["capacity"], len(self.field_names[name])), np.float32)
-            
+
             entities[name + "_mask"] = np.zeros(table["capacity"], np.int8)
         return {
             "context": np.zeros(self.context_size, np.float32),
@@ -568,13 +525,13 @@ class RLObservationEncoder:
         entities = {}
         for name, table in self.tables.items():
             capacity = int(table["capacity"])
-            
-            
+
+
             # Speichert die Beschreibung einer 2D-Matrix, noch keine tatsächlichen Zustandsdaten.
             # Zeilenanzahl: capacity; Spaltenanzahl: len(self.field_names[name]).
             # Jeder Wert darf zwischen -1 und 1 einschließlich der Grenzen liegen; Datentyp: np.float32.
-            
-            
+
+
             entities[name] = spaces.Box(
                 -1.0, 1.0, (capacity, len(self.field_names[name])), np.float32,
             )
@@ -582,19 +539,17 @@ class RLObservationEncoder:
 
             if capacity == 0:
 
-                
-                
+
                 entities[name + "_mask"] = spaces.Box(0, 1, (0,), np.int8)
             else:
 
 
                 entities[name + "_mask"] = spaces.MultiBinary((capacity,))
-        
-        
-        
+
+
         return spaces.Dict({
             "context": spaces.Box(-1.0, 1.0, (self.context_size,), np.float32),
-            
+
             "entities": spaces.Dict(entities),
 
 
@@ -623,14 +578,10 @@ class RLObservationEncoder:
                 self._collect_stores(child, stores)
 
 
-
-
-
-
     def _initialize_registries(self, rows):
         registries = {}
 
-        
+
         for name, table in self.tables.items():
             if table["id_field"] is not None:
                 registries[name] = set(rows[name])
@@ -642,14 +593,12 @@ class RLObservationEncoder:
                 registries["machine_types"].add(item["machine_type_id"])
 
 
-
         registries["robot_names"] = set()
         for object_id, state in rows["objects"].items():
             if state["object_type"] == "main_robot":
                 registries["robot_names"].add(object_id)
             elif state["object_type"] == "corridor_arm_robot":
                 registries["robot_names"].add(state["robot_name"])
-
 
 
         registries["locations"] = set(rows["stores"])
@@ -661,7 +610,6 @@ class RLObservationEncoder:
                 registries["locations"].add(state["location"])
 
 
-                
         for name, values in registries.items():
             catalog = {}
             for index, value in enumerate(sorted(values)):
@@ -669,15 +617,10 @@ class RLObservationEncoder:
             self.fields.registries[name] = catalog
 
 
-
-
-
-
-
     def _check_object_states(self, objects):
         job_ids = set()
-        
-        
+
+
         for object_id, state in objects.items():
             kind = state["object_type"]
             if kind not in OBJECT_FIELDS_BY_TYPE:
@@ -700,8 +643,6 @@ class RLObservationEncoder:
                     if state[name] is None:
                         raise ValueError(f"Objekt {object_id!r} hat einen Job, aber {name!r} fehlt.")
         return job_ids
-
-
 
 
     def _remaining_route_rows(self, snapshot, job_ids):
@@ -728,9 +669,6 @@ class RLObservationEncoder:
         return rows
 
 
-
-
-
     def _source_rows(self, request):
         self.fields.check_fields(vars(request), ("observation", "candidates", "selected_actions"), "DecisionRequest")
         self.fields.check_fields(
@@ -738,12 +676,12 @@ class RLObservationEncoder:
         )
         snapshot = request.observation.simulation_configuration_snapshot
         self.fields.check_fields(snapshot, SNAPSHOT_FIELD_NAMES, "snapshot")
-        
-        
+
+
         model = snapshot["configuration_model"]
         model_fields = {"configuration_maxima"}
-        
-        
+
+
         for description in CONFIGURATION_TABLES.values():
             model_fields.add(description["source"])
         self.fields.check_fields(model, model_fields, "configuration_model")
@@ -771,9 +709,11 @@ class RLObservationEncoder:
         return snapshot, rows
 
 
-
     def _check_action(self, action, field_name, *, selected=False):
-        fields = SELECTED_ACTION_FIELDS if selected else ACTION_FIELDS
+        if selected:
+            fields = SELECTED_ACTION_FIELDS
+        else:
+            fields = ACTION_FIELDS
         self.fields.check_fields(action, fields, field_name)
         action_type = action["action_type"]
         if action_type not in ACTION_REQUIRED_PAYLOAD_FIELDS:
@@ -800,8 +740,6 @@ class RLObservationEncoder:
         return self._encode(DecisionRequest(PolicyObservation(snapshot, None), ()), allow_empty_candidates=True)
 
 
-
-
     def _encode(self, request, *, allow_empty_candidates):
         if not request.candidates and not allow_empty_candidates:
             raise ValueError("Eine laufende Entscheidung benötigt mindestens einen Kandidaten.")
@@ -816,12 +754,11 @@ class RLObservationEncoder:
         context = {"time": snapshot["time"], "current_object_id": request.observation.current_object_id}
         if "policy_trigger_sender_ids" in snapshot:
             context["policy_trigger_sender_ids"] = snapshot["policy_trigger_sender_ids"]
-        
-        
+
+
         result["context"] = self.fields.encode(self.context_schema, context, "context")
-        
-        
-        
+
+
         for name, table in self.tables.items():
             for index, key in enumerate(sorted(rows[name])):
                 source = rows[name][key]
@@ -829,12 +766,11 @@ class RLObservationEncoder:
                     raise ValueError(f"Dictionary-Schlüssel und ID stimmen in {name} nicht überein.")
                 result["entities"][name][index] = self.fields.encode(table["fields"], source, name)
                 result["entities"][name + "_mask"][index] = 1
-        
-        
-        
+
+
         for index, action in enumerate(request.candidates):
             result["candidates"]["features"][index] = self.fields.encode(self.candidate_schema, action, "candidate")
             result["candidates"]["mask"][index] = 1
-        
-        
+
+
         return result

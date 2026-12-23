@@ -4,14 +4,30 @@ SpineML modelliert und simuliert Fabriken mit einem zentralen Transportkorridor
 und Seitenkorridoren. Roboter transportieren Jobs zwischen Lagern, Puffern und
 Maschinen. Diese README beschreibt den Zweig `Foroogh`.
 
+Die Architektur-, Ablauf- und Messdiagramme sowie die ausführlichen Erklärungen
+bleiben Teil der Dokumentation. Startbefehle und Dateiverweise sind an die
+aufgeräumte Projektstruktur angepasst; historische Versuche sind als solche gekennzeichnet.
+
+Ziel dieses Projekts ist eine **austauschbare Steuerung für SpineML-Fabriken**:
+Die Salabim-Simulation führt die Fertigung aus, eine getrennte Policy trifft
+die Entscheidungen. Über dieselbe Schnittstelle lassen sich Zufallssteuerung,
+Heuristik und ein trainiertes neuronales Netz einsetzen und vergleichen.
+Die Heuristikoptimierung verbessert deren Entscheidungsgewichte, nicht die
+Geometrie oder Ausstattung der Fabrik. Die Oberfläche bietet drei eigenständige
+Beispiele: `example_1.py`, `example_2.py` und `example_5.py`. Sie verwenden
+denselben wiederverwendbaren Steuerungs- und Simulationsaufbau.
+
 Der RL-Trainingspfad verwendet **Monte Carlo mit Tianshou REINFORCE**.
 
-Die [Trainingsanleitung](docs/training/NEW_PC_SETUP.md) beschreibt den Start mit neuen Gewichten.
+Die [Trainingsanleitung](#installation-und-start) beschreibt den Start mit neuen Gewichten.
 
-Für den geplanten neuen Lauf auf einem anderen PC: zuerst die
-[Übergabe für den nächsten Chat – 1.000 Monte-Carlo-Episoden](docs/training/NEXT_CHAT_MC1000.md)
-lesen. Sie enthält feste Parameter, den tatsächlichen Pilotstand sowie die
-noch zu ergänzende Episodenprotokollierung und 100er-Zwischenprüfungen.
+Das aktuelle [Monte-Carlo-Modell mit 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000)
+ist bereits für `example_5.py` trainiert und wird dort wiederverwendet.
+Für eine ausgewählte Fabrik ohne passendes fertiges Netz kann der Nutzer in
+derselben Oberfläche ausdrücklich ein neues 1.000-Episoden-Training starten.
+Ein Fabrikwechsel allein startet kein Training. Die frühere
+[Übergabe für den 1.000er-Lauf](#historischer-1000er-plan) dokumentiert
+den damaligen Plan und Pilotstand, nicht den aktuellen Webablauf.
 
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
@@ -49,7 +65,12 @@ noch zu ergänzende Episodenprotokollierung und 100er-Zwischenprüfungen.
 
 - [Monte Carlo: Fehlerbehebungen und aktueller Prüfstand](#monte-carlo-fehlerbehebungen)
 - [Zusammenspiel von Trainer, Netz und RL-Umgebung](#zusammenspiel-von-trainer-netz-und-rl-umgebung)
-- [Trainierte Monte-Carlo-Netze](#trainierte-monte-carlo-netze)
+- [Trainierte Monte-Carlo-Netze](#netz-und-gespeicherte-modelle)
+- [Mitgelieferte Modelle und Entwicklungsstände](#mitgelieferte-modelle)
+- [Frühere Trainingsversuche](#historische-trainingsversuche)
+- [Pufferabsicherung und Pilot](#pufferabsicherung-und-pilot)
+- [Historischer Lauf 201](#run-201-historischer-abschluss)
+- [Frühere Vergleichspläne](#historische-vergleichsplaene)
 
 <a id="ausführung-bewertung-und-gewichtssuche"></a>
 
@@ -60,43 +81,44 @@ Bewertung und Gewichtssuche liegen in getrennten Ordnern:
 
 ```text
 sources/
-├── apps/
-│   └── heuristic_optimization_app.py
 ├── tools/
-│   ├── compare_optimization_runtime.py
-│   ├── measure_simulation_runtime.py
-│   ├── run_rl_episode.py
-│   ├── train_rl_policy.py
-│   ├── monte_carlo_training.py
-│   ├── monte_carlo_reports.py
-│   └── evaluate_rl_policy.py
+│   ├── start_web.py
+│   └── start_simulation.py
+├── apps/
+│   ├── web_app.py
+│   └── _internal/
+│       ├── factory_catalog.py
+│       ├── web/
+│       ├── optimization/
+│       ├── training/
+│       └── comparison/
+├── simulationexamples/
+│   ├── example_1.py
+│   ├── example_2.py
+│   └── example_5.py
 └── SpineML/
     ├── Configuration/
     ├── Simulation/
     ├── SimulationExecution/
-    │   ├── ModelLoader.py
+    │   ├── FactoryLoader.py
     │   ├── SimulationRunner.py
     │   └── ParallelSimulationRunner.py
     ├── SimulationInterface/
-    │   ├── InterfaceTypes.py
+    │   ├── PolicyInterface.py
     │   └── SimulationBridge.py
-    ├── GlobalEvaluation/GlobalSimulationEvaluation.py
+    ├── GlobalEvaluation/
     └── Control/
         ├── ActionGeneration/
-        │   └── ActionGenerator.py
-        ├── RandomPolicy/RandomPolicy.py
+        │   ├── SpineActionGenerator.py
+        │   └── StoreCapacityReservations.py
+        ├── RandomPolicy/
         ├── HeuristicPolicy/
-        │   ├── HeuristicPolicy.py
-        │   ├── HeuristicActionSelector.py
-        │   ├── HeuristicWeights.py
-        │   ├── LocalHeuristicActionEvaluator.py
-        │   ├── HeuristicPolicyFactory.py
-        │   └── WeightOptimization/LocalHeuristicWeightOptimizer.py
+        │   └── WeightOptimization/
         └── RLPolicy/
             ├── MonteCarlo/
-            │   ├── GrowingReplayBuffer.py
+            │   ├── GrowingEpisodeBuffer.py
             │   ├── MonteCarloModel.py
-            │   ├── MonteCarloTraining.py
+            │   ├── ReinforceTrainingComponents.py
             │   └── MonteCarloPolicy.py
             └── Shared/
                 ├── RLSimulationPolicy.py
@@ -111,8 +133,9 @@ sources/
 
 | Bereich | Verantwortung |
 | --- | --- |
-| [apps/heuristic_optimization_app.py](sources/apps/heuristic_optimization_app.py) | Webinterface und Einstellungen der heuristischen Optimierung. |
-| [tools](sources/tools) | Befehle für Laufzeitmessung, RL-Prüfung, Training und Steuerungsvergleich. |
+| [apps/web_app.py](sources/apps/web_app.py) | Gemeinsame Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining und Steuerungsvergleich. |
+| [tools](sources/tools) | Die beiden normalen Startprogramme: Weboberfläche und Simulation mit Visualisierung. |
+| [apps/_internal](sources/apps/_internal) | Interne Helfer für Websitzung, Optimierung, Netztraining und Vergleich. |
 | [Configuration](sources/SpineML/Configuration) | Fabrik, Produkte, Operationen, Werkzeuge und Aufträge beschreiben. |
 | [Simulation](sources/SpineML/Simulation) | Jobs, Roboter und Maschinen als Salabim-Prozesse ausführen und Laufzeitdaten ändern. |
 | [SimulationInterface](sources/SpineML/SimulationInterface) | Zustandsdaten und Entscheidungen zwischen Simulation und Policy austauschen. |
@@ -139,42 +162,63 @@ Policy-Klassen werden aus ihrem jeweiligen Unterpaket importiert.
 
 ### Installation
 
-Python ab Version `3.10` installieren. Danach im Terminal, hier PowerShell:
+Der aktuelle Projektstand verwendet **Python 3.12 (64 Bit)**.
+Die folgenden Befehle gelten für Windows und PowerShell.
+Für Netztraining und Netzauswertung werden eine unterstützte NVIDIA-GPU
+und ein passender Treiber benötigt; die Fabriksimulationen laufen auf der CPU.
 
 ```powershell
 git clone --branch Foroogh --single-branch https://github.com/ghackenberg/SpineML.git
 cd SpineML
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e .
+py -3.12 -m venv .venv-reinforce
+.\.venv-reinforce\Scripts\python.exe -m pip install --upgrade pip
+.\.venv-reinforce\Scripts\python.exe -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu126
+.\.venv-reinforce\Scripts\python.exe -m pip install -e .
 ```
 
-`pip install -e .` installiert das Projekt samt Abhängigkeiten aus
-[pyproject.toml](pyproject.toml). `requirements.txt` muss nicht zusätzlich
-installiert werden. In VS Code die Umgebung `.venv` auswählen.
-
+Eine schon eingerichtete `.venv-reinforce` kann weiterverwendet werden.
+Die Abhängigkeiten stehen in [pyproject.toml](pyproject.toml).
+Alle zwölf direkt benötigten Projektbibliotheken sind dort gemeinsam aufgeführt;
+`pip` installiert ihre nötigen Unterabhängigkeiten automatisch mit.
+Die früheren Extras `rl` und `rl-training` bleiben nur für alte Installationsbefehle gültig.
+In VS Code denselben Python-Interpreter auswählen.
 Alle folgenden Befehle im Projektordner ausführen.
+
+Installation und eine kleine GPU-Berechnung prüfen:
+
+```powershell
+.\.venv-reinforce\Scripts\python.exe -m pip check
+.\.venv-reinforce\Scripts\python.exe -c "import torch; assert torch.cuda.is_available(), 'CUDA nicht verfügbar'; x=torch.ones(1, device='cuda'); torch.cuda.synchronize(); print(torch.cuda.get_device_name())"
+```
 
 ### Normale Simulation
 
 ```powershell
-python sources/examples/normal/example-5.py
+.\.venv-reinforce\Scripts\python.exe sources/tools/start_simulation.py example_5.py
 ```
 
-Die Beispieldatei definiert Fabrik und Aufträge und startet
-`simulate(layout, scenario, ...)`. Bei aktivierter Animation wird die
-Produktion dargestellt; anschließend werden Statistiken ausgegeben.
+Die Fabrikdatei definiert `layout` und `scenario`; der Starter lädt sie
+und führt die Simulation mit Visualisierung und Standardheuristik aus.
+Alternativ `example_1.py`, `example_2.py` oder den Pfad
+einer eigenen Fabrikdatei angeben. Hier wird kein Netz trainiert.
 
 ### Optimierung mit Webinterface
 
 ```powershell
-python -m streamlit run sources/apps/heuristic_optimization_app.py
+.\.venv-reinforce\Scripts\python.exe sources/tools/start_web.py
 ```
 
-Im Browser **Parallel (process pool)** wählen und auf **Start optimization**
-klicken. Die Anwendung vergleicht Gewichtssätze für `example-5.py`.
-Modellwahl und Ergebnisse stehen unter
-[Optimierung starten](#optimierung-starten).
+Der Starter öffnet die gemeinsame Oberfläche unter `http://127.0.0.1:8501`.
+Im Browser zuerst die Fabrik auswählen. Danach können Heuristikoptimierung
+und Netztraining in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
+Ein passendes fertiges Netz oder passende gespeicherte Heuristikgewichte
+werden wiederverwendet. Der Steuerungsvergleich benötigt beides.
+
+Das Terminal und für lange Läufe den Web-Tab offen lassen.
+Das Schließen des letzten verbundenen SpineML-Tabs beendet nach etwa acht Sekunden
+auch die eigenen Hintergrundprozesse. Details stehen unter
+[Starten und sicher beenden](#starten-und-sicher-beenden).
+Für den normalen Betrieb werden nur diese beiden Startprogramme benötigt.
 
 ### Rechenzeit und Parallelisierung vergleichen
 
@@ -366,7 +410,7 @@ festgelegt und der Job direkt ins Startlager gelegt. Jetzt entscheidet die Polic
 - **Jobprozess:** Führt Freigabe, Warten, Defektstrategie und Abschluss aus.
   Er trifft keine eigenen Steuerungsentscheidungen.
 
-**Beispiel aus `example-5.py`:** Die Steuerung wählt die Operation
+**Beispiel aus `example_5.py`:** Die Steuerung wählt die Operation
 `Rough blank A` (Schruppen) auf der Maschine `Near basic`. Aus dem Rohteil
 `Blank A` wird bei erfolgreicher Bearbeitung ein `Base body` (Grundkörper).
 
@@ -819,7 +863,7 @@ die beschriebene Vorgabe erfolgt über den Runner.
 Die [SimulationBridge](sources/SpineML/SimulationInterface/SimulationBridge.py)
 verbindet die laufenden Salabim-Komponenten mit einer austauschbaren Policy.
 Sie ist unabhängig von der Steuerung. Datentypen und Schnittstellen stehen in
-[InterfaceTypes.py](sources/SpineML/SimulationInterface/InterfaceTypes.py).
+[PolicyInterface.py](sources/SpineML/SimulationInterface/PolicyInterface.py).
 
 | Seite | Aufgabe |
 | --- | --- |
@@ -963,7 +1007,7 @@ Rückgabe stellt die Bridge die Aktionen zu; die Komponenten führen sie aus.
 Die Bridge ruft `policy.make_decision(observation)` auf. Die Policy holt
 Kandidaten vom Generator und gibt ihre Auswahl als `PolicyDecision` zurück.
 Diese Schnittstelle ist in
-[InterfaceTypes.py](sources/SpineML/SimulationInterface/InterfaceTypes.py)
+[PolicyInterface.py](sources/SpineML/SimulationInterface/PolicyInterface.py)
 definiert.
 
 Alle drei Policies nutzen standardmäßig den
@@ -1031,7 +1075,7 @@ an die Bridge.
 ## ActionGenerator
 
 `SpineActionGenerator` steht in
-[ActionGeneration/ActionGenerator.py](sources/SpineML/Control/ActionGeneration/ActionGenerator.py).
+[ActionGeneration/SpineActionGenerator.py](sources/SpineML/Control/ActionGeneration/SpineActionGenerator.py).
 `generate_actions(observation)` liefert Dictionaries mit `action_type` und
 vollständigem `payload` für `observation.current_object_id`. Pick-Payloads
 enthalten bereits die EDD-basierte `queue_priority`.
@@ -1356,10 +1400,10 @@ Ein Headless-Lauf mit dieser Policy:
 
 ```python
 from SpineML.Control.RandomPolicy.RandomPolicy import RandomPolicy
-from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
+from SpineML.SimulationExecution.FactoryLoader import load_layout_and_scenario
 from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
 
-layout, scenario = load_layout_and_scenario("example-5.py")
+layout, scenario = load_layout_and_scenario("example_5.py")
 runner = SimulationRunner(layout, scenario)
 metrics = runner.run_policy(RandomPolicy(seed=101), seed=101)
 ```
@@ -1494,7 +1538,7 @@ Umgesetzt in
   `latest_end_time` ist die Auftragsdeadline.
 - **Regel:** Mit näherer oder stärker überschrittener Deadline steigt die
   EDD-Priorität (`Earliest Due Date`).
-- **Abbildung in [`SpineActionGenerator.calculate_edd_priority()`](sources/SpineML/Control/ActionGeneration/ActionGenerator.py):**
+- **Abbildung in [`SpineActionGenerator.calculate_edd_priority()`](sources/SpineML/Control/ActionGeneration/SpineActionGenerator.py):**
   - Bei `t >= 0`: `Teilwert = 0.5 × inverse_scale(t)`.
   - Bei `t < 0`: `Teilwert = 0.5 + 0.5 × direct_scale(-t)`.
 - **Beispiel:** Zwei Zeiteinheiten vor der Deadline ergibt sich etwa
@@ -1899,7 +1943,7 @@ nicht pauschal um `0.5`.
 
 - **Zweck:** Warten statt neuer Nacharbeit oder Herabstufung; der Defekt bleibt.
 - **Bewertungsgröße:**
-  [`calculate_edd_priority()`](sources/SpineML/Control/ActionGeneration/ActionGenerator.py)
+  [`calculate_edd_priority()`](sources/SpineML/Control/ActionGeneration/SpineActionGenerator.py)
   berechnet den
   [Termindruck als EDD-Priorität](#1-termindruck-dringendere-jobs-bevorzugen).
   Die [Warteregel](#8-warten-je-höher-der-termindruck-desto-niedriger-der-teilwert)
@@ -2146,6 +2190,15 @@ der globalen Bewertungszahlen gewinnt.
 Eine **Iteration** umfasst die Schritte 2 bis 5: Gewichtssätze erzeugen,
 prüfen, den besten auswählen und über das Weitersuchen entscheiden.
 
+Der unten beschriebene reine Heuristikbenchmark in Schritt 6 ist eine
+**optionale Ergänzung für getrennte Laufzeit-/Optimierungsversuche**. Im
+normalen Webablauf endet die Suche mit dem Speichern der besten Gewichte.
+Erst der Knopf **„Steuerungsvergleich“** startet anschließend den gemeinsamen
+Vergleich aus Zufall, Standardheuristik, optimierter Heuristik und dem passenden
+Monte-Carlo-Netz: **40 Läufe auf Seeds 91–100**, zehn pro Steuerung.
+Dieser Webablauf startet keinen zusätzlichen automatischen Vergleich auf
+Seeds 101–105. Siehe [gemeinsame Weboberfläche](#vergleichsergebnisse-im-browser-ansehen).
+
 ```mermaid
 flowchart TD
     P["0. Modellpfad und Ausführungsmodus wählen<br/>Runner, globale Bewertung und Optimierer vorbereiten"]
@@ -2159,7 +2212,7 @@ flowchart TD
         D --> E{"5. Weitere Iteration?"}
     end
     E -- Ja --> B
-    E -- Nein --> F["6. Random, Standardheuristik und gefundenen Gewichtssatz<br/>auf separaten TEST_SEEDS vergleichen"]
+    E -- Nein --> F["6. Optionaler reiner Heuristikbenchmark<br/>Random, Standard und optimiert auf TEST_SEEDS vergleichen"]
 ```
 
 `sequential` führt die Läufe nacheinander aus; `parallel` verteilt unabhängige
@@ -2174,24 +2227,26 @@ Ergebnisreihenfolge bleiben gleich. Details stehen unter
 ##### Anwendung starten
 
 ```console
-.\.venv\Scripts\python.exe -m streamlit run sources/apps/heuristic_optimization_app.py
+.\.venv-reinforce\Scripts\python.exe sources/tools/start_web.py
 ```
 
 1. **Modell prüfen:** Die Oberfläche zeigt den Dateinamen. Standard ist
-   `EXAMPLE_FILE = "example-5.py"` in
-   [heuristic_optimization_app.py](sources/apps/heuristic_optimization_app.py).
-2. **Execution mode wählen:** **Sequential (previous execution)** läuft
-   ohne Prozesspool; **Parallel (process pool)** ist voreingestellt.
-3. **Start optimization drücken:** Startknopf und Moduswahl bleiben bis zum
-   Ende gesperrt. Der Lauf hat keine 3D-Animation. Modell und Code währenddessen
-   nicht ändern.
+   `EXAMPLE_FILE = "example_5.py"` in
+   [web_app.py](sources/apps/web_app.py).
+2. **Workerzahl einstellen:** Der parallele Prozesspool ist für die
+   Gewichtssuche voreingestellt. Unabhängige Simulationsläufe werden auf die
+   gewählte Zahl CPU-Worker verteilt.
+3. **Heuristikoptimierung starten:** Während des Laufs bleiben die zugehörigen
+   Start- und Einstellungselemente gesperrt. Der Lauf hat keine 3D-Animation.
+   Modell und Code währenddessen nicht ändern.
 
 ##### Produktionsbeispiel für den Steuerungsvergleich
 
-[example-5.py](sources/examples/normal/example-5.py) enthält 24 Jobs aus acht
+[example_5.py](sources/simulationexamples/example_5.py) enthält 24 Jobs aus acht
 Aufträgen, drei Endprodukte, zwölf Operationstypen und zwölf Maschinen in drei
 Seitenkorridoren. Bearbeitungswege, Werkzeuge, Puffer, Defektrisiken und Termine
-bieten unterschiedliche Entscheidungen. Erst Schritt 6 prüft, ob die Suche hilft.
+bieten unterschiedliche Entscheidungen. Erst ein getrennt ausgeführter
+Steuerungsvergleich prüft, ob die gefundenen Gewichte auch außerhalb der Such-Seeds helfen.
 
 <a id="beteiligte-dateien"></a>
 <a id="technische-einbindung-modellladen-worker-thread-und-fortschrittsanzeige"></a>
@@ -2203,9 +2258,10 @@ Die Worker des Prozesspools sind eigene Prozesse.
 
 - **Oberfläche:** Startet den Hintergrundthread und liest Fortschritt und
   Ergebnisse aus `state`.
-- **Hintergrundthread:** Koordiniert Baseline, Suche und Testvergleich.
+- **Hintergrundthread:** Koordiniert Baseline und Suche, bei getrennten
+  Laufzeitversuchen optional auch den reinen Heuristikbenchmark.
   Globale Bewertung und Mittelwerte werden hier berechnet, nicht im Pool.
-- **Direkter Modus:** [ModelLoader.py](sources/SpineML/SimulationExecution/ModelLoader.py)
+- **Direkter Modus:** [FactoryLoader.py](sources/SpineML/SimulationExecution/FactoryLoader.py)
   lädt Layout und Szenario. `SimulationRunner` führt die Policies nacheinander aus.
 - **Paralleler Modus:** `ParallelSimulationRunner` erhält den Modellpfad.
   Beim ersten Laufstapel startet der Spawn-Pool. Jeder Worker lädt das Modell
@@ -2218,11 +2274,11 @@ Die zugehörigen Aufrufe im Code:
 | Aufruf | Aufgabe im Ablauf |
 | --- | --- |
 | `_start_optimization()` | Setzt alte Anzeigeergebnisse zurück und startet den Hintergrundthread. |
-| `worker()` | Koordiniert Vorbereitung, Baseline, Gewichtssuche, Testvergleich und Abschluss. |
+| `worker()` | Koordiniert Vorbereitung, Baseline, Gewichtssuche und Abschluss; ein reiner Heuristikbenchmark ist optional. |
 | `create_optimizer()` | Erstellt Runner, globale Bewertung und Optimierer; startet noch keine Simulation. |
 | `load_layout_and_scenario()` | Liefert `layout` und `scenario`: direkt bei der Vorbereitung, im Pool einmal beim Workerstart. |
 | `optimizer.optimize_iteratively(...)` | Führt die Schritte 2 bis 5 aus. |
-| `_benchmark_policies()` | Führt nach der Suche den Steuerungsvergleich aus Schritt 6 aus. |
+| `_benchmark_policies()` | Optionaler reiner Heuristikbenchmark aus Schritt 6, nicht der normale gemeinsame Webvergleich mit dem Netz. |
 
 Weitere [Zuständigkeiten](#projektstruktur-und-zuständigkeiten) stehen oben.
 Die Suche steht in
@@ -2230,12 +2286,12 @@ Die Suche steht in
 
 ##### Suchparameter
 
-Aktuelle Einstellungen in [heuristic_optimization_app.py](sources/apps/heuristic_optimization_app.py):
+Aktuelle Einstellungen in [web_app.py](sources/apps/web_app.py):
 
 | Parameter | Aktueller Wert | Bedeutung |
 | --- | --- | --- |
 | `SEEDS` | `[1, 2]` | Gemeinsame Simulations-Seeds für Baseline und jeden Gewichtssatz. |
-| `TEST_SEEDS` | `[101, 102, 103, 104, 105]` | Separate Seeds nur für den abschließenden Steuerungsvergleich. |
+| `TEST_SEEDS` | `[101, 102, 103, 104, 105]` | Nur für den optionalen separaten Heuristikbenchmark. Der normale gemeinsame Webvergleich verwendet Seeds 91–100. |
 | `ITERATIONS` | `2` | Höchstens zwei Suchiterationen. |
 | `INITIAL_WEIGHT_STEP` | `0.40` | Anfangs addierter beziehungsweise abgezogener Betrag, keine prozentuale Änderung. |
 | `EXPLORATION_CANDIDATES` | `3` | Zusätzliche zufällige Gewichtssätze pro Iteration. |
@@ -2458,7 +2514,7 @@ Baseline-Referenzen bleiben für alle Gewichtssätze gleich.
 
 <a id="globale-gewichte-in-optimizationpy"></a>
 
-###### Globale Gewichte in `heuristic_optimization_app.py`
+###### Globale Gewichte in `web_app.py`
 
 Die Tabelle verwendet die globalen Gewichte aus dem Code für Gewichtssatz A
 mit Seed `1`. Laufdaten und Referenzen sind erfundene Beispieldaten, keine
@@ -2585,8 +2641,10 @@ Die beiden Zähler steuern die Suche bei ausbleibender Verbesserung:
 
 - **Weiter oder Ende:** Zurück zu [Schritt 2](#2-varianten-des-lokalen-gewichtssatzes-erstellen),
   solange der Abbruch-Zähler unter `4` liegt und `ITERATIONS` nicht erreicht ist.
-  Sonst folgt der
-  [Abschlussvergleich in Schritt 6](#6-gefundenen-gewichtssatz-mit-standardheuristik-und-zufall-vergleichen).
+  Sonst endet die Suche. Der reine
+  [Heuristikbenchmark in Schritt 6](#6-gefundenen-gewichtssatz-mit-standardheuristik-und-zufall-vergleichen)
+  ist optional; im normalen Webablauf werden die Gewichte gespeichert und der
+  gemeinsame Steuerungsvergleich wird später ausdrücklich gestartet.
 - **Diagramm:** Verbesserung in Iteration 3, Neustart in 5, Abbruch in 7.
 - **Aktueller Lauf:** `ITERATIONS = 2` beendet die Suche nach zwei Iterationen,
   bevor die Zählergrenzen greifen können.
@@ -2633,10 +2691,15 @@ und spätere Verbesserungen. Die Oberfläche zeigt dagegen alle geprüften Sätz
 
 #### 6. Gefundenen Gewichtssatz mit Standardheuristik und Zufall vergleichen
 
+**Optionaler separater Benchmark:** Dieser Abschnitt beschreibt den erhaltenen
+reinen Heuristikvergleich für Laufzeit-/Optimierungsversuche, nicht den normalen
+Web-Abschlussvergleich. Dort werden stattdessen alle vier Steuerungen mit dem
+passenden Netz auf Seeds 91–100 verglichen, erst nach dem entsprechenden Knopfdruck.
+
 Jede dieser Steuerungen wird einmal pro Test-Seed aus
 `TEST_SEEDS = [101, 102, 103, 104, 105]` simuliert:
 
-| Anzeige im Interface | Verwendete Steuerung |
+| Bezeichnung im separaten Benchmark | Verwendete Steuerung |
 | --- | --- |
 | `Random` | [Zufällige Nicht-Warteaktion](#randompolicy-zufällige-vergleichssteuerung); Warten nur als Fallback. |
 | `Heuristic (default)` | Die heuristische Steuerung mit dem Standardgewichtssatz `HeuristicWeights()`. |
@@ -2661,14 +2724,16 @@ führt Läufe aus. Ein Runner erhält Policy und Seed und liefert Kennzahlen.
 Zufall, Standardheuristik, optimierte Heuristik und RL nutzen denselben
 Simulationskern. Nur die Aktionsauswahl unterscheidet sich.
 
-### Modell laden: `ModelLoader.py`
+### Modell laden: `FactoryLoader.py`
 
-[`load_layout_and_scenario("example-5.py")`](sources/SpineML/SimulationExecution/ModelLoader.py)
+[`load_layout_and_scenario("example_5.py")`](sources/SpineML/SimulationExecution/FactoryLoader.py)
 liefert `layout` (Fabrikaufbau) und `scenario` (Produktionsaufträge):
 
 1. `_resolve_model_path()` findet die Python-Datei.
-2. `_load_model()` führt sie zum Erstellen der Konfiguration aus.
-3. `_find_layout_and_scenario()` gibt `layout` und `scenario` als Tupel zurück.
+2. `runpy.run_path(..., run_name="spine_model")` führt ihre Konfiguration aus,
+   ohne den `__main__`-Startblock auszuführen.
+3. `load_layout_and_scenario()` liest `layout` und `scenario` aus dem Ergebnis
+   und gibt sie als Tupel zurück.
 
 Das Laden startet noch keinen Produktionslauf.
 
@@ -2782,21 +2847,25 @@ Der Runner sammelt Kennzahlen, bewertet sie aber nicht:
 
 ### Parallele Optimierung mit mehreren CPU-Prozessen
 
-**Parallel (process pool)** verwendet `MAX_WORKERS` aus
-[heuristic_optimization_app.py](sources/apps/heuristic_optimization_app.py)
-– die Zahl logischer Prozessoren, begrenzt auf 20 gleichzeitige Worker.
+Die parallele Gewichtssuche verwendet die eingestellte Workerzahl.
+`MAX_WORKERS` aus [web_app.py](sources/apps/web_app.py)
+ist deren Obergrenze: die Zahl logischer Prozessoren, höchstens 20 gleichzeitige Worker.
 
 Dabei sind [Hintergrundthread](#modell-und-hintergrundlauf-vorbereiten)
 und Poolprozesse getrennt:
 
-- **Hintergrundthread:** Koordiniert im Oberflächenprozess Baseline, Suche und Test.
+- **Hintergrundthread:** Koordiniert im Oberflächenprozess Baseline und Suche;
+  der separate reine Heuristikbenchmark ist optional.
 - **Worker-Prozesse:** Führen die einzelnen Produktionsläufe aus.
 
 **Beispiel:** 53 Gewichtssätze mit zwei Seeds ergeben `53 × 2 = 106` Aufträge.
 Bei 20 Workern laufen höchstens 20 gleichzeitig. Freie Worker übernehmen weitere Aufträge.
 
-Der Pool bleibt für Baseline, Suche und Test erhalten. Die Phasen warten
-aufeinander; ebenso jede Iteration auf die vorherige Auswertung.
+Der Pool bleibt für Baseline und Suche sowie gegebenenfalls den optionalen
+Heuristikbenchmark erhalten. Im normalen Webablauf wird er nach der Suche
+geschlossen; der später gestartete gemeinsame Steuerungsvergleich verwaltet
+eigene begrenzte Worker. Die Phasen warten aufeinander; ebenso jede Iteration
+auf die vorherige Auswertung.
 20 Worker sind daher nicht ständig beschäftigt: Die Baseline hat nur zwei
 Aufträge, und am Stapelende können weniger als 20 übrig sein.
 
@@ -2812,7 +2881,12 @@ Simulierte Produktionszeit wird in Stunden gemessen, reale Rechenzeit in Sekunde
 
 #### Laufstapel mit verschiedenen Workerzahlen messen
 
-[measure_simulation_runtime.py](sources/tools/measure_simulation_runtime.py)
+**Historischer Messablauf:** Das folgende Werkzeug wurde bei der Bereinigung
+archiviert und gehört nicht mehr zum normalen Projektbetrieb. Die Erklärung,
+der damalige Befehl und die Messdiagramme bleiben als Dokumentation erhalten.
+Die laufende Optimierung verwendet weiterhin den beschriebenen Prozesspool.
+
+[measure_simulation_runtime.py](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/sources/tools/measure_simulation_runtime.py)
 misst denselben Stapel vollständiger Example-5-Läufe mit verschiedenen
 Workerzahlen. Es verwendet Standardgewichte, keine Gewichtssuche.
 
@@ -2854,7 +2928,11 @@ vollständige Optimierung.**
 
 #### Vollständige Optimierung: vorher und jetzt vergleichen
 
-[compare_optimization_runtime.py](sources/tools/compare_optimization_runtime.py)
+**Historisches Vergleichswerkzeug:** Der folgende Befehl beschreibt den früheren
+Messaufbau. Das Skript ist archiviert; die gemessenen Ergebnisse darunter bleiben
+als frühere Beobachtungen erhalten und sind keine neue Messung des heutigen Codes.
+
+[compare_optimization_runtime.py](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/sources/tools/compare_optimization_runtime.py)
 führt die gesamte Optimierung sequenziell und parallel aus, nacheinander
 in frischen Python-Programmen. Standardmäßig beginnt der sequenzielle Lauf.
 
@@ -2875,9 +2953,10 @@ und Testvergleich der drei Steuerungen.
 - **Bericht:** `optimization_timing_comparison.json` enthält beide Ablaufberichte
   und den Vergleich. Fertige Teilberichte bleiben bei späteren Fehlern erhalten.
 
-Im Webinterface: `Execution mode` wählen, **Start optimization** drücken,
-danach den anderen Modus unverändert ausführen. Die Historie zeigt Phasen-
-und Gesamtzeiten; der JSON-Download enthält die Berichte.
+Beim Vergleich von Ausführungsarten dieselben Einstellungen und denselben
+optionalen Benchmark verwenden. Die Historie zeigt Phasen- und Gesamtzeiten;
+der JSON-Download enthält die Berichte. Ein Lauf mit reinem Heuristikbenchmark
+ist nicht dieselbe Arbeitslast wie der normale Weblauf ohne diesen Zusatz.
 
 Während der Messung keine anderen Simulationen oder Optimierungen starten.
 `--order parallel-first` kehrt die CLI-Reihenfolge um.
@@ -2886,8 +2965,10 @@ Während der Messung keine anderen Simulationen oder Optimierungen starten.
 
 #### Gemeldete Gesamtzeit der vollständigen Optimierung
 
-Für `example-5.py` wurden im Webinterface diese Gesamtzeiten gemeldet,
-einschließlich Baseline, Suche, Testvergleich und Poolende:
+Für `example_5.py` wurden in einem **früheren Webablauf mit automatischem
+reinem Heuristikbenchmark** diese Gesamtzeiten gemeldet, einschließlich
+Baseline, Suche, Testvergleich und Poolende. Sie sind keine Laufzeitmessung
+des heutigen gemeinsamen Vierervergleichs:
 
 | Ausführungsart | Gesamtzeit | Ungefähr in Minuten |
 | --- | ---: | ---: |
@@ -2924,10 +3005,10 @@ Schema-6-Kodierung müssen neu trainiert werden.
 | --- | --- |
 | [MonteCarloPolicy.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Actor für die Dict-Beobachtung, Kandidaten und Aktionsmaske. |
 | [MonteCarloModel.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py) | Enthält den Ablauf in `learn(total_episodes)`: Training vorbereiten, Episoden sammeln und lernen lassen, Abschlusskennzahlen zählen, Prozesse schließen. Lädt und speichert außerdem die Netzgewichte. |
-| [MonteCarloTraining.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erstellt Lernalgorithmus, Simulationsprozesse, Episodensammler und Tianshou-Trainer. Prüft, dass nur vollständige Episoden zum Lernen verwendet werden. |
-| [train_rl_policy.py](sources/tools/train_rl_policy.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
-| [monte_carlo_training.py](sources/tools/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
-| [monte_carlo_reports.py](sources/tools/monte_carlo_reports.py) | Schreibt das zum Laden benötigte Manifest und den Abschlussbericht. |
+| [ReinforceTrainingComponents.py](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py) | Erstellt Lernalgorithmus, Simulationsprozesse, Episodensammler und Tianshou-Trainer. Prüft, dass nur vollständige Episoden zum Lernen verwendet werden. |
+| [train_monte_carlo.py](sources/apps/_internal/training/train_monte_carlo.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
+| [monte_carlo_training.py](sources/apps/_internal/training/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
+| [monte_carlo_reports.py](sources/apps/_internal/training/monte_carlo_reports.py) | Schreibt das zum Laden benötigte Manifest und den Abschlussbericht. |
 | [Shared](sources/SpineML/Control/RLPolicy/Shared) | Gemeinsame Kandidatenauswahl, Beobachtungsencoder, Reward, Gymnasium-Umgebung und Einsatz trainierter Netze. |
 | [Tianshou `Reinforce`](https://tianshou.org/en/stable/03_api/algorithm/modelfree/reinforce.html) und [`OnPolicyTrainer`](https://tianshou.org/en/stable/03_api/trainer.html) | Fertige Return-Berechnung, Policy-Gradient-Lernregel und Trainingssteuerung. |
 
@@ -2944,21 +3025,21 @@ und kein erneutes Lernen aus alten Replay-Episoden.
 
 Die folgenden Standarddarstellungen verwenden `gamma=1.0`, wie auch das
 gespeicherte Modell MC201. Für getrennte Entwicklungsversuche ist Gamma nun
-über `--gamma` einstellbar. Der [kontrollierte Gamma-Vergleich](docs/training/GAMMA_COMPARISON.md)
+über `--gamma` einstellbar. Der [kontrollierte Gamma-Vergleich](#historische-trainingsversuche)
 beschreibt identische Startgewichte, getrennte Entwicklungs-Seeds und die
 Prüfung beider Auswahlmodi. Ein kurzer Vorversuch ist kein Nachweis besserer Endqualität.
 
 Für einen getrennten Versuch mit `gamma=1` gibt es außerdem eine optionale
-[Return-Lernbaseline](docs/training/BASELINE_COMPARISON.md). Sie vergleicht den
+[Return-Lernbaseline](#historische-trainingsversuche). Sie vergleicht den
 Return mit dem Mittelwert früherer Trainingsepisoden; sie ändert weder die
 Produktionsbelohnung noch die Heuristik-Zeitreferenzen. Standard und MC201
 verwenden weiterhin `--baseline-mode none`.
 
 Ein weiterer, standardmäßig ausgeschalteter Versuch ist der
-[Reward-Abzug bei freiwilligem Warten](docs/training/VOLUNTARY_WAIT_PENALTY.md):
+[Reward-Abzug bei freiwilligem Warten](#historische-trainingsversuche):
 `--voluntary-wait-penalty` bestraft eine gewählte Warteaktion nur, wenn
 zugleich ein gültiger Nicht-Warten-Kandidat angeboten wird. Warten bleibt
-erlaubt. Im [progressiven Modus](docs/training/PROGRESSIVE_WAIT_PENALTY.md)
+erlaubt. Im [progressiven Modus](#historische-trainingsversuche)
 steigt der Abzug bei wiederholtem freiwilligem Warten desselben Objekts
 bis zu einer Obergrenze. Dieser Abzug ändert den Trainingsreward, nicht die globalen Kosten.
 
@@ -2976,7 +3057,7 @@ flowchart TD
 
 Der Pseudocode beschreibt den Ablauf von
 [`MonteCarloModel.learn(total_episodes)`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py)
-und dem [Tianshou-Trainer](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py).
+und dem [Tianshou-Trainer](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py).
 Die Zahlen sind ein Beispiel mit vier Simulationsprozessen. Sie lassen sich
 über die angegebenen [Trainingsparameter](#training-starten) ändern.
 **Das Gesamtbudget bestimmt die Anzahl aller Episoden. Die Episoden pro
@@ -3130,7 +3211,7 @@ Zustand anschließend regulär ablegen könnte. Bereits zugesagte Lieferungen
 belegen außerdem einen freien Zielplatz, auch solange der Roboter noch
 unterwegs ist. Das gilt für Monte Carlo, Heuristik und Zufallssteuerung.
 Es verhindert nicht jede denkbare Blockade; die Regeln und ihre Grenzen
-stehen unter [Pufferabsicherung](docs/training/FLOW_SAFETY.md).
+stehen unter [Pufferabsicherung](#pufferabsicherung-und-pilot).
 
 Für die Auswahl braucht das Netz Zahlen. Der
 [Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py) ist
@@ -3530,7 +3611,7 @@ Index weiterhin genau die angebotene Aktion.
 #### Konkrete Eingabeformen für Example 5
 
 Die folgenden Formen gelten für **eine Beobachtung** der aktuellen Datei
-`sources/examples/normal/example-5.py`. Sie wurden mit
+`sources/simulationexamples/example_5.py`. Sie wurden mit
 `observation_capacities()` und `RLObservationEncoder` aus der Konfiguration
 ermittelt. Dafür wurde weder eine Simulation noch ein Netztraining gestartet.
 Andere Fabriken können andere Formen brauchen.
@@ -3598,6 +3679,32 @@ und zwei plus 43 Mitgliedschaftsplätze für `policy_trigger_sender_ids`.
 Für `time=1.0` stehen darin die fünf Zahlen `[1, 1, 0.5, 0, 0]`.
 Das ist nur ein Ausschnitt und nicht der ganze Kontextvektor.
 
+**Spaltennamen und Zahlenwerte sind verschieden.** Am bereits erstellten Encoder
+enthält `encoder.field_names["tools"]` die Spaltenüberschriften. Die wirklichen
+Zahlen stehen in `observation["entities"]["tools"]`, für dieses Beispiel mit
+Form `(5, 20)`. Die Überschriften gelten für jede Werkzeugzeile.
+`entity_feature_size=1597` bezeichnet hier dagegen nur die Breite von `objects`,
+nicht die Breite aller Entitätstabellen.
+
+Die 20 Werkzeugspalten ergeben sich aus zwei Kennzeichnungen für die gesamte Zeile,
+drei für `tool_type_id` und jeweils fünf für `mount_time`, `unmount_time` und
+`total_life_units`: `2 + 3 + 5 + 5 + 5 = 20`.
+Für `mount_time=1` lautet dessen Abschnitt `[1, 1, 0.5, 0, 0]`.
+
+Ein Kandidat besitzt hier 141 Spalten: zwei Zeilenkennzeichnungen, 18 für
+`action_type` (zwei Kennzeichnungen plus 16 One-hot-Plätze) und 121 für `payload`.
+Bei `selected_actions` kommen drei Spalten für das Zielobjekt `target_id` hinzu:
+`141 + 3 = 144`. Masken bleiben separate Vektoren ohne eigene
+`present`-/`known`-Spalten.
+
+Die vollständige aktuelle Reihenfolge lässt sich am verwendeten Encoder auslesen;
+eine zusätzliche, mehrere Tausend Zeilen lange Spaltenliste ist dafür nicht nötig:
+
+```python
+for index, name in enumerate(encoder.field_names["tools"]):
+    print(index, name)
+```
+
 #### Von den NumPy-Arrays zum Monte-Carlo-Actor
 
 Bis hier hat die CPU die Daten in NumPy-Arrays umgerechnet. Beim Aufruf des
@@ -3659,7 +3766,7 @@ Die Zahlenkodierung ist keine verlustfreie Kopie: Die Skalierung,
 die begrenzte Genauigkeit von `float32` und die Zusammenfassung im Netz
 können Unterschiede verkleinern oder zusammenfassen. Nicht beobachtete
 Restdauern und zukünftige Zufallsergebnisse werden nicht erfunden.
-Der [Snapshot-Abgleich](RL_ENCODER_ABGLEICH.md) beschreibt Quellen und Grenzen.
+Die [Hinweise zu Netz und gespeicherten Modellen](#netz-und-gespeicherte-modelle) erklären diese Grenzen.
 Mehr bereitgestellte Daten garantieren keine bessere Steuerungsqualität.
 
 ### Reward und Episodenende
@@ -3693,7 +3800,19 @@ Zeitreferenzen wie der Vergleich mit der Heuristik.
 | Alle Jobprozesse sind beendet. | `1 / (1 + global_cost)` |
 | Das Simulationszeitlimit ist erreicht und Jobs sind noch unfertig. | `-1` |
 
-Die Tabelle beschreibt die Basisbelohnung. Bei aktiviertem
+Die Tabelle beschreibt die frühere **Legacy-Basisbelohnung** von `RLReward`,
+nicht pauschal jeden heute gespeicherten Rewardmodus.
+Beim aktuellen Webtraining wird am Ende stattdessen `1 / (1 + training_cost)` verwendet.
+Die Trainingskosten enthalten die Produktionskosten, einen Zuschlag von
+`20 × unfertiger Jobanteil` und bei Zeitlimit zusätzlich `30`.
+Das Gewicht der Wartequote ist beim Webstart null; freiwilliges Warten wird
+stattdessen durch die feste Wartemaske ausgeschlossen, wenn Nicht-Warteaktionen möglich sind.
+Ein Zeitlimit bleibt damit ein schlechter Abschluss, hat in diesem Modus aber nicht den Reward `-1`.
+Bei `production_v3` ohne Kostenreward gilt bei einem Zeitlimit die Basis
+`-0.5 - 0.5 × unfertiger Jobanteil`.
+Der Modus wird im Trainingskontext gespeichert und beim Laden beibehalten.
+
+Bei aktiviertem
 `--voluntary-wait-penalty` wird zusätzlich ein Abzug berechnet, wenn
 das Netz Warten statt einer ebenfalls gültigen Nicht-Warten-Aktion wählt.
 Im Modus `constant` ist es der Grundbetrag; im Modus `progressive` wird er
@@ -3701,10 +3820,12 @@ mit der begrenzten Wartefolge desselben Objekts multipliziert.
 Das gilt auch beim letzten Schritt. Erzwungenes Warten bleibt straffrei.
 Basisbelohnung, Warteabzug und tatsächlich gelernter Return werden getrennt
 in den Abschlussinfos bereitgestellt; siehe
-[Warteversuch](docs/training/VOLUNTARY_WAIT_PENALTY.md).
-Eine dauerhafte Protokollierung jeder Trainingsepisode ist im normalen
-Trainingspfad noch zu ergänzen, wie in der
-[Übergabe für den nächsten Chat](docs/training/NEXT_CHAT_MC1000.md) beschrieben.
+[Warteversuch](#historische-trainingsversuche).
+Die Protokollierung ist im heutigen Webtraining umgesetzt:
+`episodes.jsonl` erfasst abgeschlossene Episoden, `collections.jsonl` die Lernsammlungen.
+Hinzu kommen Zwischenstände und Entwicklungsprüfungen im Abstand von 100 Episoden.
+Die [frühere Übergabe](#historischer-1000er-plan) dokumentiert den damaligen Plan;
+sie beschreibt keine noch offene Implementierung dieser Protokolle.
 
 `global_cost` ist die gewichtete Gesamtbewertung des Produktionslaufs.
 Niedrigere Kosten ergeben eine höhere Endbelohnung:
@@ -3724,7 +3845,7 @@ unterscheiden:
 | Situation | Direkte `SpineRLEnv` | Rückgabe der Trainingshülle `EpisodeSeedWrapper` |
 | --- | --- | --- |
 | Regulärer Abschluss | `terminated=True`, `truncated=False` | dieselben Endflags |
-| Simulationszeitlimit mit unfertigen Jobs | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False`, Reward `-1` |
+| Simulationszeitlimit mit unfertigen Jobs | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False`; Reward unverändert aus dem gespeicherten Bewertungsmodus |
 
 Die Trainingshülle behandelt das Zeitlimit also als endgültigen Fehlschlag.
 Das bedeutet nicht, dass die Jobs doch fertig geworden sind: Der ursprüngliche
@@ -3763,7 +3884,7 @@ keine Garantie, dass jede unerfahrene Policy innerhalb dieser Zeit fertig wird.
 Es wird kein zusätzliches Entscheidungslimit eingeführt.
 
 Eine manuell gesetzte `--max-simulation-time` ersetzt diese Automatik.
-Die [Kalibrierungsanleitung](docs/training/LIMIT_CALIBRATION.md) zeigt auch,
+Die [Kalibrierungsanleitung](#kalibrierung-und-seeds) zeigt auch,
 wie man die Heuristikmessungen ohne Netztraining ausführen kann.
 
 Ein **Seed** ist ein Zufallsstartwert. In diesem Projekt haben die Seed-Gruppen
@@ -3778,7 +3899,7 @@ verschiedene Aufgaben:
 
 Fabrikdatei, globale Bewertungsgewichte und die voreingestellten Test-Seeds
 stammen aus der
-[Optimierungsanwendung](sources/apps/heuristic_optimization_app.py).
+[Optimierungsanwendung](sources/apps/web_app.py).
 Die Baseline-Seeds neuer Trainings sind unabhängig davon standardmäßig 31–40.
 
 Jede Seed-Liste muss nichtleer sein und darf keine doppelten Werte enthalten.
@@ -3786,7 +3907,7 @@ Trainings-, Baseline- und Test-Seeds werden getrennt gehalten. Die Worker
 wiederholen die Trainingsliste zyklisch und beginnen an versetzten Positionen.
 
 **Standardeinstellungen und ein konkreter Lauf sind nicht dasselbe.**
-Der dokumentierte [Run 201](docs/training/run-201/README.md) verwendet
+Der dokumentierte [Run 201](#run-201-historischer-abschluss) verwendet
 ausdrücklich Trainings-Seeds 1–30 und Test-Seeds 91–100. Seine tatsächlichen
 Einstellungen stehen in seinem Manifest, nicht in der Standardspalte oben.
 
@@ -3797,16 +3918,22 @@ Simulationsabläufen führen. Eine Auswertung verändert die Netzgewichte nicht.
 
 ### Training starten
 
-**Die folgenden Installations- und Startbefehle gelten für einen neuen Lauf.**
-Nicht gleichzeitig mit einem bestehenden Run 201 noch ein Training starten
-oder dessen Python-Pakete ändern. Für den bestehenden Lauf gilt die
-[Prüf- und Wiederaufnahmeanleitung](docs/training/run-201/NEXT_STEPS.md).
-Sein dokumentierter Fortschritt steht in der datierten
-[Statusaufnahme](docs/training/run-201/TRAINING_STATUS.md); das ist keine
-automatisch aktualisierte Live-Anzeige.
+Für den normalen Betrieb wird das Training über die Weboberfläche gestartet.
+Die folgenden Parameter und direkten Befehle erklären die **interne Trainingsanbindung**
+für eigene Versuche und die Wiederaufnahme; sie sind keine zusätzlichen öffentlichen Startprogramme.
+Der Webstart verwendet sein festes 1.000-Episoden-Profil, die interne CLI hat andere Standardwerte.
 
-Die vollständige [Installationsanleitung](docs/training/NEW_PC_SETUP.md)
-enthält GPU-Test, kleine Funktionstests und den 1000-Episoden-Aufruf.
+**Die folgenden Installations- und Startbefehle gelten für einen neuen, getrennten Lauf.**
+Während eines laufenden Trainings keine Pakete ändern oder ungeprüft einen zweiten Lauf starten.
+Die [Prüf- und Wiederaufnahmeanleitung zu Run 201](#run-201-historischer-abschluss)
+und seine [Statusaufnahme](#run-201-historischer-abschluss) dokumentieren
+frühere Arbeitsschritte. Sie sind keine Live-Anzeige eines aktuell laufenden Trainings.
+Alte Versuchsordner wurden außerhalb des Projekts archiviert; ihre ursprünglichen
+und neuen Pfade stehen im dortigen `Archivverzeichnis.json`.
+
+Die [Installationsanleitung in dieser README](#installation-und-start)
+enthält die Paketinstallation und den GPU-Test. Den 1.000-Episoden-Lauf startet
+im normalen Betrieb der Trainingsknopf der Weboberfläche.
 Tianshou `2.0.1` benötigt Python ab `3.11`. Das folgende Installationsbeispiel
 verwendet die zuvor getestete Kombination mit Python `3.12` und CUDA-PyTorch
 `2.8.0`. Eine getrennte virtuelle Umgebung hält diese Pakete vom übrigen
@@ -3816,7 +3943,7 @@ umgestellt.
 ```console
 py -3.12 -m venv .venv-reinforce
 .\.venv-reinforce\Scripts\python.exe -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu126
-.\.venv-reinforce\Scripts\python.exe -m pip install -c docs/training/constraints-monte-carlo-tested.txt -e ".[rl-training]"
+.\.venv-reinforce\Scripts\python.exe -m pip install -e .
 ```
 
 Der [offizielle PyTorch-Befehl für Version 2.8](https://pytorch.org/get-started/previous-versions/#v280)
@@ -3831,11 +3958,11 @@ beispielsweise einen **neuen Lauf mit 100 Episoden**, nicht den bestehenden
 Run 201:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
 ```
 
 Ohne `--model` wird `EXAMPLE_FILE` aus der Anwendung verwendet, derzeit
-[example-5.py](sources/examples/normal/example-5.py). Ohne `--output` wird
+[example_5.py](sources/simulationexamples/example_5.py). Ohne `--output` wird
 `rl_runs/reinforce` verwendet. Der neue Ausgabeordner muss leer oder noch
 nicht vorhanden sein. Bereits gespeicherte Netze werden nicht als neue
 Ausgabe überschrieben. `--help` zeigt nur die Optionen und startet keine
@@ -3849,10 +3976,10 @@ Simulation. `monte-carlo` ist das voreingestellte Verfahren.
 | `--batch-size` | `64` | Gewünschte Eintragszahl pro Lern-Minibatch für einen Adam-Schritt. Ein Eintrag gehört zu einer Entscheidung, nicht zu einer ganzen Episode. |
 | `--learning-rate` | `0.0001` | Lernrate: Sie skaliert Adams Änderungen an den Netzgewichten. |
 | `--gamma` | `1.0` | Gewichtung späterer Belohnungen pro Entscheidung: `1` unverändert, kleinere positive Werte diskontieren. Gamma-Vergleiche sind getrennte Entwicklungsversuche. |
-| `--baseline-mode` | `none` | Optionaler Lernversuch: `past-episode-mean` zieht bei Gamma 1 den Mittelwert früherer Episoden vom Return ab. Nicht mit der Heuristik-Baseline für Zeitreferenzen verwechseln. |
-| `--voluntary-wait-penalty` | `0.0` | Grundbetrag für gewähltes Warten trotz gültiger Nicht-Warten-Alternative. Nur mit `--baseline-mode none`; globale Kosten bleiben unverändert. |
+| `--baseline-mode` | `none` | Optional: `past-episode-mean` verwendet frühere terminale Episodenbelohnungen, `past-total-return` frühere Gesamtreturns einschließlich Zwischenrewards. Beide benötigen Gamma 1. Die Lernbaseline ist nicht die Heuristik-Baseline für Zeitreferenzen. Das Webprofil verwendet `past-total-return`. |
+| `--voluntary-wait-penalty` | `0.0` | Grundbetrag für gewähltes Warten trotz gültiger Nicht-Warten-Alternative. Mit Lernbaseline `none` oder `past-total-return`, nicht mit `past-episode-mean` oder eingeschalteter Wartemaske. Globale Produktionskosten bleiben unverändert. |
 | `--voluntary-wait-penalty-mode` | `constant` | `progressive` erhöht den Abzug bei wiederholtem freiwilligem Warten desselben Objekts. Eine Nicht-Warten-Entscheidung setzt dessen Folge zurück. |
-| `--voluntary-wait-penalty-cap` | `10` | Höchster Multiplikator im progressiven Modus: `1×, 2×, …, 10×` Grundbetrag. Siehe [progressive Warte-Strafe](docs/training/PROGRESSIVE_WAIT_PENALTY.md). |
+| `--voluntary-wait-penalty-cap` | `10` | Höchster Multiplikator im progressiven Modus: `1×, 2×, …, 10×` Grundbetrag. Siehe [progressive Warte-Strafe](#historische-trainingsversuche). |
 | `--seed` | `0` | Zufallsstartwert für das Lernen und die Aktionsauswahl. |
 | `--max-simulation-time` | automatisch | Simulierte Stunden pro Episode begrenzen. Ein ausdrücklich gesetzter positiver Wert ersetzt die Kalibrierung. |
 | `--limit-safety-factor` | `2.0` | Reservefaktor der automatischen Zeitgrenze; er muss größer als 1 sein. |
@@ -3899,7 +4026,7 @@ ein normaler Startbefehl übernimmt diese Überwachung nicht automatisch.
 ### Gespeicherte Dateien
 
 **Fabrikdatei und trainiertes Netz sind verschiedene Dateien.**
-`example-5.py` beschreibt Layout und Aufträge. `model.pt` enthält die
+`example_5.py` beschreibt Layout und Aufträge. `model.pt` enthält die
 gelernten Netzgewichte. Der Trainingsordner enthält außerdem die folgenden
 Begleitdateien:
 
@@ -3944,10 +4071,10 @@ Laufordner angeben. Das folgende Beispiel setzt voraus, dass dieser Ordner
 wirklich `rl_runs/reinforce` heißt:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/tools/train_rl_policy.py --resume rl_runs/reinforce
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume rl_runs/reinforce
 ```
 
-Für Run 201 den [wirklichen Pfad prüfen](docs/training/run-201/NEXT_STEPS.md),
+Für Run 201 den [wirklichen Pfad prüfen](#run-201-historischer-abschluss),
 nicht aus dem Seed einen Ordnernamen raten. Zum Fortsetzen gehören
 `training_checkpoint.pt` und `manifest.json` desselben Laufs zusammen.
 `model.pt` allein reicht nicht aus.
@@ -3993,6 +4120,9 @@ Versuche zusammen. Die frühere Baseline-Zeit wird getrennt aufbewahrt.
 
 ### Auf getrennten Test-Seeds vergleichen
 
+Im normalen Betrieb startet der Button **Steuerungsvergleich** die gemeinsame Auswertung.
+Der folgende direkte Evaluator-Aufruf erklärt zusätzlich die interne, getrennt nutzbare Anbindung.
+
 **Ein trainiertes Netz ist noch kein Beleg für eine gute Steuerung.**
 Nach dem abgeschlossenen Training wird es auf zurückgehaltenen Simulations-
 Seeds mit Random und der Standardheuristik verglichen. Während dieses Tests
@@ -4005,7 +4135,7 @@ Nicht während des laufenden Trainings dieselbe GPU für die Auswertung belegen.
 Ein einfacher stochastischer Vergleich eines eigenen Trainingsordners lautet:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/tools/evaluate_rl_policy.py --run-dir rl_runs/reinforce --stochastic
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir rl_runs/reinforce --stochastic
 ```
 
 Der Evaluator lädt `model.pt` anhand von `manifest.json`. Netz, Random und
@@ -4053,12 +4183,241 @@ Bei Fehlern bleibt der vorhandene Teilbericht erhalten. Einzelne günstige
 Restläufe dürfen keinen scheinbar guten Gesamtvergleich ergeben.
 
 Für Run 201 gilt die vorher festgelegte
-[50-Läufe-Prüfung mit Seeds 91–100](docs/training/run-201/NEXT_STEPS.md#7-abschluss-bestätigen-dann-erst-die-reservierten-seeds-auswerten).
-Der [größere Vergleichsplan](docs/training/FINAL_COMPARISON.md) beschreibt eine
+[50-Läufe-Prüfung mit Seeds 91–100](#run-201-historischer-abschluss).
+Der [größere Vergleichsplan](#historische-vergleichsplaene) beschreibt eine
 andere Untersuchung mit mehreren Modellordnern. Er ist kein Nachweis einer
 bereits abgeschlossenen Rangfolge und ersetzt nicht den Testplan von Run 201.
 Ein kleiner Trainings-Loss oder wenige erfolgreiche Episoden belegen noch
 keinen Vorteil gegenüber der Heuristik.
+
+#### Vergleichsergebnisse im Browser ansehen
+
+Es gibt **eine einzige [Weboberfläche](sources/apps/web_app.py)**
+für Fabrikauswahl, Gewichtssuche, Speicherung, erforderliches Netztraining und
+den anschließenden Steuerungsvergleich. Zuerst wird **„Fabrikkonfiguration
+auswählen“** verwendet:
+
+| Beispiel | Aufbau und Produktionsumfang |
+| --- | --- |
+| `example_1.py` | Kompakte Spine: ein Seitenkorridor, zwei Maschinen, zwei Jobs. |
+| `example_2.py` | Verteilte Spine: zwei Seitenkorridore, drei Maschinen, drei Jobs und zwei Endprodukte. |
+| `example_5.py` | Umfangreicheres Mischproduktionsbeispiel: drei Seitenkorridore, zwölf Maschinen und 24 Jobs. |
+
+Danach gilt für die gewählte Fabrik derselbe Ablauf:
+
+1. **Heuristische Optimierung:** Workerzahl auswählen und die Gewichtssuche
+   mit **„Heuristikoptimierung starten“** beginnen. Im parallelen Modus simuliert
+   der CPU-Prozesspool verschiedene Gewichtssätze und Seeds. Fortschritt und
+   Produktionskennzahlen erscheinen während der Suche. Die Fabrikdatei wird
+   nicht optimiert oder verändert.
+2. **Ergebnisse und Gewichte speichern:** Nach erfolgreichem Abschluss werden
+   `heuristic_weights.json` und `optimization_report.json` in einem neuen Ordner
+   unter `rl_runs/optimization` gespeichert. Beide Dateien sind zusätzlich als
+   Download verfügbar. Die Gewichte betreffen die Heuristik, nicht das neuronale Netz.
+3. **Passendes neuronales Netz:** Das Werkzeug sucht einen vollständig
+   abgeschlossenen Trainingsstand mit passender Fabrikprüfsumme,
+   Beobachtungs-/Kodierungsschema und globalen Bewertungszielen. Der Ordnername
+   allein ist kein Nachweis der Eignung. Für `example_5.py` wird das vorhandene
+   `mc_masked_baseline_1000` verwendet; es wird nicht erneut trainiert.
+   Fehlt ein passender Stand, etwa zunächst bei Example 1 oder 2, startet nur
+   der ausdrückliche Knopf **„Netz trainieren – 1.000 Episoden“** einen neuen Lauf.
+   Dafür müssen noch keine optimierten Heuristikgewichte vorliegen. Nach der
+   Fabrikauswahl sind Gewichtssuche und Netztraining unabhängig startbar –
+   in beliebiger Reihenfolge, aber nicht gleichzeitig. Sobald eine Aufgabe
+   läuft, sperrt die Oberfläche den anderen Startknopf und die Fabrikauswahl.
+   Nach dem Ende wird der nächste Schritt wieder freigegeben. So konkurrieren
+   die beiden Aufgaben nicht um die CPU-Ressourcen.
+4. **Steuerungsvergleich:** Der Knopf **„Steuerungsvergleich“** startet die
+   Auswertung von **Zufallssteuerung, Standardheuristik, optimierter Heuristik
+   und dem zur gewählten Fabrik passenden fertigen Netz**. Der optimierte
+   Gewichtssatz wird automatisch übernommen. Ist die aktuelle Sitzung neu,
+   wird der zuletzt gespeicherte passende, erfolgreich abgeschlossene
+   Optimierungslauf verwendet. Solange passende Gewichte oder ein fertiges Netz
+   fehlen, bleibt der Vergleich gesperrt; es wird kein unbemerkter Teilvergleich gestartet.
+
+Die normale Oberfläche benötigt keine Auswahl beliebiger Netz- oder
+Gewichtsdateien. Das passende fertige Netz wählt **deterministisch** den besten erlaubten
+Kandidaten. Seine gespeicherten Gewichte werden dabei nicht verändert.
+Nur die jeweiligen Startknöpfe beginnen Optimierung, Training oder Vergleich.
+Fabrikauswahl, Anzeigen, Berichtsauswahl und Aktualisieren starten keinen solchen Lauf.
+
+##### Wenn ein neues Netz trainiert werden muss
+
+Das Training läuft nach dem Start in einem eigenen Hintergrundprozess mit
+isolierten Simulationsworkern. Die Oberfläche zeigt den gespeicherten
+Episodenfortschritt, Lernstand, Prüfphasen und Protokolle an. Unter Windows
+öffnet sich zusätzlich eine **reine Fortschrittskonsole**. Das Schließen nur
+dieser Fortschrittskonsole beendet den Trainer nicht: Sie liest nur seine
+Protokolle. Beim verwalteten Start beendet dagegen das Schließen des letzten
+zugehörigen Web-Tabs auch einen noch laufenden Trainer und dessen Worker,
+wie unter [Starten und sicher beenden](#starten-und-sicher-beenden) beschrieben.
+Während des Trainings bleiben Fabrikauswahl, ein zweiter Netztrainingsstart
+und der Steuerungsvergleich sowie die Heuristikoptimierung gesperrt.
+Umgekehrt sperrt eine laufende Heuristikoptimierung das Netztraining.
+Der Vergleich zeigt getrennt, ob optimierte Heuristik
+und fertiges Netz bereits bereit sind oder was noch fehlt. Erst wenn beide
+vollständig vorliegen und kein Auftrag den Vergleich blockiert, wird dessen
+Startknopf aktiv. Fortschritt und Fehler bleiben sichtbar.
+
+Der Webstart verwendet 1.000 Episoden mit Monte Carlo/REINFORCE, Gamma 1,
+`past-total-return` als Lernbaseline, `terminal_cost` als Rewardmodus und eine
+Aktionsmaske gegen freiwilliges Warten. `training_wait_weight` und
+`voluntary_wait_penalty` sind beide null. Es wird kein Dreamer-Training
+gestartet. Die Seed-Gruppen haben getrennte Aufgaben:
+
+| Seeds | Verwendung im Webtraining |
+| --- | --- |
+| 1–30 | Echte Trainingsepisoden. |
+| 31–40 | Heuristikläufe für Zeitreferenzen und die automatische Simulationszeitgrenze. |
+| 41 und 42 | Entwicklungsprüfungen nach jeweils 100 Episoden. |
+| 91–100 | Reservierter gemeinsamer Abschlussvergleich, nicht für die Gewichtssuche oder das Netzlernen. |
+
+Netz und Trainingsdateien liegen in einem neuen Ordner
+`rl_runs/training/<eindeutiger_laufname>`. Plan, Prozessstatus und Start-/Fehlerlogs
+liegen getrennt unter `rl_runs/training_jobs/<eindeutiger_laufname>`.
+Gesichert werden unter anderem `model.pt`, der vollständige Trainingscheckpoint,
+100er-Zwischenstände, Episoden-/Lernprotokolle und Prüfberichte. Vorhandene
+Modelle werden nicht überschrieben.
+
+Erst ein bestätigter vollständiger Abschluss mit 1.000 Episoden macht den neuen
+Stand für den Vergleich bereit. Ein gestoppter, fehlgeschlagener oder nur
+teilweise gespeicherter Lauf wird nicht als fertiges Netz ausgegeben. Ein
+korrekter technischer Abschluss belegt noch keine gute Steuerungsqualität.
+Das Training benötigt die eingerichtete Python-/Paketumgebung und eine
+funktionsfähige CUDA-GPU, wie in der [Trainingsanleitung](#installation-und-start)
+beschrieben. Es kann mehrere Stunden dauern; der Rechner darf währenddessen
+nicht in Standby gehen. Im normalen Webablauf gibt es keinen CPU-Fallback und
+keinen stillschweigenden Trainingsstart beim Laden einer Seite.
+
+##### Gemeinsame Bewertung und Ergebnisanzeige
+
+Der Vergleich verwendet für **alle** Steuerungen dieselbe Fabrik, Test-Seeds,
+globalen Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze. Die
+gemeinsame Basis stammt aus dem gespeicherten Trainingskontext des passenden
+Netzes und wird angezeigt. Im Webstandard sind die reservierten Test-Seeds **91–100**.
+Such-, Trainings- und Entwicklungs-Seeds dürfen nicht in diesen Test gelangen.
+Die Heuristik-Suche verwendet ihre eigenen protokollierten Referenzen; ihre
+Suchkosten werden nicht mit den neu berechneten Vergleichskosten vermischt.
+
+CPU-Steuerungen laufen über einen begrenzten Prozesspool. Ein zusätzlicher
+CUDA-Worker bearbeitet die Netzfälle nacheinander und hält ein Netz geladen.
+Die gespeicherte Wartemaske wird beibehalten: Sind Nicht-Warteaktionen möglich,
+ist freiwilliges Warten für diese Netzsteuerung ausgeschlossen. Ein gutes
+Ergebnis belegt deshalb die Qualität der **Steuerung aus Netz und Maske**,
+nicht allein einen Lerneffekt der Netzgewichte.
+Lokale Fabrikpfade werden per Dateiprüfsumme geprüft; ausschließlich
+LF/CRLF-Zeilenumbruchunterschiede einer Python-Datei sind zusätzlich zulässig.
+Originalmanifeste und Fabrikdateien werden dadurch nicht umgeschrieben.
+
+Jeder Vergleich erhält einen neuen Ergebnisordner unter `rl_runs/comparison`,
+mit Plan, übernommenen Heuristikgewichten, Ausführungsprotokoll, Fortschritt,
+Einzelergebnissen und Gesamtbericht. Vorhandene Berichte und Modelle bleiben erhalten.
+
+Ein bereits laufender oder nicht sicher geklärter Auswertungsprozess sperrt
+einen zweiten Start. Optimierung und Vergleich werden in der Oberfläche nicht
+gleichzeitig gestartet. Die Startsperre berücksichtigt auch eine zuvor außerhalb
+der Oberfläche gestartete Auswertung.
+Die Startsteuerung beendet keinen solchen Lauf ungefragt und bietet derzeit
+keinen Abbruchknopf. Die Berichtsauswahl darunter dient nur dem Ansehen.
+
+##### Starten und sicher beenden
+
+Im Projektordner im Terminal ausführen:
+
+```powershell
+.\.venv-reinforce\Scripts\python.exe sources/tools/start_web.py
+```
+
+Dieser verwaltete Windows-Starter öffnet den Browser automatisch unter
+`http://127.0.0.1:8501`. **Port 8501 ist im Werkzeug fest für diese Oberfläche
+vorgesehen; es gibt keinen Wechsel auf andere Ports.** Ist er bereits belegt,
+erscheint eine Fehlermeldung. Der bisherige eigene Server muss dann erst beendet
+werden. Ein fremder Server wird weder übernommen noch beendet. Nach dem
+Sitzungsende ist der Port frei; es wird keine dauerhafte systemweite Sperre
+eingerichtet. Die Oberfläche ist nur auf diesem Rechner erreichbar, nicht
+öffentlich im Internet.
+
+**Das Schließen des letzten zu diesem Start gehörenden Web-Tabs beendet die
+verwaltete Sitzung.** Auch das Schließen des Browserfensters zählt, wenn darin
+der letzte zugehörige Tab lag. Es gibt etwa acht Sekunden Wiederverbindungsfrist:
+Ein gewöhnliches Neuladen oder ein kurzer Verbindungswechsel beendet den Lauf
+nicht sofort. Solange noch ein zugehöriger Tab verbunden ist, bleibt die
+Sitzung bestehen. Andere Browser-Tabs und der Browserprozess werden nicht beendet.
+
+Beim Sitzungsende werden der eigene Webserver sowie seine Optimierungspools,
+Vergleichsworker, Trainingsprozesse und Fortschrittskonsolen beendet und der
+Port wieder freigegeben. Ein laufendes Training wird dadurch abgebrochen.
+Der zuletzt vollständig gespeicherte Trainingscheckpoint und vorhandene
+Protokolle bleiben erhalten; die gerade laufende Sammlung oder Lernphase kann
+verloren gehen. Ein solcher Teilstand gilt nicht als fertig trainiertes Netz.
+Zum Weiterlaufen des Trainings muss der zugehörige Web-Tab deshalb offen bleiben.
+Auch `Strg+C` im Starter-Terminal beendet die eigenen verwalteten Prozesse.
+
+Falls der eigene Server nicht startet oder keine zugehörige Browserverbindung
+zustande kommt, räumt der Starter seine gestarteten Prozesse wieder auf.
+Er beendet keine fremden Python-Prozesse anhand ihres Namens und greift nicht
+auf alte Prozessnummern als vermeintliche Identität zurück.
+
+Ein direkter Aufruf von `python -m streamlit run ...` ist dagegen ein
+**manueller Betrieb ohne diese Browser-gebundene Prozessverwaltung**. Dabei
+müssen Server und gegebenenfalls gestartete Hintergrundläufe ausdrücklich
+selbst beendet werden; bloßes Schließen des Browsers reicht dort nicht.
+Für den beschriebenen normalen Ablauf daher den obigen Starter verwenden.
+
+##### Was während der Ausführung angezeigt wird
+
+Die Oberfläche zeigt den Status,
+die abgeschlossenen und noch fehlenden Testläufe, Kosten, Produktionskennzahlen
+und Abbrüche. Standardmäßig aktualisiert sie sich alle fünf Sekunden.
+Zusätzlich zeigt sie alle gerade aktiven Worker mit Steuerung, Prozess-ID,
+Simulations-/Policy-Seed, Entscheidungszahl, Simulationszeit und Laufzeit.
+Die Fortschrittsmeldungen werden periodisch aktualisiert; sie sind keine
+Vorhersage der verbleibenden Episodendauer. Ein neuer Ergebniseintrag erscheint erst,
+wenn der jeweilige Simulationslauf beendet ist. Nach dem Start zeigt die Seite
+den neuen Vergleich; die Berichtshistorie gehört zur gewählten Fabrik und
+ihrem eingesetzten Netz. Die gespeicherten Testbedingungen jedes Berichts bleiben sichtbar.
+
+Der Ergebnisbericht zeigt Status, geplante und erfasste Läufe, reguläre
+Abschlüsse, Zeitlimits und technische Fehler für dieses Netz. Fehlende
+Mittelwerte erscheinen als „—“ mit einer konkreten Begründung, etwa
+„2 Zeitlimit-Läufe“; das bedeutet nicht, dass das Netz keine Aktion ausgewählt hat.
+Die Detailansicht gehört immer nur zum ausgewählten Bericht, nicht automatisch zur
+gerade geladenen Fabrik oder zu einem neuen Lauf. Ältere Berichte mit anderen
+Netzen sowie Diagnoseprotokolle bleiben auf der Festplatte erhalten, werden
+aber nicht in diesen vereinfachten Ablauf eingeblendet oder zu dessen Ranking addiert.
+
+Ältere Berichte werden nicht nachträglich zu einem gemeinsamen Ranking
+zusammengesetzt. Der normale Webablauf führt keinen zusätzlichen, getrennten
+Heuristik-Endvergleich auf anderen Seeds aus: Die vier Steuerungen werden am
+Ende gemeinsam neu ausgewertet.
+
+Gesamtmittelwerte werden nicht aus günstigen Restläufen gebildet. Die
+Simulations-Seeds werden gleich gewichtet. Die Einzelwerte und fehlende oder
+abgebrochene Fälle bleiben sichtbar.
+Technische Fehler erhalten eigene Fehlerzeilen ohne erfundene Nullwerte.
+Globale Produktionsmittelwerte erfordern vollständig reguläre Abschlüsse.
+Die gesonderten `total_cost`-Gesamtkosten dürfen bei einer vollständig erfassten
+Testgruppe auch die ausdrücklich definierten Zeitlimit-Strafkosten enthalten;
+Erfolgsquote, Jobzahlen und Zeitlimits bleiben daneben sichtbar. Ein technischer
+Fehler macht auch diesen Gruppenmittelwert ungültig. Das Kostenformat wird genannt.
+Herunterladbare Berichte enthalten keine Modellgewichte.
+
+Webserver und Rechenläufe bleiben technisch getrennte Prozesse. Der verwaltete
+Starter fasst aber seine eigenen Prozesse zu einer gemeinsamen Sitzung zusammen;
+das oben beschriebene Beenden betrifft nur diesen Prozessverbund.
+
+**Übertragbarkeit:** Schnittstelle, Runner und heuristische Gewichtssuche sind
+für weitere Fabrikkonfigurationen innerhalb des von SpineML unterstützten
+Spine-Layout- und Szenarioschemas wiederverwendbar. Das bedeutet nicht, dass
+beliebige fremde Salabim-Simulationen ohne Anpassung angeschlossen werden können.
+Für eine andere Fabrikkonfiguration müssen die Heuristikgewichte erneut gesucht
+werden. Ein Netz bleibt an seine gespeicherte Fabrikkonfiguration und die
+geprüfte Datenaufbereitung gebunden. Das vorhandene Example-5-Netz wird daher
+nicht automatisch auf Example 1 oder 2 übertragen. Dort kann nach der
+Heuristikoptimierung ein eigenes Netz trainiert werden. Weitere Konfigurationen
+außerhalb des unterstützten Schemas erfordern Anpassungen und neue Prüfungen;
+der Ablauf ist keine Zusage für beliebige Salabim-Fabriken. Die Oberfläche
+startet keinen Netzvergleich mit einer unpassenden Fabrikdatei.
 
 ### Trainiertes Netz im normalen Runner einsetzen
 
@@ -4071,11 +4430,16 @@ geladene Netz den Kandidatenindex wählen.
 
 ```python
 from SpineML.Control.RLPolicy.Shared.TrainedPolicy import TrainedCandidatePolicy
-from SpineML.SimulationExecution.ModelLoader import load_layout_and_scenario
+from SpineML.SimulationExecution.FactoryLoader import load_layout_and_scenario
 from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
 
 # 501 steuert die zufällige Kandidatenauswahl des Netzes.
-policy = TrainedCandidatePolicy("rl_runs/reinforce", deterministic=False, seed=501)
+policy = TrainedCandidatePolicy(
+    "trained_models/monte-carlo/mc_masked_baseline_1000",
+    model_file="example_5.py",
+    deterministic=False,
+    seed=501,
+)
 layout, scenario = load_layout_and_scenario(policy.model_path)
 runner = SimulationRunner(
     layout, scenario,
@@ -4101,9 +4465,17 @@ vollständiges Optimierungsergebnis.
 
 ### Umgebung ohne Training prüfen
 
-Man kann zuerst nur die Verbindung zur Simulation testen, ohne ein neuronales
-Netz zu installieren oder zu trainieren. Die Paketgruppe `rl` enthält dafür
-Gymnasium und die Simulationsanbindung, aber nicht die Trainingspakete:
+**Historischer Prüfhelfer:** `run_rl_episode.py` wurde mit den alten Diagnosewerkzeugen
+archiviert. Der Befehl darunter ist deshalb kein aktueller Startbefehl.
+Für eine normale visuelle Simulation heute `sources/tools/start_simulation.py` verwenden.
+Die Erklärung der Gymnasium-Anbindung und des sauberen `close()` gilt weiterhin.
+
+Damals konnte man nur die Verbindung zur Simulation testen, ohne ein neuronales
+Netz zu installieren oder zu trainieren. Die damalige Paketgruppe `rl` enthielt dafür
+Gymnasium und die Simulationsanbindung, aber nicht die Trainingspakete.
+Im heutigen Projekt installiert `pip install -e .` alle nötigen Bibliotheken;
+`rl` und `rl-training` sind nur noch gleichbedeutende Kompatibilitätsnamen.
+Der folgende Block bleibt als Dokumentation des früheren Prüfhelfers erhalten:
 
 ```console
 .\.venv\Scripts\python.exe -m pip install -e ".[rl]"
@@ -4130,6 +4502,11 @@ gleichzeitig laufende Simulationen getrennte Prozesse.
 
 ## Monte Carlo: Fehlerbehebungen und aktueller Prüfstand
 
+Die folgenden datierten Messungen und Testzahlen bleiben als Entwicklungsgeschichte erhalten.
+Sie sind keine Live-Angaben über laufende Versuche. Ältere Prüfskripte sind nicht mehr
+Teil des Betriebsprojekts; ihre Links führen zum damaligen Quellstand.
+Die aktuellen Dateinamen und der heutige Webablauf stehen in den übrigen Abschnitten.
+
 Stand: **20. Dezember 2026**. Hier steht, welche technischen Probleme wir
 gefunden und wie wir sie behandelt haben.
 
@@ -4147,7 +4524,7 @@ kein zusätzliches Bewertungsnetz, also keinen Critic.
 
 Der Ablauf lässt sich in fünf Schritte teilen:
 
-1. `train_rl_policy.py` liest die Einstellungen und bereitet Fabrik, Bewertung,
+1. `train_monte_carlo.py` liest die Einstellungen und bereitet Fabrik, Bewertung,
    Zufallsstartwerte und Zeitgrenze vor.
 2. Der Collector sammelt vollständige neue Episoden aus den Worker-Prozessen.
    Dabei wählt das zentrale Actor-Netz die Aktionen zufällig aus seinen
@@ -4174,8 +4551,8 @@ Den gesamten Ablauf zeigt auch der [Pseudocode](#trainingsablauf-als-pseudocode)
    Wir prüfen die belegten Einträge jetzt in Gruppen von höchstens 16.
    Die Datenprüfung bleibt eingeschaltet. Was dabei genau schiefging,
    erklärt der nächste Abschnitt.
-   [Code](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py)
-   und [sieben Tests](tests/test_growing_buffer_nullcheck.py).
+   [Code](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingEpisodeBuffer.py)
+   und [sieben Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_growing_buffer_nullcheck.py).
 
 2. **Bei der Auswertung wurden unnötig zusätzliche Rohdaten kopiert.**
 
@@ -4183,33 +4560,33 @@ Den gesamten Ablauf zeigt auch der [Pseudocode](#trainingsablauf-als-pseudocode)
    Debug-Snapshots in `info`. Die Auswertung schaltet diese Zusatzkopien mit
    `include_debug_info=False` ab. Beobachtung, Belohnung, Endstatus und
    Netzgewichte werden dadurch nicht verändert. Ein
-   [Test vergleicht beide Varianten](tests/test_evaluation_debug_info.py).
+   [Test vergleicht beide Varianten](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_debug_info.py).
 
 3. **Neue Trainings sollten keine frei gewählte Stundenbegrenzung übernehmen.**
 
    Wir führen zuerst vollständige Heuristikläufe aus. Ihre tatsächlichen
    Endzeiten bestimmen die neue Grenze mit einer zusätzlichen Reserve.
-   [Erklärung](docs/training/LIMIT_CALIBRATION.md) und
-   [Tests](tests/test_limit_calibration.py).
+   [Erklärung](#kalibrierung-und-seeds) und
+   [Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_limit_calibration.py).
 
 4. **Ein gestoppter Evaluator sollte keine eigenen Unterprozesse zurücklassen.**
 
    Der Evaluator ist das Programm, das die Testläufe ausführt. Bei einem
-   realen Timeout versucht der [Prozesshelfer](sources/tools/evaluation_process.py),
+   realen Timeout versucht der [Prozesshelfer](sources/apps/_internal/web/process_cleanup.py),
    seinen eigenen Prozessbaum zu beenden, bevor der Startprozess geschlossen wird.
    Andere Python-Prozesse werden nicht pauschal beendet. Ist die Bereinigung
    unklar, startet der Vergleich keinen weiteren Evaluator.
    Unter Windows ist das keine Garantie gegen jeden möglichen Sonderfall.
-   [Tests](tests/test_evaluation_process.py).
+   [Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_process.py).
 
 5. **Ein unvollständiger Vergleich darf nicht durch günstige Mittelwerte gut aussehen.**
 
-   Der [Evaluator](sources/tools/evaluate_rl_policy.py) prüft, ob die geplanten
+   Der [Evaluator](sources/apps/_internal/comparison/evaluate_trained_policy.py) prüft, ob die geplanten
    Fälle vorhanden, eindeutig und vollständig abgeschlossen sind. Fehlt ein
    Fall oder erreicht er die Zeitgrenze, wird für die betroffene Gruppe kein
    Kostenmittel nur aus den übrigen Fällen gebildet. Vorhandene Teilberichte
    und Fehlermeldungen bleiben erhalten.
-   [Tests](tests/test_evaluation_policy_seeds.py).
+   [Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_policy_seeds.py).
 
 6. **Simulationszufall und zufällige Netzauswahl sollen getrennt prüfbar sein.**
 
@@ -4225,7 +4602,7 @@ Den gesamten Ablauf zeigt auch der [Pseudocode](#trainingsablauf-als-pseudocode)
    Inhalt und Eingabeformat müssen weiterhin zum Netz passen. Die SHA-256-
    Prüfsumme prüft den Dateinhalt; sie wird nicht durch einen neuen Pfad ersetzt.
    Für das Fortsetzen eines Trainings gelten zusätzliche Pfadbedingungen.
-   [Tests](tests/test_training_context_paths.py).
+   [Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_training_context_paths.py).
 
 ### Der konkrete RAM-Fehler und die Wiederaufnahme
 
@@ -4288,7 +4665,7 @@ Andere Zahlen haben andere Aufgaben:
 
 | Angabe | Was sie bedeutet |
 | --- | --- |
-| Simulierte Zeitgrenze | Bis zu diesem Fabrikzeitpunkt darf eine Episode laufen. Sind dann Jobs unfertig, erhält sie `-1`. |
+| Simulierte Zeitgrenze | Bis zu diesem Fabrikzeitpunkt darf eine Episode laufen. Unfertige Jobs bedeuten einen Limitabschluss; seine Belohnung richtet sich nach dem gespeicherten Rewardmodus (`-1` nur bei Legacy). |
 | `decision_count` | Zählt die Entscheidungen. Es gibt derzeit kein Entscheidungslimit. |
 | `max_actions` | Anzahl vorbereiteter Kandidatenplätze je Entscheidung, nicht die Anzahl erlaubter Schritte. |
 | `response_timeout=120` | Standardwartezeit in realen Sekunden auf eine Nachricht beziehungsweise das Threadende, nicht die Trainingsdauer. |
@@ -4302,8 +4679,10 @@ ihre gespeicherten Grenzen; die neue Kalibrierung schreibt sie nicht um.
 Auch die Auswahlregel wird ausdrücklich gewählt: `--stochastic` zieht aus der
 Actor-Verteilung, im direkten Policy-Einsatz entsprechend
 `deterministic=False`. Ohne diese Angabe bleibt der bisherige Standard erhalten.
-Wir haben weder Warten pauschal verboten noch Reward, Netzaufbau oder Lernrate
-wegen einer einzelnen ungünstigen Auswertung verändert.
+Für den hier beschriebenen damaligen Prüfstand wurden weder Warten pauschal verboten
+noch Reward, Netzaufbau oder Lernrate wegen einer einzelnen ungünstigen Auswertung verändert.
+Das spätere Webprofil verwendet inzwischen ausdrücklich die oben beschriebene Wartemaske
+und den Kostenreward; es ist von diesen älteren Versuchen zu unterscheiden.
 
 ### Tests und verbleibende Grenzen
 
@@ -4524,7 +4903,7 @@ Wir müssen sie nicht zusätzlich selbst in unsere Trainingsschleife schreiben.
      Bei einem Zeitlimit meldet die direkte Umgebung `truncated=True`.
      Für das Training setzt die Hülle stattdessen `terminated=True, truncated=False`.
      Das bedeutet einen endgültigen Fehlschlag für das Lernen, keinen erfolgreichen Fabrikabschluss.
-     Der Abbruchgrund bleibt in `info`; der Reward bleibt `-1`.
+     Der Abbruchgrund bleibt in `info`; die Hülle lässt den Reward der inneren Umgebung unverändert.
    - `_EpisodeInfo.step()` gibt Beobachtung, Reward und Endflags unverändert weiter.
      Es ersetzt nur `info` durch `{"episode_summary": ...}`.
      Während der Episode steht darin leerer Text.
@@ -4590,7 +4969,7 @@ Wir müssen sie nicht zusätzlich selbst in unsere Trainingsschleife schreiben.
    Der **Puffer** ist ein Zwischenspeicher im RAM.
    Er enthält die Erfahrungen der aktuellen Sammlung, damit REINFORCE danach daraus lernen kann.
    Tianshou liefert dafür `VectorReplayBuffer`.
-   Unsere Erweiterung [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py)
+   Unsere Erweiterung [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingEpisodeBuffer.py)
    kann diesen Speicher bei Bedarf vergrößern. `create_collector()` erstellt sie so:
 
    ```python
@@ -4896,11 +5275,11 @@ Unser Code stellt das Actor-Netz und die Verbindung zur Fabriksimulation bereit:
 | `DiscreteActorPolicy` | Tianshou | Unseren Actor aufrufen und aus seiner Ausgabe einen Kandidatenindex ziehen. |
 | `Reinforce` mit Adam | Tianshou / PyTorch | Returns, Loss und Gradienten verwenden, um die Gewichte anzupassen. |
 | [`MonteCarloPolicy`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Code | Das trainierbare Actor-Netz auf CUDA. |
-| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Erweiterung von Tianshous `Collector` | Neue Episoden sammeln und auf vollständige Speicherung prüfen. |
+| [`CompleteEpisodeCollector`](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py) | Erweiterung von Tianshous `Collector` | Neue Episoden sammeln und auf vollständige Speicherung prüfen. |
 | `SubprocVectorEnv` | Tianshou | Worker-Prozesse starten und deren Umgebungen bedienen. |
-| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingReplayBuffer.py) | Erweiterung von Tianshous `VectorReplayBuffer` | Entscheidungseinträge je Worker speichern und bei Bedarf mehr RAM-Plätze anlegen. |
+| [`GrowingVectorReplayBuffer`](sources/SpineML/Control/RLPolicy/MonteCarlo/GrowingEpisodeBuffer.py) | Erweiterung von Tianshous `VectorReplayBuffer` | Entscheidungseinträge je Worker speichern und bei Bedarf mehr RAM-Plätze anlegen. |
 | [`SpineRLEnv`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) | Eigener Code | Unsere Salabim-Simulation über Gymnasium-Methoden bedienen. |
-| [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) und [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py) | Eigene Gymnasium-Hüllen | Seeds auswählen, Episoden zählen und Abschlussinfos mit Laufzeit bereitstellen. |
+| [`EpisodeSeedWrapper`](sources/SpineML/Control/RLPolicy/Shared/TrainingSetup.py) und [`_EpisodeInfo`](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py) | Eigene Gymnasium-Hüllen | Seeds auswählen, Episoden zählen und Abschlussinfos mit Laufzeit bereitstellen. |
 
 ### Abschluss und gespeicherte Dateien
 
@@ -4920,8 +5299,199 @@ So werden die Worker-Umgebungen nach dem Lernen und auch bei einem Fehler geschl
 
 ### Zugehörige Code-Dateien
 
-- [`MonteCarloTraining.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloTraining.py):
+- [`ReinforceTrainingComponents.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py):
   `create_algorithm()`, `create_collector()` und `create_trainer()` verbinden
   Lernalgorithmus, Sammler und Trainer.
 - [`MonteCarloModel.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py):
   `learn()` wiederholt die Sammlung und die anschließende Lernphase.
+
+<a id="mitgelieferte-modelle"></a>
+
+## Mitgelieferte Modelle und Entwicklungsstände
+
+Die folgenden Angaben stammen aus den jeweiligen gespeicherten Berichten.
+Die Netzgewichte und Manifeste werden durch die Zusammenfassung der Dokumentation nicht geändert.
+
+| Modellordner | Dokumentierter Stand |
+| --- | --- |
+| [`mc_masked_baseline_1000`](trained_models/monte-carlo/mc_masked_baseline_1000) | 1.000 Episoden und 500 Sammlungen mit je zwei Episoden. Ein Actor-Kopf, feste Wartemaske und Return-Baseline `past-total-return`; beide Wartegewichte null. Diesen passenden Stand verwendet die Weboberfläche für die Mischproduktionsfabrik. |
+| [`mc_201`](trained_models/monte-carlo/mc_201) | Früherer Lauf mit 1.000 Episoden: 993 reguläre Abschlüsse und sieben Zeitlimits. Kein Nachweis für eine bessere Steuerung; diese Zahlen gehören zum Training. |
+
+Für `mc_masked_baseline_1000` wurden nach 1.000 Episoden auf den
+**Entwicklungs-Seeds 41 und 42** jeweils 24 von 24 Jobs beendet:
+
+| Netzauswahl | Mittlere Gesamtkosten über diese beiden Entwicklungsfälle |
+| --- | ---: |
+| Deterministisch | 10,637 |
+| Stochastisch, Policy-Seed 501 | 11,265 |
+
+Das sind Entwicklungsprüfungen, kein unabhängiger Abschlussvergleich auf den Seeds 91–100.
+Die Wirkung der festen Wartemaske ist im Ergebnis enthalten und darf nicht als
+reiner Lerneffekt der Netzgewichte ausgegeben werden.
+Dateien und Einstellungen stehen unmittelbar bei den Netzen, etwa im
+[Manifest](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
+und [Trainingsbericht](trained_models/monte-carlo/mc_masked_baseline_1000/training_report.json).
+Zum Anwenden oder Fortsetzen weiterhin die dazugehörigen Dateien gemeinsam verwenden.
+
+<a id="historische-trainingsversuche"></a>
+
+## Frühere Trainingsversuche und ihre Grenzen
+
+Die folgenden kleinen Versuche gehören zur Entwicklung vom Dezember 2026.
+Sie sind keine Live-Anzeige und keine Empfehlung, diese alten Abläufe erneut zu starten.
+Alle vollständigen ursprünglichen Berichte bleiben im externen Dokumentationsarchiv erhalten.
+Die zentrale README enthält ihre wesentlichen Ergebnisse; wiederholte
+Installationsanleitungen und erzeugte Spaltenlisten werden nicht mehrfach geführt.
+
+Die stochastischen Kostenmittel der folgenden Tabelle gehören zu den
+Entwicklungs-Seeds 41 und 42 mit Policy-Seed 501. Ein kurzer deterministischer
+Diagnoseverlauf liefert dagegen noch keine vollständigen Produktionskosten.
+
+| Versuch | Umfang und damaliger Befund |
+| --- | --- |
+| Gamma `1` gegen `0.999` | Vier Episoden je Variante, 48 Adam-Schritte. Stochastische Kostenmittel `17.1529` gegen `16.4710`. Beide deterministischen Präfixe gaben 24 Jobs frei und wählten danach 176-mal `wait_main_robot`, ohne Jobabschluss. Das belegt keine Lösung des Warteproblems durch Gamma. |
+| Return-Baseline | Zwölf Episoden je Variante, 148 Adam-Schritte. Ohne Baseline `16.0444`, mit `past-episode-mean` `16.4306`. Deterministisches Warten blieb bestehen; die kleine Prüfung zeigte keinen überzeugenden Gesamtnutzen dieser damaligen Variante. |
+| Konstanter Warteabzug `0.0001` | Zwölf Episoden. Stochastisches Kostenmittel von `16.044357` auf `17.260220` gestiegen, also um etwa 7,58 %. Das deterministische Warten verlagerte sich vom Job zum Hauptroboter; die Diagnosepräfixe beendeten keine Jobs. |
+| Progressiver Warteabzug | Grundbetrag `0.0001`, Multiplikator höchstens zehn pro Wartefolge desselben Objekts. Stochastisches Mittel `14.988773` statt `17.260220` im konstanten Pilot, rund 13,16 % niedriger. Deterministische vollständige Prüfungen erreichten trotzdem das Zeitlimit: Seed 41 mit 9/24, Seed 42 mit 0/24 fertigen Jobs. |
+
+Ein kleiner Vorversuch mit einem Netz-Seed ist kein belastbarer Langzeitvergleich.
+Auch ein günstigeres stochastisches Mittel beweist weder eine verlässliche
+deterministische Steuerung noch allgemeine Überlegenheit.
+Der damals diskutierte feste 50-Episoden-Vergleich der Warteabzüge wurde nicht gestartet.
+
+**Lernbaseline und Heuristikreferenz sind verschiedene Dinge.**
+Die Lernbaseline zieht einen Vergleichswert aus früheren Trainingsepisoden
+vom Return ab. Dieser Wert bleibt während einer Sammlung und ihrer Minibatches fest;
+die aktuelle Sammlung beeinflusst erst die nächste.
+`past-total-return` berücksichtigt dabei auch Zwischenrewards.
+Die Standardheuristik-Läufe liefern dagegen die Zeitreferenzen und die
+Simulationszeitgrenze; sie sind keine solche Return-Baseline.
+
+<a id="historischer-1000er-plan"></a>
+
+### Frühere 1.000er-Planung und heutiges Webprofil
+
+Die frühere Übergabe plante lange Versuche mit progressivem Warteabzug.
+Die damaligen Anforderungen an Episodenprotokolle, Sammlungsprotokolle,
+100er-Zwischenstände und Entwicklungsprüfungen sind inzwischen umgesetzt.
+
+Das **heutige Webprofil ist davon zu unterscheiden**:
+1.000 Episoden, Gamma 1, `past-total-return`, Kostenreward `terminal_cost`
+und eine feste Wartemaske. `training_wait_weight` und `voluntary_wait_penalty`
+sind null. Das Netz lernt also nicht mit der progressiven Strafe aus dem alten Pilotplan.
+Die Einzelheiten des heutigen Betriebs stehen unter
+[Wenn ein neues Netz trainiert werden muss](#wenn-ein-neues-netz-trainiert-werden-muss).
+
+<a id="pufferabsicherung-und-pilot"></a>
+
+### Pufferabsicherung und Pilot
+
+Die gemeinsame Absicherung betrifft Generator, Policy und Bridge:
+Ablegen und Verarbeiten reservieren tatsächlich benötigte Zielkapazität vor
+der Zustellung. Während der Verarbeitung hält die Maschine ihre Ausgabereservierung.
+Bereits vorgemerkte Aktionen reduzieren die verfügbare Kapazität im kopierten
+Snapshot sofort. Bei Ankunft wird die Reservierung entfernt, damit der Job nicht
+doppelt gezählt wird; eine beliebige Zustandsmeldung entfernt sie nicht einfach.
+Eine neue Aktionsanforderung kann verbliebene eigene Reservierungen aufräumen.
+
+Die Bridge prüft den vollständigen Aktionssatz vor der Zustellung.
+Ungültige Sätze führen zu einem Fehler, nicht zu einer heimlich ersetzten Route.
+Eine Pick-Prüfung reserviert aber nicht schon jeden späteren Ablageplatz.
+Diese Absicherung ist deshalb **keine allgemeine Garantie gegen Deadlocks**.
+
+Beim damaligen erneuten Test unveränderter Pilotgewichte wurden auf beiden
+Entwicklungs-Seeds 21 von 24 Jobs vor dem Zeitlimit beendet.
+Auf Seed 42 schafften Standardheuristik und Zufallssteuerung dagegen 24/24 Jobs
+nach 774 beziehungsweise 964 simulierten Stunden.
+Unvollständige Teilkosten sind mit diesen vollständigen Läufen nicht als fairer
+Kostenmittelwert vergleichbar.
+
+Der anschließend frisch gestartete Pilot war auf 24 Episoden geplant und wurde
+auf Wunsch bei **20 gespeicherten Episoden, zehn Sammlungen und 246 Adam-Schritten**
+gestoppt. Er ist nicht als abgeschlossener 24er-Pilot zu lesen.
+Die letzte vollständig beobachtete deterministische Prüfung bei Episode 16,
+Seed 41, beendete 0/24 Jobs und wählte 1.570-mal `wait_main_robot`.
+Ein gesonderter Diagnoseeingriff mit fünf erzwungenen Pick-Entscheidungen
+konnte 24/24 Jobs beenden. Das war eine manuelle Intervention in einen
+nachgespielten Verlauf, keine Leistung der unveränderten trainierten Policy.
+
+Die damalige Zeitgrenze von 1.622 Stunden entstand aus zehn vollständigen
+Heuristikläufen mit Endzeiten zwischen 715 und 811 Stunden:
+`ceil(811 × 2) = 1622`. Nach späterer Pufferabsicherung wurde lokal auch
+eine Grenze von 1.570 Stunden kalibriert.
+Neue Läufe kalibrieren neu; alte Netze und Wiederaufnahmen behalten ihren gespeicherten Kontext.
+Details stehen unter [Kalibrierung und Seeds](#kalibrierung-und-seeds).
+
+<a id="gesamtkosten-und-fruehere-rewardvarianten"></a>
+
+### Gemeinsame Gesamtkosten und frühere Rewardvarianten
+
+Die Dokumente zur Rewardentwicklung beschrieben unterschiedliche, versionierte
+Bewertungen. Sie liefern keine zusätzlichen gemessenen Rangfolgen.
+
+Für `production_v3` lautet die gemeinsame Kostenbewertung:
+
+```text
+total_cost = P + 20 × U/N + W/D + 30 × A
+```
+
+`P` sind die globalen Produktionskosten, `U/N` ist der unfertige Jobanteil,
+`W/D` der Anteil freiwilliger Wartewahlen an Entscheidungen mit Auswahl,
+und `A` ist eins beim Zeitlimit, sonst null. Bei null Entscheidungen ist der
+Warteanteil null. Technisch fehlgeschlagene oder fehlende Fälle ergeben keinen gültigen Gesamtmittelwert.
+
+Beim Kostenreward lautet die Trainingsbewertung entsprechend
+`P + 20 × U/N + b × W/D + 30 × A`, mit Endreward `1/(1+training_cost)`.
+Das aktuelle Webprofil verwendet `b=0` und die Wartemaske.
+Frühere Versuchspläne stellten auch `b=1` und `b=0.1` gegenüber;
+aus solchen Plänen allein folgt noch kein Ergebnis.
+
+Die ältere Bewertung `completion_v2` verwendete dagegen
+`1 - Basisendbelohnung + 0.0001 × freiwillige Wartewahlen`.
+Vergleichswerte unterschiedlicher Kostenversionen dürfen nicht zu einer Rangliste vermischt werden.
+Die Zuschläge garantieren bei beliebig großen Produktionskosten keinen
+mathematischen Vorrang erfolgreicher Läufe. Abschlussquote und Produktionskennzahlen
+müssen deshalb zusätzlich zu den Gesamtkosten berichtet werden.
+
+<a id="run-201-historischer-abschluss"></a>
+
+### Run 201: historischer Abschluss
+
+Der frühere Lauf `mc_201` wurde am **21. Dezember 2026 um 01:53 MEZ**
+mit 1.000 Episoden abgeschlossen: 993 regulär, sieben am Zeitlimit,
+500 Sammlungen und 12.961 Gradientenupdates.
+Er verwendete Gamma 1, keine Return-Baseline, keinen Warteabzug und
+eine gespeicherte Simulationszeitgrenze von 1.622 Stunden.
+
+Die alten Statusaufnahmen mit zwölf beziehungsweise 38 Episoden beschreiben
+frühere Zwischenstände, nicht den Abschluss.
+Die Trainingszahlen sagen nicht, wie gut die Steuerung auf unangetasteten Testfällen ist.
+
+Der damalige stochastische Auswertungsplan sah zehn Simulations-Seeds 91–100
+mit drei Policy-Seeds 501–503 vor: 30 Netzläufe plus je zehn Läufe mit Zufall
+und Standardheuristik, zusammen 50 Läufe.
+Zuerst sollten die Policy-Wiederholungen je Simulations-Seed gemittelt werden,
+danach die zehn Simulations-Seeds gleichgewichtet.
+Dieser historische Plan ist nicht der heutige deterministische Vierervergleich
+mit optimierter Heuristik in der Weboberfläche.
+
+<a id="historische-vergleichsplaene"></a>
+
+### Frühere Vergleichspläne
+
+Ein noch älterer Plan sollte fünf separat trainierte Netze mit einer
+Simulationszeitgrenze von 10.000 Stunden vergleichen.
+Der Pilot verwendete Seeds 61 und 62; für einen anschließenden Hauptvergleich
+waren 61–80 vorgesehen. Der erste Pilot wurde technisch gestoppt,
+bevor der erste Seed vollständig ausgewertet war.
+Daraus ergibt sich keine abgeschlossene Rangfolge der fünf Netze.
+
+Heute verwendet die normale Weboberfläche stattdessen **eine passende fertige
+Netzsteuerung** sowie Zufall, Standardheuristik und optimierte Heuristik.
+Es wird beim Ansehen oder Vergleichen kein Netz trainiert.
+Den aktuellen Ablauf beschreibt [Vergleichsergebnisse im Browser ansehen](#vergleichsergebnisse-im-browser-ansehen).
+
+Alle hier zusammengefassten Originalnotizen, Protokolle und erzeugten Spaltenlisten
+wurden unverändert außerhalb des Projekts archiviert. Sie sind keine zusätzlichen
+Programmdateien oder Startvoraussetzungen. Im Projekt bleibt diese README die
+zentrale Markdown-Dokumentation; die verlinkte SVG-Datei bleibt als Diagramm erhalten.

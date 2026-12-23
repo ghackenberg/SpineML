@@ -10,7 +10,7 @@ import salabim as sim
 from ..Configuration import Layout, Scenario
 from ..Simulation import SimLayout, SimScenario
 from ..Simulation.SimMachine import SimMachine
-from ..SimulationInterface.InterfaceTypes import Policy
+from ..SimulationInterface.PolicyInterface import Policy
 from ..SimulationInterface.SimulationBridge import SimulationBridge
 from ..GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetrics
 

@@ -10,9 +10,9 @@ from pathlib import Path
 import time
 from typing import Callable, Iterable
 
-from ..SimulationInterface.InterfaceTypes import Policy
+from ..SimulationInterface.PolicyInterface import Policy
 from ..GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetrics
-from .ModelLoader import _resolve_model_path, load_layout_and_scenario
+from .FactoryLoader import _resolve_model_path, load_layout_and_scenario
 from .SimulationRunner import SimulationRunner
 
 

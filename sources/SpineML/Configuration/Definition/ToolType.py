@@ -2,7 +2,6 @@ class ToolType:
 
     """Representation of tool types."""
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(self, name: str, mount_time: int, unmount_time: int, total_life_units: int) :
 
         from .OperationType import OperationType
@@ -16,7 +15,6 @@ class ToolType:
 
         TOOL_TYPES.append(self)
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def __repr__(self) -> str:
 
         return f"{self.name}"

@@ -11,7 +11,6 @@ from .SimOrderJob import SimOrderJob
 
 class SimMachine(sim.Component):
     QUALITY_SEED = 0
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(
         self,
         machine: Machine,
@@ -57,11 +56,11 @@ class SimMachine(sim.Component):
         self.startup_delay = random.uniform(0.0, 4.0)
 
 
-        #Am Anfang muss sie False sein, damit die Maschine beim ersten Bearbeitungsvorgang wartet. 
+        #Am Anfang muss sie False sein, damit die Maschine beim ersten Bearbeitungsvorgang wartet.
         # Danach wird sie auf True gesetzt, damit die Verzögerung nicht bei jedem Job erneut ausgeführt wird.
         self._startup_delay_applied = False
 
-       
+
         self.tool_types = list(machine.tool_types)
 
         # Aktuell verbleibende Werkzeuglebensdauer je Werkzeugtyp.
@@ -118,7 +117,6 @@ class SimMachine(sim.Component):
     def create_tool_life_bar_length_function(self, tool_type: ToolType):
         """Create the time-dependent bar-length function required by Salabim."""
 
-        # Führt die Funktion mit den übergebenen Werten aus.
         def tool_life_bar_length(animation_time: float):
             rtlu = self.remaining_life_units[tool_type]
             rtlu_t = self.remaining_life_units_t[tool_type]
@@ -138,7 +136,6 @@ class SimMachine(sim.Component):
     def create_tool_life_bar_color_function(self, tool_type: ToolType):
         """Create the time-compatible bar-color function required by Salabim."""
 
-        # Führt die Funktion mit den übergebenen Werten aus.
         def tool_life_bar_color(animation_time: float):
             if tool_type != self.tool_type:
                 return "gray"
@@ -152,7 +149,6 @@ class SimMachine(sim.Component):
 
         return tool_life_bar_color
 
-    # Führt den Prozess dieser Simulationskomponente aus.
     def process(self):
         while True:
 
@@ -162,7 +158,7 @@ class SimMachine(sim.Component):
                 self.state.set("waiting")
 
 
-            # Meldet der Bridge den Zustand und fordert eine neue Aktion an.    
+            # Meldet der Bridge den Zustand und fordert eine neue Aktion an.
             yield self.bridge.request_action(self)
 
             # Empfängt die für diese Maschine bestimmte Aktion von der Bridge.
@@ -175,7 +171,6 @@ class SimMachine(sim.Component):
             elif action.action_type == "wait_machine":
                 yield self.hold(1.0)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def execute_pick_action(self, action):
 
         target_store = action.payload["target_store"]
@@ -200,11 +195,10 @@ class SimMachine(sim.Component):
         # Aktualisiert die dynamisch berechnete EDD-/Warteschlangenpriorität des Jobs.
         # Die Priorität bleibt nicht immer gleich, sondern wird während der Simulation neu berechnet.
         job.queue_priority = action.payload["queue_priority"]
-         
+
         # speichert den Job, den die Maschine gerade aus ihrem Eingangspuffer genommen hat und aktuell geladen hat.
         self.current_job = job
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def execute_process_action(self, action):
 
 
@@ -218,7 +212,6 @@ class SimMachine(sim.Component):
             self._startup_delay_applied = True
 
 
-       
         operation = action.payload["operation"]
         tool_type = action.payload["tool_type"]
 
@@ -248,7 +241,7 @@ class SimMachine(sim.Component):
             self.tool_type = tool_type
             yield self.hold(self.tool_type.mount_time)
 
-            # Das Werkzeug reicht nicht aus. Deshalb wird angenommen, dass ein neues Werkzeug eingesetzt wurde, 
+            # Das Werkzeug reicht nicht aus. Deshalb wird angenommen, dass ein neues Werkzeug eingesetzt wurde,
             # und die Lebensdauer wird auf die vollständige Lebensdauer zurückgesetzt.
             if remaining_life_units_before_operation < consumed_life_units:
 
@@ -266,7 +259,6 @@ class SimMachine(sim.Component):
         size_factor = 1.0 + 0.5 * weight_ratio + 0.5 * volume_ratio
 
 
-        
         # Berechnet die Bearbeitungsdauer abhängig von Operation, Produktgröße und Maschinengeschwindigkeit.
         duration = operation.duration * size_factor / self.processing_speed_factor
         # Berücksichtigt zusätzlich zufällige Abweichungen durch Material- und Werkzeugbedingungen.
@@ -328,7 +320,7 @@ class SimMachine(sim.Component):
         )
         # Speichert den Zeitpunkt, an dem der aktuelle Restwert gültig ist.
         self.remaining_life_units_t[tool_type] = self.env.now()
-        
+
         # Der erwartete Restwert entspricht nach Abschluss dem tatsächlichen Restwert.
         self.remaining_life_units_next[tool_type] = (
             remaining_life_units_before_operation - consumed_life_units
@@ -361,7 +353,6 @@ class SimMachine(sim.Component):
             return quality_rng.random()
         return None
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def utilization(self):
         waiting = self.state.value.value_duration("waiting")
         mounting = self.state.value.value_duration("mounting")
@@ -374,12 +365,10 @@ class SimMachine(sim.Component):
             return working / total
         else:
             return 1
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def printStatistics(self):
         pass
-    
-    # Führt die Funktion mit den übergebenen Werten aus.
+
     def plot(self, legend=False):
         categories = ["Waiting", "Mounting", "Unmounting", "Working", "Returning"]
 
@@ -408,12 +397,10 @@ class SimMachine(sim.Component):
 class SimMachineShutdown(sim.Component):
     """Run the end-of-simulation dummy-tool setup for one SimMachine."""
 
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(self, machine: SimMachine, *args, **kwargs):
         self.machine = machine
         super().__init__(*args, **kwargs)
 
-    # Führt den Prozess dieser Simulationskomponente aus.
     def process(self):
         if self.machine.dummy_tool_mounted:
             return

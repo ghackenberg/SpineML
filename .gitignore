@@ -1,24 +1,9 @@
-# IDE
-.idea
-.vscode/
-
-# Python
-__pycache__
-
-.venv/
-.venv-gpu/
-.venv-reinforce/
-
+.venv*/
 __pycache__/
-*.pyc
-sources/SpineML.egg-info/
-sources/example-*.py
-image/overview.png
-
-# Lokale RL-Checkpoints, Trainingsprotokolle und Auswertungen
+*.py[cod]
+*.egg-info/
 rl_runs/
-
-# Private lokale Arbeitsdokumente; nicht veröffentlichen.
-/masterarbeit.docx
-/Werkzeugtypen_Beurteilung.docx
-/Code_Attribute_Umbenennungen.docx
+.vscode/
+.idea/
+*.docx
+docx_render*/

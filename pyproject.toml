@@ -6,29 +6,33 @@ build-backend = "setuptools.build_meta"
 name = "SpineML"
 version = "0.1.0"
 description = "SpineML simulation package"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
-    "matplotlib",
-    "salabim",
-    "greenlet",
-    "pyopengl",
-    "pyopengl_accelerate",
-    "pywavefront",
-    "pyglet",
-    "opencv-python",
-    "numpy",
-    "streamlit",
-    "pandas",
-    "altair",
+    # Fabriksimulation, Diagramme und die verwendete 3D-Ansicht.
+    "salabim==26.0.9",
+    "numpy==2.5.4",
+    "matplotlib==3.11.2",
+    "pillow==13.0.0",
+    "PyOpenGL==3.1.10",
+
+    # Gemeinsame Weboberflaeche und Ergebnistabellen.
+    "streamlit==1.67.0",
+    "pandas==2.3.3",
+    "altair==6.3.0",
+
+    # Monte-Carlo-Training und Anwendung gespeicherter Netze.
+    "gymnasium==1.4.0",
+    # CUDA-PyTorch vorab mit dem Befehl aus der README installieren.
+    "torch==2.8.0",
+    "tianshou==2.0.1",
+    "cloudpickle==3.1.2",
 ]
 
+# Alte Installationsbefehle mit diesen Extras bleiben gueltig.
+# Alle benoetigten Projektpakete stehen bereits oben.
 [project.optional-dependencies]
-rl = ["gymnasium>=1.0,<2"]
-rl-training = [
-    "gymnasium>=1.0,<2",
-    "torch>=2.8,<3",
-    "tianshou==2.0.1",
-]
+rl = []
+rl-training = []
 
 [tool.setuptools]
 package-dir = {"" = "sources"}

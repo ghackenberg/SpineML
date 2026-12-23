@@ -1,0 +1,673 @@
+"""Startet und überwacht Vergleichsläufe nach einem Klick in der Weboberfläche.
+
+Die Simulationen laufen in eigenen Prozessen. Das Lesen von Berichten oder
+Importieren dieses Moduls startet keinen Vergleich.
+"""
+
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import subprocess
+import sys
+from uuid import uuid4
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+_IS_WINDOWS = os.name == "nt"
+_NONTERMINAL = {"starting", "running", "cleanup_uncertain"}
+
+
+class EvaluationBusyError(RuntimeError):
+    """An active or uncertain evaluation must be resolved before another start."""
+
+
+def _read_json(path: Path) -> dict:
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(value, dict):
+        raise ValueError(f"JSON-Objekt erwartet: {path}")
+    return value
+
+
+def _atomic_json(path: Path, value: dict) -> None:
+    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while True:
+            block = stream.read(1024 * 1024)
+            if not block:
+                break
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _seeds(value, name, *, allow_empty=False):
+    message = f"{name}: verschiedene nichtnegative ganze Seeds erforderlich."
+    if not isinstance(value, list) or (not value and not allow_empty):
+        raise ValueError(message)
+    for seed in value:
+        if type(seed) is not int or not 0 <= seed < 2**64:
+            raise ValueError(message)
+    if len(set(value)) != len(value):
+        raise ValueError(message)
+    return list(value)
+
+
+def _checkpoint(directory: Path, manifest: dict) -> Path:
+    name = manifest.get("checkpoint_file", "model.pt")
+    if (not isinstance(name, str) or not name or ":" in name or "\0" in name
+            or PurePosixPath(name).name != name or PureWindowsPath(name).name != name
+            or Path(name).suffix.lower() != ".pt"):
+        raise ValueError("Ein .pt-Dateiname innerhalb des Modellordners ist erforderlich.")
+    result = directory / name
+    if not result.is_file():
+        raise ValueError(f"Vorhersagemodell fehlt: {result}")
+    return result
+
+
+def _local_factory(context, root, model_file=None):
+    """Resolve a moved factory by content, never by its filename alone."""
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+    saved_file = context.get("model_file")
+    if not isinstance(saved_file, str) or not saved_file or "\0" in saved_file:
+        raise ValueError("Die gespeicherte Fabrikdatei fehlt.")
+    if model_file is not None:
+        selected = Path(model_file)
+        if not selected.is_absolute():
+            selected = root / selected
+        selected = selected.resolve()
+        if not selected.is_file() or not model_file_matches(selected, context.get("model_sha256")):
+            raise ValueError("Die gewählte lokale Fabrikdatei passt nicht zum gespeicherten Modell.")
+        return selected
+    saved = Path(saved_file)
+    if saved.is_absolute():
+        candidates = [saved]
+    else:
+        candidates = [root / saved]
+    # Windows manifests are also portable to another user's checkout.
+    basename = PureWindowsPath(saved_file).name
+    examples = root / "sources/simulationexamples"
+    if examples.is_dir():
+        candidates.extend(sorted(examples.rglob(basename)))
+        # Auch nach einer Umbenennung zählt der unveränderte Dateiinhalt.
+        candidates.extend(sorted(examples.glob("*.py")))
+    for candidate in candidates:
+        if candidate.is_file() and model_file_matches(candidate, context.get("model_sha256")):
+            return candidate.resolve()
+    raise ValueError("Keine lokale Fabrikdatei mit der gespeicherten Prüfsumme gefunden.")
+
+
+def discover_models(project_root=None, model_file=None) -> list[Path]:
+    """Find current saved Monte-Carlo exports without loading a neural network."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    manifests = list((root / "trained_models/monte-carlo").glob("**/manifest.json"))
+    manifests += list((root / "rl_runs").glob("*/manifest.json"))
+    manifests += list((root / "rl_runs/monte-carlo").glob("*/manifest.json"))
+    found = set()
+    for path in manifests:
+        try:
+            manifest = _read_json(path)
+            if manifest.get("algorithm") != "TianshouREINFORCE":
+                continue
+            build_evaluation_plan(path.parent, True, project_root=root, model_file=model_file)
+            found.add(path.parent.resolve())
+        except (OSError, ValueError, TypeError):
+            continue
+    return sorted(found, key=str)
+
+
+def build_evaluation_plan(run_dir, deterministic: bool, *, project_root=None,
+                          python_executable=None, policy_seeds=(501, 502, 503),
+                          comparisons=True, model_file=None) -> dict:
+    """Validate the existing manifest and describe a new, unchanged evaluation."""
+    if type(deterministic) is not bool or type(comparisons) is not bool:
+        raise ValueError("deterministic und comparisons müssen True oder False sein.")
+    root, directory = Path(project_root or PROJECT_ROOT).resolve(), Path(run_dir).resolve()
+    manifest_path = directory / "manifest.json"
+    manifest = _read_json(manifest_path)
+    if (manifest.get("algorithm") != "TianshouREINFORCE"
+            or manifest.get("policy_class") not in ("MonteCarloPolicy", "ReinforcePolicy")):
+        raise ValueError("Ein aktuelles gespeichertes Monte-Carlo-Modell ist erforderlich.")
+    checkpoint = _checkpoint(directory, manifest)
+    context = manifest.get("artifact_context")
+    if not isinstance(context, dict) or type(context.get("schema_version")) is not int or context["schema_version"] != 6:
+        raise ValueError("Das gespeicherte Beobachtungsschema 6 fehlt.")
+    factory = _local_factory(context, root, model_file)
+    environment = context.get("environment")
+    if not isinstance(environment, dict):
+        raise ValueError("Die gespeicherten Umgebungseinstellungen fehlen.")
+    for name in ("max_simulation_time", "response_timeout"):
+        value = environment.get(name)
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value <= 0):
+            raise ValueError(f"Ungültige gespeicherte Einstellung {name}.")
+    for name in ("global_weights", "baseline_reference_values"):
+        if not isinstance(context.get(name), dict) or not context[name]:
+            raise ValueError(f"Die gespeicherten Werte {name} fehlen.")
+    seeds = _seeds(manifest.get("evaluation_seeds"), "Test-Seeds")
+    baseline = manifest.get("baseline")
+    if not isinstance(baseline, dict):
+        raise ValueError("Gespeicherte Baseline-Seeds fehlen.")
+    training = _seeds(manifest.get("train_seeds"), "Trainings-Seeds")
+    reference = _seeds(baseline.get("seeds"), "Baseline-Seeds")
+    validation = _seeds(manifest.get("validation_seeds") or [], "Prüf-Seeds", allow_empty=True)
+    if set(seeds) & set(training + reference + validation):
+        raise ValueError("Die Test-Seeds überschneiden sich mit Training oder Referenz/Prüfung.")
+    draws = None
+    network_runs_per_seed = 1
+    if not deterministic:
+        draws = _seeds(list(policy_seeds), "Policy-Seeds")
+        network_runs_per_seed = len(draws)
+    executable = str(Path(python_executable or sys.executable).resolve())
+    evaluator = root / "sources/apps/_internal/comparison/evaluate_trained_policy.py"
+    if not evaluator.is_file():
+        raise ValueError("Das Auswertungsprogramm fehlt im Projekt.")
+    comparison_runs_per_seed = 0
+    if comparisons:
+        comparison_runs_per_seed = 2
+    expected_runs = len(seeds) * (network_runs_per_seed + comparison_runs_per_seed)
+    input_hashes = {}
+    for path in (manifest_path, checkpoint, factory, evaluator):
+        input_hashes[str(path)] = _sha256(path)
+    return {"format_version": 1, "project_root": str(root), "run_dir": str(directory),
+            "python_executable": executable, "evaluator": str(evaluator),
+            "model_file": str(factory), "checkpoint": str(checkpoint),
+            "deterministic": deterministic, "comparisons": comparisons,
+            "test_seeds": seeds, "policy_seeds": draws,
+            "expected_runs": expected_runs,
+            "simulated_time_limit_hours": environment["max_simulation_time"],
+            "response_timeout": environment["response_timeout"],
+            "input_hashes": input_hashes}
+
+
+def _optimized_payload(value):
+    """Validate local heuristic weights without importing Torch or running a factory."""
+    if value is None:
+        return None, None
+    if isinstance(value, (str, Path)):
+        value = _read_json(Path(value))
+    if not isinstance(value, dict):
+        raise ValueError("Optimierte Heuristikgewichte müssen ein JSON-Objekt sein.")
+    from dataclasses import asdict
+    from apps._internal.optimization.optimization_export import _validated_result
+
+    result = _validated_result(value.get("optimization_result", value))
+    from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
+
+    weights = asdict(HeuristicWeights(**result["best_weights"]))
+    # Detach the plan from Streamlit's mutable session state.
+    payload = json.loads(json.dumps(value, allow_nan=False))
+    return payload, weights
+
+
+def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
+                          optimized_weights=None, modes=("deterministic",), cpu_workers=2,
+                          policy_seeds=(501, 502, 503), optimization_provenance=None,
+                          python_executable=None, test_seeds=None) -> dict:
+    """Describe one common benchmark; reading/planning starts no worker or GPU."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    if not isinstance(run_dirs, (tuple, list)) or not run_dirs:
+        raise ValueError("Mindestens einen gespeicherten Monte-Carlo-Modellordner auswählen.")
+    for value in run_dirs:
+        if not isinstance(value, (str, Path)):
+            raise ValueError("Mindestens einen gespeicherten Monte-Carlo-Modellordner auswählen.")
+    directories = []
+    for value in run_dirs:
+        directories.append(Path(value).resolve())
+    if len(set(directories)) != len(directories):
+        raise ValueError("Ein Modellordner wurde mehrfach ausgewählt.")
+    if not isinstance(modes, (tuple, list)) or not modes:
+        raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
+    for value in modes:
+        if value not in ("deterministic", "stochastic"):
+            raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
+    if len(set(modes)) != len(modes):
+        raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
+    if type(cpu_workers) is not int or not 1 <= cpu_workers <= 20:
+        raise ValueError("Die CPU-Workerzahl muss zwischen 1 und 20 liegen.")
+    ordered_modes = []
+    for value in ("deterministic", "stochastic"):
+        if value in modes:
+            ordered_modes.append(value)
+    modes = ordered_modes
+    draws = None
+    if "stochastic" in modes:
+        draws = _seeds(list(policy_seeds), "Policy-Seeds")
+    model_plans = []
+    for directory in directories:
+        model_plans.append(build_evaluation_plan(
+            directory, True, project_root=root, model_file=model_file,
+            python_executable=python_executable))
+    manifests = []
+    for directory in directories:
+        manifests.append(_read_json(directory / "manifest.json"))
+    common = deepcopy(manifests[0]["artifact_context"])
+    factory = Path(model_plans[0]["model_file"])
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+    common["model_file"] = str(factory)
+    selected_seeds = model_plans[0]["test_seeds"]
+    if test_seeds is not None:
+        selected_seeds = list(test_seeds)
+    seeds = _seeds(selected_seeds, "Test-Seeds")
+    for manifest, model_plan in zip(manifests, model_plans):
+        if not model_file_matches(factory, manifest["artifact_context"]["model_sha256"]):
+            raise ValueError("Für einen gemeinsamen Vergleich müssen alle Netze dieselbe Fabrik verwenden.")
+        forbidden = set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
+        forbidden.update(manifest.get("validation_seeds") or [])
+        settings = manifest.get("training_settings") or {}
+        for key in ("development_seeds", "validation_seeds"):
+            forbidden.update(settings.get(key) or manifest.get(key) or [])
+        if set(seeds) & forbidden:
+            raise ValueError("Die gemeinsamen Test-Seeds wurden von einem ausgewählten Netz zum Lernen oder Prüfen verwendet.")
+        if Path(model_plan["model_file"]) != factory:
+            raise ValueError("Die lokalen Fabrikdateien der ausgewählten Netze unterscheiden sich.")
+    payload, weights = _optimized_payload(optimized_weights)
+    provenance = deepcopy(optimization_provenance or (payload or {}).get("provenance") or {})
+    warnings = []
+    if weights is not None:
+        status = provenance.get("status")
+        if status in ("in_progress", "failed"):
+            raise ValueError("Die heuristische Optimierung muss vor dem Vergleich erfolgreich beendet sein.")
+        configuration = provenance.get("configuration") or {}
+        if configuration:
+            if not model_file_matches(factory, configuration.get("model_sha256")):
+                raise ValueError("Die optimierten Heuristikgewichte gehören zu einer anderen Fabrik.")
+            if configuration.get("global_weights") != common["global_weights"]:
+                raise ValueError("Die Heuristik wurde mit anderen globalen Produktionszielen optimiert.")
+            used = set(configuration.get("seeds") or []) | set(configuration.get("baseline_seeds") or [])
+            if set(seeds) & used:
+                raise ValueError("Die Test-Seeds überschneiden sich mit der heuristischen Gewichtssuche.")
+        else:
+            warnings.append("Für die geladenen Heuristikgewichte fehlen Herkunft und Such-Seeds; ein unabhängiger Abschlusstest ist damit nicht belegt.")
+        search_references = provenance.get("baseline_reference_values")
+        if search_references and search_references != common["baseline_reference_values"]:
+            warnings.append("Die Heuristik-Suche verwendete andere Zeitreferenzen. Für diesen Endvergleich werden alle Steuerungen neu mit den hier angezeigten gemeinsamen Referenzen bewertet; Suchkosten werden nicht übernommen.")
+    else:
+        warnings.append("Keine optimierten Heuristikgewichte ausgewählt; diese Steuerung nimmt noch nicht teil.")
+    for manifest in manifests:
+        if manifest["artifact_context"]["model_sha256"] != _sha256(factory):
+            warnings.append("Die Fabrik ist inhaltlich identisch; ein gespeicherter Dateihash verwendet andere LF/CRLF-Zeilenumbrüche. Originalmanifeste bleiben unverändert.")
+            break
+    controllers = [
+        {"id": "random", "kind": "random", "label": "Zufallssteuerung"},
+        {"id": "heuristic_default", "kind": "heuristic", "label": "Standardheuristik", "weights": None},
+    ]
+    if weights is not None:
+        controllers.append({"id": "heuristic_optimized", "kind": "heuristic", "label": "Optimierte Heuristik", "weights": weights})
+    for index, (directory, manifest) in enumerate(zip(directories, manifests)):
+        settings = manifest.get("training_settings") or {}
+        mask_wait = settings.get("mask_wait", manifest.get("mask_wait", False))
+        if type(mask_wait) is not bool:
+            raise ValueError("Der gespeicherte Wartemasken-Modus ist ungültig.")
+        for mode in modes:
+            deterministic = mode == "deterministic"
+            mode_label = "stochastisch"
+            if deterministic:
+                mode_label = "deterministisch"
+            label = f"Monte Carlo · {directory.name} · {mode_label}"
+            controllers.append({"id": f"monte_carlo_{index}_{mode}", "kind": "monte_carlo", "label": label,
+                                "run_dir": str(directory), "checkpoint_file": manifest.get("checkpoint_file", "model.pt"),
+                                "deterministic": deterministic, "mask_wait": mask_wait,
+                                "context": deepcopy(manifest["artifact_context"])})
+    cases = []
+    for control in controllers:
+        for seed in seeds:
+            case_draws = [seed]
+            if control.get("deterministic") is False:
+                case_draws = draws
+            for draw in case_draws:
+                cases.append({"policy": control["id"], "seed": seed, "policy_seed": draw})
+    evaluator = root / "sources/apps/_internal/comparison/parallel_control_comparison.py"
+    if not evaluator.is_file():
+        raise ValueError("Das Programm für den gemeinsamen Worker-Vergleich fehlt.")
+    input_hashes = {}
+    for model_plan in model_plans:
+        input_hashes.update(model_plan["input_hashes"])
+    # Capture the actual shared simulation/control code as well as model files.
+    code_files = list((root / "sources/SpineML").rglob("*.py"))
+    code_files.extend([evaluator, Path(__file__).resolve(), root / "sources/apps/_internal/comparison/comparison_report.py"])
+    for path in code_files:
+        if path.is_file():
+            input_hashes[str(path.resolve())] = _sha256(path)
+    deterministic = None
+    if modes == ["deterministic"]:
+        deterministic = True
+    elif modes == ["stochastic"]:
+        deterministic = False
+    return {"format_version": 2, "project_root": str(root), "python_executable": model_plans[0]["python_executable"],
+            "evaluator": str(evaluator), "run_dirs": list(map(str, directories)), "model_file": str(factory),
+            "artifact_context": common, "controllers": controllers, "cases": cases,
+            "test_seeds": seeds, "policy_seeds": draws, "modes": modes,
+            "deterministic": deterministic,
+            "cpu_workers": cpu_workers, "gpu_workers": 1,
+            "expected_runs": len(cases), "simulated_time_limit_hours": common["environment"]["max_simulation_time"],
+            "response_timeout": common["environment"]["response_timeout"],
+            "cost_version": common["environment"].get("cost_version", "legacy"),
+            "local_model_sha256": _sha256(factory),
+            "optimized_weights": payload, "optimization_provenance": provenance, "warnings": warnings,
+            "input_hashes": input_hashes}
+
+
+def _moment(value):
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if result.tzinfo:
+            return result.astimezone(timezone.utc)
+        return None
+    except (AttributeError, ValueError, TypeError):
+        return None
+
+
+def _process_snapshot(pid):
+    """Read process existence/creation time only. Never signal or terminate it."""
+    if pid is None:
+        return {"alive": False, "created_at_utc": None}
+    if type(pid) is not int or not 1 <= pid <= 2**32 - 1:
+        return {"alive": None, "created_at_utc": None}
+    if _IS_WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            alive = None
+            if ctypes.get_last_error() == 87:
+                alive = False
+            return {"alive": alive, "created_at_utc": None}
+        try:
+            code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return {"alive": None, "created_at_utc": None}
+            created = wintypes.FILETIME()
+            exited = wintypes.FILETIME()
+            kernel_time = wintypes.FILETIME()
+            user_time = wintypes.FILETIME()
+            stamp = None
+            if kernel.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited),
+                                      ctypes.byref(kernel_time), ctypes.byref(user_time)):
+                ticks = (created.dwHighDateTime << 32) + created.dwLowDateTime
+                stamp = datetime.fromtimestamp(ticks / 10_000_000 - 11_644_473_600, timezone.utc).isoformat()
+            return {"alive": code.value == 259, "created_at_utc": stamp}
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return {"alive": True, "created_at_utc": None}
+    except ProcessLookupError:
+        return {"alive": False, "created_at_utc": None}
+    except PermissionError:
+        return {"alive": None, "created_at_utc": None}
+    except OSError:
+        return {"alive": None, "created_at_utc": None}
+
+
+def running_evaluations(project_root=None) -> list[dict]:
+    """Report active/uncertain/stale jobs, including pre-existing manual launches."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    jobs = []
+    for path in (root / "rl_runs/comparison").glob("*/execution.json"):
+        try:
+            data = _read_json(path)
+        except (OSError, ValueError):
+            jobs.append({"directory": str(path.parent), "report_file": str(path.with_name("evaluation.json")),
+                         "status": "unverified", "blocks_start": True, "detail": "Startprotokoll nicht lesbar."})
+            continue
+        if data.get("status") not in _NONTERMINAL:
+            continue
+        try:
+            launch = _read_json(path.with_name("launch.json"))
+        except (OSError, ValueError):
+            launch = {}
+        pid = data.get("evaluator_pid") or data.get("supervisor_pid") or launch.get("supervisor_pid")
+        snapshot = _process_snapshot(pid)
+        status, detail = "stale", "Der protokollierte Prozess ist nicht mehr aktiv."
+        if data.get("status") == "cleanup_uncertain":
+            status, detail = "unverified", "Prozessbereinigung ist nicht bestätigt."
+        elif snapshot["alive"] is True:
+            created, started = _moment(snapshot["created_at_utc"]), _moment(data.get("started_at_utc"))
+            if created and started and abs((created - started).total_seconds()) <= 180:
+                status, detail = "active", "Der protokollierte Prozess ist aktiv."
+            else:
+                status, detail = "unverified", "Ein Prozess mit dieser PID lebt; seine Identität ist nicht sicher bestätigt."
+        elif snapshot["alive"] is None:
+            status, detail = "unverified", "Der Prozessstatus kann nicht sicher geprüft werden."
+        elif pid is None and data.get("status") == "starting":
+            status, detail = "unverified", "Ein Startprotokoll ohne bestätigte Prozessnummer muss zuerst geklärt werden."
+        jobs.append({"directory": str(path.parent), "report_file": str(path.with_name("evaluation.json")),
+                     "status": status, "blocks_start": status != "stale", "detail": detail,
+                     "model_file": data.get("model_file"),
+                     "evaluator_pid": data.get("evaluator_pid"), "supervisor_pid": data.get("supervisor_pid"),
+                     "deterministic": data.get("deterministic"), "started_at_utc": data.get("started_at_utc")})
+    return jobs
+
+
+def _command(plan, directory):
+    if plan.get("format_version") == 2:
+        return [plan["python_executable"], "-u", plan["evaluator"], "--plan", str(directory / "plan.json")]
+    command = [plan["python_executable"], "-u", plan["evaluator"], "--run-dir", plan["run_dir"],
+               "--model", plan["model_file"], "--seeds"]
+    for seed in plan["test_seeds"]:
+        command.append(str(seed))
+    command.extend(["--output", str(directory / "evaluation.json")])
+    if not plan["deterministic"]:
+        command.extend(["--stochastic", "--policy-seeds"])
+        for seed in plan["policy_seeds"]:
+            command.append(str(seed))
+    if not plan["comparisons"]:
+        command.append("--skip-comparisons")
+    return command
+
+
+@contextmanager
+def _start_lock(root):
+    # Dieser gemeinsame Sperrdateiname bleibt auch bei Modul-Umbenennungen gleich.
+    lock = root / "rl_runs/comparison/.web_evaluation_start.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as error:
+        raise EvaluationBusyError("Ein Start wird bereits vorbereitet; kein zweiter Start erlaubt.") from error
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump({"owner_pid": os.getpid(), "created_at_utc": datetime.now(timezone.utc).isoformat()}, stream)
+        yield
+    finally:
+        lock.unlink()
+
+
+def start_evaluation(run_dir, deterministic: bool, *, project_root=None,
+                     python_executable=None, policy_seeds=(501, 502, 503),
+                     comparisons=True, model_file=None) -> dict:
+    """Start exactly one new job after an explicit click; preserve all old files."""
+    plan = build_evaluation_plan(run_dir, deterministic, project_root=project_root,
+                                 python_executable=python_executable, policy_seeds=policy_seeds,
+                                 comparisons=comparisons, model_file=model_file)
+    return _start_plan(plan)
+
+
+def start_comparison(run_dirs, **options) -> dict:
+    """Explicitly launch one shared benchmark of all selected control systems."""
+    return _start_plan(build_comparison_plan(run_dirs, **options))
+
+
+def _start_plan(plan) -> dict:
+    plan = deepcopy(plan)
+    root = Path(plan["project_root"])
+    with _start_lock(root):
+        for job in running_evaluations(root):
+            if job["blocks_start"]:
+                raise EvaluationBusyError("Eine Auswertung läuft bereits oder ihr Prozessstatus ist unklar.")
+        from apps._internal.training.training_jobs import running_trainings
+
+        for job in running_trainings(project_root=root):
+            if job.get("blocks_start"):
+                raise EvaluationBusyError("Ein Netztraining läuft bereits oder sein Prozessstatus ist unklar.")
+        deterministic = plan["deterministic"]
+        if deterministic is None:
+            mode = "mixed"
+        elif deterministic:
+            mode = "deterministic"
+        else:
+            mode = "stochastic"
+        if plan.get("format_version") == 2:
+            prefix = "all_controls"
+        else:
+            prefix = Path(plan["run_dir"]).name
+        name = f"{prefix}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex[:8]}"
+        directory = root / "rl_runs/comparison" / name
+        directory.mkdir()
+        if plan.get("format_version") == 2:
+            plan["report_file"] = str(directory / "evaluation.json")
+            plan["progress_file"] = str(directory / "progress.json")
+            if plan.get("optimized_weights") is not None:
+                _atomic_json(directory / "optimized_weights.json", plan["optimized_weights"])
+        metadata = {"status": "starting", "started_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "web_session_id": os.environ.get("SPINEML_WEB_SESSION_ID"),
+                    "finished_at_utc": None, "supervisor_pid": None, "evaluator_pid": None,
+                    "returncode": None, "report_file": str(directory / "evaluation.json"),
+                    "expected_runs": plan["expected_runs"], "test_seeds": plan["test_seeds"],
+                    "policy_seeds": plan["policy_seeds"], "deterministic": deterministic,
+                    "model_file": plan["model_file"],
+                    "simulated_time_limit_hours": plan["simulated_time_limit_hours"],
+                    "real_process_time_limit": None, "controller": "web_evaluation",
+                    "format_version": plan.get("format_version", 1),
+                    "cpu_workers": plan.get("cpu_workers"), "gpu_workers": plan.get("gpu_workers")}
+        _atomic_json(directory / "plan.json", plan)
+        _atomic_json(directory / "execution.json", metadata)
+        supervisor_command = [plan["python_executable"], str(Path(__file__).resolve()), "--supervise", str(directory)]
+        options = {"cwd": str(root), "shell": False, "start_new_session": not _IS_WINDOWS}
+        if _IS_WINDOWS:
+            options["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+        process = None
+        try:
+            with (directory / "supervisor.log").open("x", encoding="utf-8") as output:
+                process = subprocess.Popen(supervisor_command, stdout=output, stderr=output, **options)
+            _atomic_json(directory / "launch.json", {"supervisor_pid": process.pid})
+        except OSError as error:
+            metadata.update(status="failed", finished_at_utc=datetime.now(timezone.utc).isoformat(),
+                            error={"type": type(error).__name__, "message": str(error)})
+            if process is not None:
+                # The launch succeeded but recording it failed. Only this owned
+                # Popen tree may be stopped; never arbitrary PIDs from reports.
+                metadata["supervisor_pid"] = process.pid
+                try:
+                    from apps._internal.web.process_cleanup import _stop_owned_tree
+                    _stop_owned_tree(process, supervisor_command)
+                except BaseException as cleanup_error:
+                    metadata["status"] = "cleanup_uncertain"
+                    metadata["cleanup_error"] = str(cleanup_error)
+            _atomic_json(directory / "execution.json", metadata)
+            raise
+        return {**metadata, "directory": str(directory), "supervisor_pid": process.pid}
+
+
+def _supervise(directory: Path) -> int:
+    """Internal background worker. This is not a second web interface."""
+    metadata = _read_json(directory / "execution.json")
+    saved = _read_json(directory / "plan.json")
+    process = None
+    code = 1
+    try:
+        if saved.get("format_version") == 2:
+            plan = build_comparison_plan(
+                saved["run_dirs"], project_root=saved["project_root"],
+                python_executable=saved["python_executable"], model_file=saved["model_file"],
+                optimized_weights=saved["optimized_weights"], modes=saved["modes"],
+                cpu_workers=saved["cpu_workers"], policy_seeds=saved["policy_seeds"] or (),
+                optimization_provenance=saved["optimization_provenance"], test_seeds=saved["test_seeds"],
+            )
+            plan.update(report_file=str(directory / "evaluation.json"), progress_file=str(directory / "progress.json"))
+        else:
+            plan = build_evaluation_plan(saved["run_dir"], saved["deterministic"],
+                                         project_root=saved["project_root"], python_executable=saved["python_executable"],
+                                         policy_seeds=saved["policy_seeds"] or (), comparisons=saved["comparisons"],
+                                         model_file=saved["model_file"])
+        if plan != saved:
+            raise ValueError("Eingabedateien oder Auswertungseinstellungen wurden vor dem Start verändert.")
+        report_path = directory / "evaluation.json"
+        if report_path.exists():
+            raise ValueError("Ein vorhandener Auswertungsbericht wird nicht überschrieben.")
+        command = _command(plan, directory)
+        with (directory / "stdout.log").open("x", encoding="utf-8") as stdout, \
+                (directory / "stderr.log").open("x", encoding="utf-8") as stderr:
+            options = {"cwd": plan["project_root"], "shell": False,
+                       "start_new_session": not _IS_WINDOWS}
+            if _IS_WINDOWS:
+                options["creationflags"] = subprocess.CREATE_NO_WINDOW
+            process = subprocess.Popen(command, stdout=stdout, stderr=stderr, **options)
+            metadata.update(status="running", supervisor_pid=os.getpid(), evaluator_pid=process.pid,
+                            command=command, python_executable=plan["python_executable"])
+            _atomic_json(directory / "execution.json", metadata)
+            code = process.wait()
+        metadata["returncode"] = code
+        unchanged = True
+        for path, digest in plan["input_hashes"].items():
+            if not Path(path).is_file() or _sha256(Path(path)) != digest:
+                unchanged = False
+                break
+        metadata["inputs_unchanged"] = unchanged
+        report = _read_json(report_path)
+        if report.get("cleanup_uncertain"):
+            metadata["cleanup_uncertain"] = True
+            raise RuntimeError("Die Bereinigung der eigenen Vergleichsworker ist nicht bestätigt.")
+        if code != 0 or report.get("status") != "finished" or not unchanged:
+            raise RuntimeError(f"Auswertung nicht erfolgreich abgeschlossen (Endcode {code}).")
+        if not isinstance(report.get("runs"), list) or len(report["runs"]) != plan["expected_runs"]:
+            raise ValueError("Der Abschlussbericht enthält nicht alle angeforderten Läufe.")
+        metadata["status"] = "finished"
+    except BaseException as error:
+        metadata["status"] = "failed"
+        if metadata.get("cleanup_uncertain"):
+            metadata["status"] = "cleanup_uncertain"
+        metadata["error"] = {"type": type(error).__name__, "message": str(error)}
+        if process is not None and process.poll() is None:
+            try:
+                from apps._internal.web.process_cleanup import _stop_owned_tree
+                _stop_owned_tree(process, metadata.get("command", []))
+            except BaseException as cleanup_error:
+                metadata["status"] = "cleanup_uncertain"
+                metadata["cleanup_error"] = str(cleanup_error)
+        code = code or 1
+    finally:
+        metadata["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        _atomic_json(directory / "execution.json", metadata)
+    return code
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--supervise", type=Path, required=True)
+    args = parser.parse_args(argv)
+    return _supervise(args.supervise.resolve())
+
+
+if __name__ == "__main__":
+    # The supervisor may be invoked by absolute file path, not python -m.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    raise SystemExit(main())

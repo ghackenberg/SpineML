@@ -11,7 +11,6 @@ from .SimRobot import SimRobot
 
 
 class SimRobotMain(SimRobot):
-    # Initialisiert das Objekt mit seinen Eingabewerten.
     def __init__(self, layout: Layout, scenario: Scenario, store_start: sim.Store, store_end: sim.Store, sim_corridors: list[SimCorridor], bridge: SimulationBridge, y: float, z: float, *args, **kwargs):
         super().__init__("Main robot", 0, 0, y, z, "red", *args, **kwargs)
         self.configured_movement_speed = 2.0
@@ -31,17 +30,14 @@ class SimRobotMain(SimRobot):
             stores=[self.store_start, self.store_end],
         )
 
-    # Berechnet den angeforderten Wert.
     def calculate_storage_y_position(self) -> float:
         corridor_count = len(self.layout.corridors)
         return 2 + corridor_count / 1.15
 
-    # Berechnet den angeforderten Wert.
     def calculate_corridor_y_position(self, corridor_index: int) -> float:
         corridor_count = len(self.layout.corridors)
         return (corridor_index + 0.5 - corridor_count / 2) * 2
 
-    # ValueError.
     def configured_corridor_index(self, corridor) -> int:
         corridor_name = getattr(corridor, "name", None)
         for index, configured_corridor in enumerate(self.layout.corridors):
@@ -54,7 +50,6 @@ class SimRobotMain(SimRobot):
             f"{self.layout.name!r}."
         )
 
-    # Führt die Funktion mit den übergebenen Werten aus.
     def simulation_corridor_index(self, sim_corridor) -> int:
         """Resolve a runtime corridor by object or configured corridor name."""
         corridor = getattr(sim_corridor, "corridor", None)
@@ -71,29 +66,23 @@ class SimRobotMain(SimRobot):
             f"Simulation corridor {corridor_name!r} is not part of the layout."
         )
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_to_start_storage(self, speed: float):
         yield from self.move_y(-self.calculate_storage_y_position(), speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_to_corridor_storage(self, sim_corridor: SimCorridor, corridor_index: int, speed: float):
         y = self.calculate_corridor_y_position(corridor_index)
         if y != self.y:
             yield from self.move_y(y, speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_to_end_storage(self, speed: float):
         yield from self.move_y(self.calculate_storage_y_position(), speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_down_to_storage(self, speed: float):
         yield from self.move_z(1.25, speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def move_up_from_storage(self, speed: float = 1.0):
         yield from self.move_z(2.5, speed)
 
-    # Führt den Prozess dieser Simulationskomponente aus.
     def process(self) :
         while True:
             yield self.bridge.request_action(self)
@@ -106,7 +95,6 @@ class SimRobotMain(SimRobot):
             elif action.action_type == "wait_main_robot":
                 yield self.hold(1.0)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def execute_pick_action(self, action):
         target_type = action.payload["target_type"]
         target_store = action.payload["target_store"]
@@ -135,7 +123,6 @@ class SimRobotMain(SimRobot):
         self.state_load.set("loaded")
         yield from self.move_up_from_storage(movement_speed)
 
-    # Führt die angeforderte Bewegung oder Aktion aus.
     def execute_place_action(self, action):
         if self.current_job is None:
             return

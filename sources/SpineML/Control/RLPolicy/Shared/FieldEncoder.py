@@ -10,7 +10,7 @@ MISSING = object()
 
 class FieldEncoder:
     # Speichert Kapazitäten und legt leere Zwischenspeicher und ID-Verzeichnisse an.
-    # Eingabe (Ausschnitt aus Example 5): capacities={"max_route_steps": 3, "max_tools": 5}.
+    # Eingabe (aus example_5.py): capacities={"max_route_steps": 3, "max_tools": 5}.
     # Ausgabe: None; Objekt speichert diese Kapazitäten und startet mit _widths={} und registries={}.
     def __init__(self, capacities):
         self.capacities = capacities
@@ -22,7 +22,10 @@ class FieldEncoder:
     # Ausgabe: "current_job_summary.released".
     @staticmethod
     def _join_field_name(field_name, name):
-        return f"{field_name}.{name}" if field_name else name
+        if field_name:
+            return f'{field_name}.{name}'
+        else:
+            return name
 
     # Liest die Feldbeschreibung sowie die Erlaubnisse für None und fehlende Felder.
     # Eingabe aus JOB_FIELDS["completed_time"]: schema = {
@@ -179,7 +182,7 @@ class FieldEncoder:
         return result
 
     # Schlägt die Zahlenkennung einer ID im zugehörigen Verzeichnis nach.
-    # Vorbedingung: self.registries["products"]["Base body"]=1/9 (Example 5).
+    # Vorbedingung: self.registries["products"]["Base body"]=1/9 (example_5.py).
     # Eingabe: table="products", value="Base body", field_name="processing_state".
     # Ausgabe: 1/9, ungefähr 0.11111111.
     def _reference(self, table, value, field_name):
@@ -196,7 +199,7 @@ class FieldEncoder:
     # Vorbedingung: self.registries["tools"] = {
     #     "Drill tool": 1/6, "Milling tool": 2/6, "Polishing tool": 3/6,
     #     "Precision tool": 4/6, "Roughing tool": 5/6,
-    # } (Example 5).
+    # } (example_5.py).
     # Eingabe: table="tools".
     # Ausgabe: {"Drill tool": 0, "Milling tool": 1, "Polishing tool": 2, "Precision tool": 3, "Roughing tool": 4}.
     def _registry_positions(self, table):
@@ -270,7 +273,7 @@ class FieldEncoder:
         # Andere unterstützte Feldbeschreibungen müssen Dictionaries sein; sonst wird ein Fehler gemeldet.
         elif not isinstance(schema, Mapping):
             raise ValueError(f"Unbekannte Feldbeschreibung {schema!r}.")
-        
+
         # ID-Feld, z. B. selected_machine_id: liest die Zahlenkennung aus dem passenden ID-Verzeichnis.
         # Erlaubte Sondertexte wie unconfigured/defect erhalten stattdessen ihren eigenen 0/1-Platz.
         elif isinstance(schema.get("id_from"), str):

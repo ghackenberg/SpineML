@@ -10,7 +10,9 @@ def terminal_reward(production_cost, completed, unfinished, success):
     if success:
         return 1.0 / (1.0 + production_cost)
     total = completed + unfinished
-    missing = unfinished / total if total else 1.0
+    missing = 1.0
+    if total:
+        missing = unfinished / total
     return -0.5 - 0.5 * missing
 
 
@@ -23,10 +25,15 @@ def total_cost(production_cost, metrics, success, voluntary_waits, decisions=Non
         jobs = metrics["completed_jobs"] + unfinished
         if jobs <= 0 or not 0 <= unfinished <= jobs or success and unfinished:
             raise ValueError("Invalid job counts")
-        wait_fraction = voluntary_waits / decisions if decisions else 0.0
+        wait_fraction = 0.0
+        if decisions:
+            wait_fraction = voluntary_waits / decisions
         if not math.isfinite(wait_weight) or wait_weight < 0:
             raise ValueError("Invalid training wait weight")
-        return production_cost + 20 * unfinished / jobs + wait_weight * wait_fraction + 30 * int(not success)
+        unfinished_cost = 20 * unfinished / jobs
+        waiting_cost = wait_weight * wait_fraction
+        failure_cost = 30 * int(not success)
+        return production_cost + unfinished_cost + waiting_cost + failure_cost
     if version != "completion_v2":
         raise ValueError("Unknown cost version")
     base = terminal_reward(production_cost, metrics["completed_jobs"],
@@ -40,8 +47,16 @@ def cost_reward(production_cost, metrics, success, voluntary_waits, decisions, w
 
 
 def aggregate(rows):
-    if not rows or any(row.get("total_cost") is None for row in rows):
+    if not rows:
         return {"success_rate": None, "mean_total_cost": None}
+    for row in rows:
+        if row.get("total_cost") is None:
+            return {"success_rate": None, "mean_total_cost": None}
     # For v3 the average failure term is 30 * (1 - success_rate).
-    return {"success_rate": mean(int(row["cost_complete"]) for row in rows),
-            "mean_total_cost": mean(row["total_cost"] for row in rows)}
+    completed = []
+    costs = []
+    for row in rows:
+        completed.append(int(row["cost_complete"]))
+    for row in rows:
+        costs.append(row["total_cost"])
+    return {"success_rate": mean(completed), "mean_total_cost": mean(costs)}

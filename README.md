@@ -3053,102 +3053,6 @@ flowchart TD
     A --> B --> C --> D --> E --> A
 ```
 
-### Trainingsablauf als Pseudocode
-
-Der Pseudocode beschreibt den Ablauf von
-[`MonteCarloModel.learn(total_episodes)`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py)
-und dem [Tianshou-Trainer](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py).
-Die Zahlen sind ein Beispiel mit vier Simulationsprozessen. Sie lassen sich
-über die angegebenen [Trainingsparameter](#training-starten) ändern.
-**Das Gesamtbudget bestimmt die Anzahl aller Episoden. Die Episoden pro
-Lernphase bestimmen, nach wie vielen neuen Episoden der Actor trainiert wird.**
-
-```text
-Gesamtbudget = 100 Episoden         # --episodes
-Episoden_pro_Lernphase = 4          # --episodes-per-update
-Worker = 4                         # --workers
-Minibatchgröße = 64                 # --batch-size
-Lernrate = 0.0001                   # --learning-rate
-gamma = 1                         # --gamma; Standard ohne zeitliche Abwertung
-Gesammelte_Episoden = 0
-
-Actor-Netz mit zufälligen Parametern erstellen
-Adam einmal mit der vorgegebenen Lernrate erstellen
-Sammelpuffer und Worker-Prozesse einmal erstellen
-
-SOLANGE Gesammelte_Episoden < Gesamtbudget:
-
-    Verbleibende_Episoden = Gesamtbudget − Gesammelte_Episoden
-    Anzahl_dieser_Gruppe =
-        Minimum(Episoden_pro_Lernphase, Verbleibende_Episoden)
-
-    Actor-Parameter während der folgenden Sammlung unverändert lassen
-
-    FÜHRE Anzahl_dieser_Gruppe Episoden AUS,
-    mit höchstens Worker Simulationen gleichzeitig:
-
-        Simulation mit einem Trainings-Seed starten
-        Erste Beobachtung erhalten
-
-        SOLANGE die Episode nicht beendet ist:
-
-            Aktionskandidaten aus der Beobachtung lesen
-
-            Actor berechnet einen Logit pro Kandidat
-            Leere Kandidatenplätze maskieren
-            Logits in Auswahlwahrscheinlichkeiten umrechnen
-
-            Eine Aktion zufällig gemäß diesen Wahrscheinlichkeiten ziehen
-            NICHT automatisch die höchste Wahrscheinlichkeit wählen
-
-            Neue_Beobachtung, Belohnung, Episodenende =
-                Simulation führt die Aktion aus
-
-            Im Sammelpuffer speichern:
-                bisherige Beobachtung mit Kandidaten und Masken
-                gewählte Aktion
-                erhaltene Belohnung
-                Episodenende-Markierung
-
-            Beobachtung = Neue_Beobachtung
-
-        Gesammelte_Episoden += 1
-
-    Prüfen, dass alle Episoden dieser Gruppe vollständig gespeichert sind
-    Bei fehlenden Episodenteilen: Fehler melden, NICHT trainieren
-
-    FÜR jede Episode dieser Gruppe:
-
-        Return G für jede gespeicherte Entscheidung berechnen
-        Bei uns: G = Endbelohnung dieser Episode,
-                 weil gamma = 1 und Zwischenbelohnungen = 0 sind
-
-        Return der jeweiligen gespeicherten Entscheidung zuordnen
-
-    Gesammelte Entscheidungen mischen und anhand der Minibatchgröße aufteilen
-    Einen letzten Rest gegebenenfalls dem vorherigen Minibatch zuordnen
-
-    FÜR jeden Minibatch, mit genau einem Durchlauf über die Daten:
-
-        Actor mit den gespeicherten Beobachtungen erneut auswerten
-        Wahrscheinlichkeit der damals gewählten Aktionen bestimmen
-
-        Loss = −Mittelwert(G × log(Wahrscheinlichkeit der gewählten Aktion))
-
-        Gradienten des Loss berechnen
-        Adam passt die Actor-Gewichte und Bias-Werte an
-
-    Sammelpuffer logisch leeren; erreichte Kapazität für die nächste Sammlung behalten
-
-Worker-Prozesse schließen
-Trainiertes Actor-Netz speichern
-```
-
-Mit diesen Werten wird nach den Episoden **1–4** gelernt, danach nach **5–8**
-und so weiter bis **97–100**. Das sind 25 Lernphasen, nicht erst eine Lernphase
-nach allen 100 Episoden. Jede Lernphase kann mehrere Adam-Schritte enthalten,
-weil jeder Minibatch eine Parameteranpassung auslöst.
-
 Der Actor liegt im Hauptprozess; die Worker führen die Simulationen aus.
 Die [RL-Umgebung](#reward-und-episodenende) übernimmt Einzelkandidaten automatisch
 und meldet dem Netz nur Entscheidungen mit mehreren Kandidaten. Eine Episode
@@ -4542,7 +4446,6 @@ Der Ablauf lässt sich in fünf Schritte teilen:
 
 Die einzelnen Aufrufe stehen im
 [Trainingsdiagramm](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
-Den gesamten Ablauf zeigt auch der [Pseudocode](#trainingsablauf-als-pseudocode).
 
 ### Welche Probleme wir behoben oder abgesichert haben
 

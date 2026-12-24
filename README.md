@@ -2184,32 +2184,6 @@ und angepasster Schrittweite**. Sie beginnt mit `HeuristicWeights()`.
 Jede Iteration prüft Varianten des bisher besten Gewichtssatzes und
 wählt anhand der Simulationsläufe aus, wie weitergesucht wird.
 
-#### Warum diese Suchstrategie?
-
-Die Produktionskosten stehen nicht als einfache Formel der lokalen
-Gewichte zur Verfügung. Erst die Simulation zeigt, welche Aufträge,
-Transporte, Wartezeiten und Qualitätsfolgen aus den Entscheidungen entstehen.
-
-- **Gezielt suchen:** Einzelne Gewichte um einen Betrag `h` verändern.
-  So wird die Umgebung des bisher besten Satzes geprüft.
-- **Andere Kombinationen ausprobieren:** Zusätzliche Zufallssätze ändern
-  mehrere Gewichte gleichzeitig. Eine günstige Kombination muss dadurch
-  nicht allein durch einzelne kleine Änderungen erreichbar sein.
-- **Die Suchweite anpassen:** Nach einer Verbesserung werden kleinere
-  Änderungen geprüft. Nach erfolglosen Iterationen wird wieder breiter gesucht.
-- **Den Aufwand begrenzen:** Iterationsbudget und Abbruchzähler verhindern,
-  dass unbegrenzt weiter simuliert wird.
-
-Die Entscheidungen sind diskret. Andere Gewichte können deshalb denselben
-Ablauf oder plötzlich eine andere Aktionsfolge auslösen. Dazu kommt die
-seed-gesteuerte Exploration der Heuristik. Eine glatte oder konvexe
-Zielfunktion wird nicht vorausgesetzt; die Suche verwendet gemessene Kosten
-statt einer analytischen Ableitung.
-
-Das ist eine begründete Suchheuristik, **kein Nachweis für das globale
-Optimum** und kein belegter Geschwindigkeitsvorteil gegenüber allen anderen
-Optimierungsverfahren.
-
 #### Ein Ausschnitt der Gewichtslandschaft
 
 Für diesen Ausschnitt werden zwei **lokale** Gewichte variiert:
@@ -2231,25 +2205,36 @@ zusätzlich zu den beiden Standardläufen für die festen Zeitreferenzen.
 [Grafik in Originalgröße öffnen](docs/diagrams/heuristic-weight-landscape.svg)
 · [Messdaten und Einstellungen](docs/measurements/heuristic-weight-landscape.json)
 
-**Messergebnis:** Alle 50 Rasterläufe haben jeweils
-24 von 24 Jobs abgeschlossen. Die mittleren globalen Kosten der 25 Punkte
-liegen zwischen `11.8424` und `12.7984`. Die aus den Standardläufen
-abgeleitete Sicherheitsgrenze beträgt 1.572 simulierte Stunden;
-kein Rasterlauf wurde daran abgebrochen.
+<a id="warum-diese-suchstrategie"></a>
 
-Die Daten liefern ein konkretes Gegenbeispiel zur Konvexität:
-Bei festem Kapazitätsgewicht `0.05` betragen die Kosten für
-Transportzeitgewichte `0.25`, `0.50` und `0.75` gerundet
-`12.1395`, `12.3406` und `12.1142`.
-Bei einem konvexen Verlauf dürfte der Wert in der Mitte nicht höher als
-der Mittelwert der beiden gleich weit entfernten Endpunkte liegen.
-Hier ist aber `12.3406 > (12.1395 + 12.1142) / 2 ≈ 12.1269`.
-**Dieser mit den beiden festen Seeds bewertete Ausschnitt ist also nicht konvex.**
+#### Was zeigt die Grafik – und warum verwenden wir diese Suchstrategie?
 
-Die Fläche ist nur ein Ausschnitt bei festgehaltenen übrigen Gewichten.
-Sie zeigt weder die vollständige Suche über 25 Gewichte noch einen Beweis
-für „viele lokale Minima“. Zwischen den Rasterpunkten wurden keine
-zusätzlichen Ergebnisse simuliert.
+Für die Grafik wurden zwei lokale Gewichte verändert, während die übrigen 23 Gewichte unverändert blieben. Jede der 25 Kombinationen wurde mit denselben zwei Seeds simuliert. Alle 50 Läufe beendeten sämtliche Jobs. Die mittleren globalen Kosten liegen zwischen `11.8424` und `12.7984`.
+
+Die Messung zeigt einen **nichtkonvexen Verlauf**. Bei festem Kapazitätsgewicht `0.05` ergeben sich folgende Kosten:
+
+- Transportzeitgewicht `0.25`: Kosten `12.1395`
+- Transportzeitgewicht `0.50`: Kosten `12.3406`
+- Transportzeitgewicht `0.75`: Kosten `12.1142`
+
+Bei einem konvexen Verlauf dürften die Kosten der mittleren Einstellung nicht über dem Mittelwert der beiden äußeren Einstellungen liegen. Hier ist jedoch:
+
+```text
+12.3406 > (12.1395 + 12.1142) / 2 ≈ 12.1269
+```
+
+Damit ist die Konvexitätsbedingung für die untersuchte Bewertung verletzt.
+
+Die Produktionskosten eines Gewichtssatzes erhalten wir erst durch vollständige Simulationsläufe. Veränderte Gewichte beeinflussen dabei zahlreiche aufeinanderfolgende Entscheidungen und damit den gesamten Produktionsablauf. Unsere Simulation liefert die Kostenwerte, aber keine direkt berechenbare Ableitung dieser Kosten nach den Gewichten.
+
+Deshalb verwenden wir eine bewertungsbasierte Suche mit folgenden Bestandteilen:
+
+- **Gezielte Verbesserungsversuche:** Die Nachbarschaftssuche verändert einzelne Gewichte und untersucht damit die Umgebung des bisher besten Satzes.
+- **Untersuchung weiterer Kombinationen:** Zufällige Zusatzkandidaten verändern mehrere Gewichte gleichzeitig und ergänzen die lokale Suche.
+- **Feinere Suche nach Verbesserungen:** Nach einem besseren Ergebnis wird die Schrittweite halbiert, um kleinere Änderungen zu untersuchen.
+- **Breiteres Weitersuchen bei Stillstand:** Bleiben Verbesserungen aus, wird die Schrittweite zurückgesetzt. Der bisher beste Gewichtssatz bleibt dabei erhalten.
+
+So kombiniert das Verfahren gezielte Veränderungen mit der Untersuchung anderer Gewichtskombinationen. Alle Kandidaten werden anhand derselben Seeds und derselben globalen Bewertungsgrundlage verglichen. Iterationsbudget und Abbruchregeln begrenzen den Rechenaufwand; gespeichert wird der beste innerhalb dieser Suche gefundene Gewichtssatz.
 
 <a id="gesamter-optimierungsablauf"></a>
 

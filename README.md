@@ -2378,8 +2378,7 @@ A ist beim ersten Seed günstiger, B aber im Mittel.
 Deshalb wird B bevorzugt. Die Messpunkte einer 3D-Gewichtslandschaft
 werden nach genau diesem Prinzip bewertet.
 
-<details>
-<summary>Beispiel: zwei Gewichtssätze mit denselben Seeds vergleichen</summary>
+**Beispiel: zwei Gewichtssätze mit denselben Seeds vergleichen**
 
 Jeder Zweig ist ein vollständiger Lauf. Seine Kosten gehen nur in den
 Mittelwert seines Gewichtssatzes ein.
@@ -2403,8 +2402,6 @@ flowchart LR
     B1 --> M2["Mittlere globale Bewertungszahl<br/>für Gewichtssatz 2"]
     B2 --> M2
 ```
-
-</details>
 
 <a id="4-gewichtssatz-anhand-der-mittleren-produktionsergebnisse-auswählen"></a>
 
@@ -2442,8 +2439,7 @@ Nach einer Rücksetzung auf `0.4` entstehen die breiteren Kandidaten
 **in der nächsten Iteration**. Der Abbruchzähler läuft dabei weiter,
 damit erfolglose Rücksetzungen die Suche nicht endlos verlängern.
 
-<details>
-<summary>Beispielverlauf: Verbesserung, breiteres Weitersuchen und Abbruch</summary>
+**Beispielverlauf: Verbesserung, breiteres Weitersuchen und Abbruch**
 
 Dieser illustrative Verlauf verwendet mehr als zwei Iterationen.
 Er ist keine Messung des aktuellen Weblaufs:
@@ -2483,8 +2479,6 @@ flowchart TB
     style Grenze fill:transparent,stroke-width:2px
 ```
 
-</details>
-
 #### Gewichte speichern und Steuerungen vergleichen
 
 Zurückgegeben werden `best_weights` und `best_mean_global_cost`.
@@ -2508,8 +2502,7 @@ Nach der Fabrikauswahl startet **„Gewichtsoptimierung starten“** die Suche
 mit einem parallelen CPU-Prozesspool. Es läuft dabei keine Fabrikvisualisierung.
 Layout und Code sollten während eines Laufs nicht verändert werden.
 
-<details>
-<summary>Aktuelle Suchparameter und Umfang eines Laufs</summary>
+**Aktuelle Suchparameter und Umfang eines Laufs**
 
 ##### Suchparameter
 
@@ -2533,10 +2526,7 @@ Iteration geprüft. Mit den zwei Baseline-Läufen sind das höchstens
 Der spätere gemeinsame Steuerungsvergleich umfasst separat 40 Läufe.
 Der unten dokumentierte frühere Heuristikbenchmark umfasste 15 Läufe.
 
-</details>
-
-<details>
-<summary>Produktionskennzahlen und globale Kosten im Einzelnen</summary>
+**Produktionskennzahlen und globale Kosten im Einzelnen**
 
 ##### Produktionskennzahlen
 
@@ -2601,10 +2591,7 @@ Ein höheres globales Gewicht verstärkt den Einfluss der Kennzahl.
 Steigt nur die Ausschussquote um `0.1`, steigt die Bewertungszahl bei
 Gewicht `4.0` um `0.4`.
 
-</details>
-
-<details>
-<summary>Code-Aufrufe, Prozesspool und Fortschrittsanzeige</summary>
+**Code-Aufrufe, Prozesspool und Fortschrittsanzeige**
 
 <a id="beteiligte-dateien"></a>
 <a id="technische-einbindung-modellladen-worker-thread-und-fortschrittsanzeige"></a>
@@ -2708,10 +2695,7 @@ Weitere Laufzeitmessungen stehen unter
 `optimize_iteratively().evaluations` enthält nur die erste beste Bewertung
 und spätere Verbesserungen. Die Oberfläche zeigt dagegen alle geprüften Sätze.
 
-</details>
-
-<details>
-<summary>Historisch: separater Vergleich nur zwischen Heuristik und Zufall</summary>
+**Historisch: separater Vergleich nur zwischen Heuristik und Zufall**
 
 <a id="5-gefundenen-gewichtssatz-mit-standardheuristik-und-zufall-vergleichen"></a>
 
@@ -2741,8 +2725,6 @@ Jede dieser Steuerungen wird einmal pro Test-Seed aus
   mittlere Bewertungszahl. Diagramme zeigen einzelne Test-Seeds in Eingabereihenfolge.
 - **Urteil:** Der kleinere Kostenmittelwert ist besser. Erst hier zeigt sich,
   ob `Heuristic (optimized)` die anderen auf diesen Testfällen übertrifft.
-
-</details>
 
 ## SimulationExecution: Simulationsläufe ausführen
 
@@ -3877,8 +3859,7 @@ und alle Puffer. Die Fabriksimulationen laufen in getrennten CPU-Worker-Prozesse
    Jede Gruppe hat einen Eintrag je angesprochenem Worker,
    in der Reihenfolge der übergebenen Worker-Nummern.
 
-   <details>
-   <summary>Visualisierung: ein step()-Aufruf mit vier Workern</summary>
+   **Visualisierung: ein step()-Aufruf mit vier Workern**
 
    Die äußere Methode ist `vector_env.step(indizes, worker_nummern)`.
    Daraus wird im jeweiligen Worker ein eigenes `env.step(index)`.
@@ -3912,8 +3893,6 @@ und alle Puffer. Die Fabriksimulationen laufen in getrennten CPU-Worker-Prozesse
        V-->>C: Beobachtungen, Rewards, terminated, truncated, infos
        Note over C,V: Jede Gruppe hat einen Eintrag pro Worker
    ```
-
-   </details>
 
    Aus jedem Schritt entsteht ein Erfahrungseintrag mit
    `obs`, `act`, `rew`, Endflags und `info`.
@@ -4022,8 +4001,7 @@ und alle Puffer. Die Fabriksimulationen laufen in getrennten CPU-Worker-Prozesse
    Für den nächsten Minibatch werden bereits die aktualisierten Gewichte verwendet.
    Schritte 5 und 6 wiederholen sich, bis die Sammlung einmal verarbeitet ist.
 
-   <details>
-   <summary>Mathematische Details zu Gradienten und Adam</summary>
+   **Mathematische Details zu Gradienten und Adam**
 
    Wir betrachten nur einen Netzparameter `w`, also ein Gewicht oder einen Bias.
    `L` bezeichnet den gemeinsamen Loss des Minibatches.
@@ -4101,8 +4079,6 @@ und alle Puffer. Die Fabriksimulationen laufen in getrennten CPU-Worker-Prozesse
    Das garantiert nicht, dass der gemessene Loss nach jedem einzelnen Update
    sinkt oder jede einzelne zuvor gewählte Aktion wahrscheinlicher wird.
 
-   </details>
-
    <a id="wiederholungen-innerhalb-der-abfolge"></a>
 
 7. **Trainer → Puffer: Platz für die nächste Sammlung freigeben.**
@@ -4174,8 +4150,7 @@ Der letzte vollständige Checkpoint bleibt erhalten.
 Das übrige Port- und Sitzungsverhalten erklärt
 [Optimierung mit Webinterface](#optimierung-mit-webinterface).
 
-<details>
-<summary>Interne Trainingsbefehle und Parameter für eigene Versuche</summary>
+**Interne Trainingsbefehle und Parameter für eigene Versuche**
 
 Diese Befehle sind für eigene Versuche gedacht. Sie sind keine weiteren
 öffentlichen Startprogramme. Ihre Standardwerte unterscheiden sich vom Webprofil.
@@ -4219,8 +4194,6 @@ bei Bedarf, aber nicht unbegrenzt. Vor einem langen Lauf Speicher, Kühlung und
 Energiespareinstellungen prüfen. Laufende Trainings nicht durch Paketänderungen
 oder einen zweiten Lauf im selben Ausgabeordner stören.
 
-</details>
-
 <a id="abschluss-und-gespeicherte-dateien"></a>
 
 #### Gespeicherte Dateien
@@ -4256,8 +4229,7 @@ Fortsetzen verwendet den **letzten vollständig gelernten Checkpoint**.
 Es beginnt nicht mit neuen Gewichten. Dafür werden `training_checkpoint.pt`
 und `manifest.json` desselben Laufs benötigt; `model.pt` allein reicht nicht aus.
 
-<details>
-<summary>Resume-Befehl und Bedingungen</summary>
+**Resume-Befehl und Bedingungen**
 
 Zuerst den ursprünglichen Trainer und seine Worker kontrolliert beenden.
 Dann den tatsächlichen Laufordner angeben:
@@ -4289,8 +4261,6 @@ zählt trotzdem der vollständige Trainingscheckpoint. Nach einem Neustart
 muss der Befehl erneut ausgeführt werden. Ein zunächst noch vorhandener alter
 Bericht gehört zum vorherigen Aufruf; der neue Abschlussbericht ersetzt ihn.
 Seine Laufzeit beschreibt nur diesen Aufruf (`timing_scope=current_invocation`).
-
-</details>
 
 <a id="auf-getrennten-test-seeds-vergleichen"></a>
 
@@ -4327,8 +4297,7 @@ Technische Fehler machen auch diesen Mittelwert ungültig.
 Erfolgsquote, fertige Jobs und Zeitlimits bleiben daneben sichtbar;
 Simulations-Seeds werden gleich gewichtet.
 
-<details>
-<summary>Direkten Evaluator aufrufen und stochastische Auswahl prüfen</summary>
+**Direkten Evaluator aufrufen und stochastische Auswahl prüfen**
 
 Nach beendetem Training lässt sich die interne Auswertung auch direkt starten:
 
@@ -4363,16 +4332,13 @@ nur für vollständig vorhandene, regulär beendete Gruppen. Fehlende oder
 begrenzte Läufe lassen diese Mittelwerte `null`. Teilberichte und Fehler
 bleiben erhalten; günstige Restläufe ergeben keinen vollständigen Vergleich.
 
-</details>
-
 #### Trainiertes Netz im normalen Runner einsetzen
 
 Ein fertiges Netz kann auch über die normale Simulationsschnittstelle
 eingesetzt werden. `TrainedCandidatePolicy` bietet dafür `make_decision()`;
 die Bridge fragt die Policy wie jede andere Steuerung nach Aktionen.
 
-<details>
-<summary>Python-Beispiel für die direkte Verwendung</summary>
+**Python-Beispiel für die direkte Verwendung**
 
 ```python
 from SpineML.Control.RLPolicy.Shared.TrainedPolicy import TrainedCandidatePolicy
@@ -4400,8 +4366,6 @@ Dieser Policy-Seed steuert nur ihre Zufallsfolge, nicht den Simulationszufall.
 in einem Prozesspool verwendet werden. Die Policy überwacht die gespeicherte
 Simulationszeitgrenze. Ein Lauf mit unfertigen Jobs ist kein vollständiges
 Optimierungsergebnis.
-
-</details>
 
 <a id="mitgelieferte-modelle"></a>
 <a id="mitgelieferte-modelle-und-entwicklungsstände"></a>
@@ -4452,8 +4416,7 @@ Der ebenfalls mitgelieferte ältere Stand
 
 ### Anhang: Entwicklungsgeschichte
 
-<details>
-<summary>Frühere Versuche, Fehlerbehebungen und archivierte Befehle</summary>
+**Frühere Versuche, Fehlerbehebungen und archivierte Befehle**
 
 Dieser Anhang hält die früheren Befunde nachvollziehbar.
 Für den normalen Betrieb gelten die sechs Abschnitte oben.
@@ -4729,5 +4692,3 @@ identisch mit der eigenständigen `RandomPolicy` des Steuerungsvergleichs.
 
 Der archivierte Helfer verwendete ohne Vorgabe 10.000 simulierte Stunden.
 Er ist nicht Teil des heutigen Webablaufs.
-
-</details>

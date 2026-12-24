@@ -2231,7 +2231,7 @@ zusätzlich zu den beiden Standardläufen für die festen Zeitreferenzen.
 [Grafik in Originalgröße öffnen](docs/diagrams/heuristic-weight-landscape.svg)
 · [Messdaten und Einstellungen](docs/measurements/heuristic-weight-landscape.json)
 
-**Messung vom 24. Dezember 2026:** Alle 50 Rasterläufe haben jeweils
+**Messergebnis:** Alle 50 Rasterläufe haben jeweils
 24 von 24 Jobs abgeschlossen. Die mittleren globalen Kosten der 25 Punkte
 liegen zwischen `11.8424` und `12.7984`. Die aus den Standardläufen
 abgeleitete Sicherheitsgrenze beträgt 1.572 simulierte Stunden;
@@ -4426,7 +4426,7 @@ Für den normalen Betrieb gelten die sechs Abschnitte oben.
 
 #### Fehlerbehebungen aus der Entwicklung
 
-Die folgenden Angaben dokumentieren den Stand vom **20. Dezember 2026**.
+Die folgenden Angaben dokumentieren frühere Fehlerbehebungen.
 Alte Prüfskripte sind archiviert; ihre Links zeigen auf den damaligen Quellstand.
 Sie sind keine zusätzlichen Startprogramme und keine Live-Statusanzeige.
 
@@ -4513,7 +4513,7 @@ außerhalb des Betriebsprojekts.
 
 #### Frühere Trainingsversuche und ihre Grenzen
 
-Die folgenden Versuche gehören zur Entwicklung vom Dezember 2026.
+Die folgenden Versuche gehören zur Entwicklung des Verfahrens.
 Ihre Ergebnisse sind keine aktuelle Rangfolge der Steuerungen.
 Vollständige Originalberichte bleiben im externen Dokumentationsarchiv erhalten.
 
@@ -4629,9 +4629,8 @@ müssen deshalb zusätzlich zu den Gesamtkosten berichtet werden.
 
 ##### Run 201: historischer Abschluss
 
-Der frühere Lauf `mc_201` wurde am **21. Dezember 2026 um 01:53 MEZ**
-mit 1.000 Episoden abgeschlossen: 993 regulär, sieben am Zeitlimit,
-500 Sammlungen und 12.961 Gradientenupdates.
+Der frühere Lauf `mc_201` wurde mit 1.000 Episoden abgeschlossen:
+993 regulär, sieben am Zeitlimit, 500 Sammlungen und 12.961 Gradientenupdates.
 Er verwendete Gamma 1, keine Return-Baseline, keinen Warteabzug und
 eine gespeicherte Simulationszeitgrenze von 1.622 Stunden.
 

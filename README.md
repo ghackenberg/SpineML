@@ -2998,19 +2998,6 @@ Salabim-Episoden; die Fabrik wird weiterhin in Salabim simuliert.
 Die Monte-Carlo-Steuerung nutzt die Simulationsanbindung aus `Shared` für Beobachtungen, Aktionskandidaten und Produktionsziele. Die Simulation, der ActionGenerator sowie Heuristik und
 Zufallspolicy bleiben unverändert.
 
-### Zuständigkeiten
-
-| Datei oder Bibliothek | Aufgabe |
-| --- | --- |
-| [MonteCarloPolicy.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py) | Eigener Actor für die Dict-Beobachtung, Kandidaten und Aktionsmaske. |
-| [MonteCarloModel.py](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py) | Enthält den Ablauf in `learn(total_episodes)`: Training vorbereiten, Episoden sammeln und lernen lassen, Abschlusskennzahlen zählen, Prozesse schließen. Lädt und speichert außerdem die Netzgewichte. |
-| [ReinforceTrainingComponents.py](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py) | Erstellt Lernalgorithmus, Simulationsprozesse, Episodensammler und Tianshou-Trainer. Prüft, dass nur vollständige Episoden zum Lernen verwendet werden. |
-| [train_monte_carlo.py](sources/apps/_internal/training/train_monte_carlo.py) | Liest die Trainingsparameter und bereitet Fabrikmodell und globale Bewertung vor. |
-| [monte_carlo_training.py](sources/apps/_internal/training/monte_carlo_training.py) | Bereitet das Modell vor, startet `learn()` und speichert den fertigen Netzstand. |
-| [monte_carlo_reports.py](sources/apps/_internal/training/monte_carlo_reports.py) | Schreibt das zum Laden benötigte Manifest und den Abschlussbericht. |
-| [Shared](sources/SpineML/Control/RLPolicy/Shared) | Gemeinsame Kandidatenauswahl, Beobachtungsencoder, Reward, Gymnasium-Umgebung und Einsatz trainierter Netze. |
-| [Tianshou `Reinforce`](https://tianshou.org/en/stable/03_api/algorithm/modelfree/reinforce.html) und [`OnPolicyTrainer`](https://tianshou.org/en/stable/03_api/trainer.html) | Fertige Return-Berechnung, Policy-Gradient-Lernregel und Trainingssteuerung. |
-
 ### Was lernt REINFORCE?
 
 REINFORCE ist **modellfreier Monte-Carlo-Policy-Gradient** und lernt

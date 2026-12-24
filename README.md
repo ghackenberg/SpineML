@@ -3190,13 +3190,13 @@ Aufbau, erlaubt aber `current_object_id=None` und eine leere Kandidatenliste.
 Die Kandidatenmaske enthält dann nur Nullen. Aus dieser Eingabe darf keine
 neue Aktion gewählt werden.
 
-Gymnasium-`spaces` beschreiben Form, Datentyp und Zahlenbereich der
-fertigen Eingabe. Sie kodieren die Daten nicht selbst.
-`network_schema` ordnet den Tabellen ihre Masken und ID-Verbindungen zu;
-es enthält keine aktuellen Zustandswerte.
-
-<details>
-<summary>Technische Details: Felder, Tabellen, Zahlenkodierung und Eingabegrößen</summary>
+| Baustein | Aufgabe |
+| --- | --- |
+| `ObservationSchema.py` | Beschreibt die Felder und ihre Umrechnung: Zahlen, Wahrheitswerte, Kategorien, IDs und erlaubte fehlende Werte. |
+| `RLObservationEncoder` | Prüft die Anfrage, ordnet die Daten den Tabellen zu und lässt Kontext, Tabellenzeilen und Kandidaten kodieren. |
+| `FieldEncoder` | Rechnet die einzelnen Felder in Zahlen um. `_write()` bearbeitet auch Unterfelder. |
+| Gymnasium-`spaces` | Beschreiben die fertige Eingabe: ihre Form, ihren Datentyp und den erlaubten Zahlenbereich. Sie rechnen die Daten nicht selbst um. |
+| `network_schema` | Beschreibt, welche Maske zu welcher Tabelle gehört und welche ID-Spalten zusammenpassen. Aktuelle Zustandswerte stehen nicht darin. |
 
 #### Gemeinsame Feldbeschreibung statt ausgewählter Merkmale
 
@@ -3251,6 +3251,11 @@ Beim Speichern muss die Beschreibung als JSON darstellbar sein. Deshalb
 werden `float` und `bool` als Textnamen gespeichert und Tupel als Listen.
 Die übrige Dictionary-Struktur bleibt erhalten. Beim Laden werden Felder,
 Datentypen und Reihenfolge mit der erwarteten Beschreibung verglichen.
+Die frühere Beschreibung mit `{"kind": ...}` sowie Funktionen wie `record()`
+oder `enum()` wird nicht mehr als aktuelles Format akzeptiert.
+Diese andere Schreibweise der Beschreibung allein ändert weder die
+Zahlenkodierung noch den Netzaufbau.
+
 `observation_schema()` beschreibt nur die drei Eingabegruppen `context`,
 `entities` und `candidates` mit ihren Masken. Die Felder einer Tabelle gelten
 für jede ihrer Zeilen. Erklärtexte und Prüfregeln sind keine zusätzlichen
@@ -3269,51 +3274,77 @@ Schema gepflegt werden. Neue Daten werden nicht automatisch übernommen.
 
 #### Entitäten, aktuelles Objekt und Aktionen
 
-`entities` enthält Tabellen für laufende Objekte, Stores und Rest-Routen
-sowie die Konfigurationen von Produkten, Werkzeugen, Operationen, Maschinen,
-Korridoren, Layouts, Aufträgen und Szenarien.
+**Entitäten** sind hier die Dinge und Datensätze, die das Netz betrachtet.
+Unter `entities` stehen getrennte Tabellen für laufende Objekte, Stores und
+Rest-Routen. Dazu kommen die Konfigurationen von Produkten, Werkzeugen,
+Operationen, Maschinen, Korridoren, Layouts, Aufträgen und Szenarien.
 
-Die Daten behalten ihre Bedeutung: Die erlaubten Werkzeuge einer Maschine
-sind nicht nur das gerade montierte Werkzeug. Produktzustand und Qualität
-bleiben getrennt; ein poliertes Teil kann beispielsweise defekt sein.
-Jobs enthalten ihre tatsächlichen Zähler `defect_count`, `rework_count`
-und `scrap_count`.
+Eine Angabe behält dabei ihre Bedeutung. Die Liste der erlaubten Werkzeuge
+einer Maschine bleibt diese Liste. Sie wird nicht durch das gerade montierte
+Werkzeug ersetzt. Ebenso sind Produktzustand und Qualität getrennt:
+Ein poliertes Teil kann gleichzeitig defekt sein.
 
-Der ActionGenerator stellt die noch möglichen Bearbeitungswege unter
-`remaining_routes_by_job_id` bereit. Der Encoder schreibt jede Rest-Route
-einmal in `entities["routes"]`, mit Job-ID, Operationsfolge, Maschinenfolge
-und zwei Zählern:
+Jobs und ihre Zusammenfassungen enthalten die tatsächlichen Zähler aus dem
+Job: `defect_count`, `rework_count` und `scrap_count` für Defekte, Nacharbeit
+und Ausschuss. Die beiden Restanzahlen stehen dagegen **nur an einer Route**:
 
-- `remaining_operation_count`: Anzahl Operationen dieser Folge.
-- `remaining_machine_count`: Anzahl Maschineneinsätze.
-  Zwei Operationen auf derselben Maschine zählen als zwei Einsätze.
+- `remaining_operation_count`: so viele Operationen enthält diese Rest-Route.
+- `remaining_machine_count`: so viele Maschineneinsätze enthält diese Folge.
+  Zwei Operationen auf derselben Maschine zählen als zwei Einsätze, nicht als
+  eine unterschiedliche Maschine.
 
-Diese Zähler stehen nur bei den Routen; unterschiedliche Wege behalten
-ihre eigenen Werte. Es wird kein zusätzlicher gemeinsamer Restwert am
-Job, Roboter oder in den Store-Zusammenfassungen erzeugt.
-Der Encoder sucht keinen besten Weg aus.
+Eine Rest-Route ist ein möglicher weiterer Weg des Jobs durch Operationen
+und Maschinen. Unterschiedliche Wege behalten ihre eigenen Anzahlen.
+Hat eine Route zwei Operationen und eine andere vier, werden beide Werte
+getrennt gespeichert. Die Kapazität der jeweiligen Fabrik muss diese Folgen
+aufnehmen können. Es gibt dafür keinen zusätzlichen gemeinsamen Restwert
+am Job, am Roboter, an der Maschine oder in einer Jobzusammenfassung.
 
-Für die bereitgestellten Routen gilt:
+Der ActionGenerator bereitet die Wege vor der Auswahl auf. Sie stehen im
+Snapshot unter `remaining_routes_by_job_id`. Der Encoder übernimmt sie in
+`entities["routes"]`, jeweils mit Job-ID, Operationsfolge, Maschinenfolge
+und den beiden Restanzahlen. Er sucht keinen besten Weg aus.
 
-- Sie werden für den aktuellen Snapshot aufbereitet. Routensuche und
-  Ablageaktionen teilen sich dabei ihre Suchergebnisse.
-- Eine laufende Bearbeitung gehört bis zu ihrem Abschluss zur Restfolge.
-  Eine schon gewählte nächste Operation oder Maschine wird berücksichtigt.
-- Ein Weg muss zu Layout, Maschinentyp und Werkzeug passen.
-  Ob Kapazität und Verfügbarkeit eine konkrete Aktion jetzt erlauben,
-  prüft weiterhin der ActionGenerator.
-- Die normale Suche betrachtet endliche Folgen ohne wiederholten Produktzustand.
-  Ausdrücklich gewählte Nacharbeit beginnt dagegen beim Eingangsprodukt
-  der Operation, bei der der Defekt entstanden ist.
+**Jede Route steht dort einmal je aktueller Netzeingabe.** Das bedeutet nicht,
+dass alle Routen nur am Simulationsanfang berechnet werden. Für einen neuen
+Snapshot wird der aktuelle Zustand erneut aufbereitet. Die vollständigen
+Folgen werden nicht zusätzlich in jede Jobzusammenfassung oder Storezeile
+kopiert.
 
-`context.current_object_id` verweist auf die passende Zeile in `objects`;
-der Kontext enthält keine zusätzliche Kopie des Jobs oder Roboters.
-Store-IDs verbinden wiederholte Storeangaben mit derselben Storezeile.
-Vorgemerkte Aktionen behalten Zielobjekt und Payload.
+Für die Routen gelten außerdem diese Regeln:
 
-Ein Kandidat enthält nur die Payload-Felder seiner konkreten Aktion.
-Die Konfiguration beschreibt grundsätzlich mögliche Abläufe,
-ersetzt aber nicht die Prüfung der aktuell gültigen Aktionen.
+- Die Routensuche und die Erzeugung von Ablageaktionen teilen sich ihre
+  Ergebnisse innerhalb desselben Snapshots. Die Prüfungen auf Kapazität und
+  Verfügbarkeit bleiben dabei erhalten.
+- Eine laufende Bearbeitung gehört bis zu ihrem tatsächlichen Abschluss
+  noch zur verbleibenden Folge. Eine schon gewählte nächste Operation oder
+  Maschine wird berücksichtigt.
+- Ein Weg muss zu Layout, Maschinentyp und Werkzeug passen. Das sagt noch
+  nicht, dass die Maschinen und Puffer gerade frei sind. Ob eine konkrete
+  Aktion jetzt möglich ist, prüft weiterhin der ActionGenerator.
+- Die normale Suche betrachtet endliche Folgen, in denen sich ein
+  Produktzustand nicht wiederholt. Eine ausdrücklich gewählte Nacharbeit
+  wird getrennt aufgebaut: Ausgangspunkt ist das Eingangsprodukt der
+  Operation, bei der der Defekt entstanden ist.
+
+Diese Daten liegen schon vor der Policy-Auswahl bereit. Sie werden nicht
+erst von der Heuristik berechnet. Deren bisherige Bewertungsformeln lesen
+die beiden Restanzahlen nicht. Ihre Gewichte und Formeln werden durch diese
+Bereitstellung der Daten nicht geändert.
+
+Listen und Unterfelder bleiben nach ihrem Schema zugeordnet. Wiederholte
+Storebeschreibungen verweisen über dieselbe Store-ID auf dieselbe
+Storezeile. Vorgemerkte Aktionen behalten ihr Zielobjekt und ihren Payload.
+
+`context` enthält keine zweite, von Hand zusammengestellte Kopie des
+aktuellen Jobs oder Roboters. Stattdessen verweist `current_object_id` auf
+die passende Zeile in `objects`.
+
+Auch ein Kandidat enthält nur seine tatsächlich gelieferten Payload-Felder.
+Ein fehlendes Feld ist nicht dasselbe wie `None` und nicht dasselbe wie eine
+noch am Job gespeicherte Route. Die Konfiguration zeigt grundsätzlich
+vorhandene Möglichkeiten. Sie ersetzt nicht die Prüfung, welche Aktionen
+im aktuellen Zustand tatsächlich möglich sind.
 
 #### Zahlen, fehlende Werte und Masken
 
@@ -3380,8 +3411,12 @@ Für größere Daten gelten feste Regeln:
 - Bei `members_from` gibt es einen `0`/`1`-Platz je möglicher ID. Es zählt nur,
   ob die ID enthalten ist. Reihenfolge und Wiederholungen spielen keine Rolle.
 
-Fehlt ein Pflichtfeld oder ist `None` dort verboten, meldet der Encoder
-einen Fehler mit dem betroffenen Feldnamen.
+Standardmäßig muss ein Feld vorhanden sein und darf nicht `None` sein.
+`allow_missing=True` erlaubt ein fehlendes Feld. `allow_none=True` erlaubt
+ein vorhandenes Feld mit `None`. Ein noch nicht gesetzter Terminstatus oder
+eine noch nicht gewählte Maschine kann so ausdrücklich `None` sein.
+Fehlt dagegen ein Pflichtfeld oder ist `None` dort verboten, meldet der
+Encoder einen Fehler mit dem betroffenen Feldnamen.
 
 So bleiben vier Fälle unterscheidbar: **Feld fehlt, Wert ist `None`, Wert
 ist `False` und Zahlenwert ist `0`**. Bei Aktionen sind nur die Payload-Felder
@@ -3400,7 +3435,9 @@ Store bleibt eine echte Storezeile mit Belegung `0`; er ist kein Auffüllplatz.
 
 Die Kapazitäten werden aus der Fabrikkonfiguration und dem Produktionsfall
 ermittelt und für das Netz gespeichert. `max_routes` ist die Kapazität der
-gesamten Routentabelle; `max_route_steps` begrenzt die Länge einer einzelnen Folge.
+gesamten Routentabelle. `max_route_steps` begrenzt die Länge einer einzelnen
+Folge. Unbekannte IDs oder zu viele Einträge werden nicht abgeschnitten,
+sondern als Fehler gemeldet.
 
 Sind in einer Konfiguration keine entsprechenden Objekte oder Routen
 vorhanden, darf ihre Kapazität `0` sein. Es wird kein Ersatzobjekt angelegt,
@@ -3497,8 +3534,10 @@ so aus. Die restlichen 33 Plätze sind keine auswählbaren Aktionen:
 np.array([1, 1, 1, 1] + [0] * 33, dtype=np.int8)
 ```
 
-Die Kandidatenmaske beschreibt hier das Angebot der Simulation.
-Die zusätzliche Wartemaske des Netzes wird erst bei der Auswahl angewandt.
+Eine angebotene Warteaktion ist ein echter Kandidat mit Maske `1`, auch
+wenn ihr Payload keine einzelnen Werte braucht. Ein leerer Store bleibt
+ebenfalls eine echte Zeile. Die Maske bezeichnet also ganze Zeilen;
+`present` und `known` beschreiben einzelne Felder darin.
 
 Ein Feld kann mehrere Zahlenspalten brauchen. Deshalb ist die Spaltenzahl
 nicht einfach die Zahl der Feldnamen. Eine Route in Example 5 darf höchstens
@@ -3547,8 +3586,6 @@ for index, name in enumerate(encoder.field_names["tools"]):
     print(index, name)
 ```
 
-</details>
-
 <a id="netz-und-gespeicherte-modelle"></a>
 
 #### Von den NumPy-Arrays zum Monte-Carlo-Actor
@@ -3579,6 +3616,12 @@ Entitätszeilen. Zeilenmasken schließen Auffüllplätze aus der Zusammenfassung
 Am Ende bekommt jeder Kandidatenplatz einen **Logit**, also einen gelernten
 Auswahlwert. Das ist noch keine Wahrscheinlichkeit. Ungültige Plätze
 erhalten `-inf` und damit bei der Auswahl keine Wahrscheinlichkeit.
+
+Der gewählte Index reicht aus, um die ursprüngliche Aktion wiederzufinden.
+Es muss kein Zahlenvektor zurück in einen Payload übersetzt werden.
+Liefert das Netz etwa `2`, verwendet `RLSimulationPolicy` die noch vorhandene
+Aktion `available_actions[2]` mit ihrem vollständigen Payload.
+Das ist die dritte Aktion **dieser Anfrage**, keine dauerhafte Aktionsklasse.
 
 Wie aus den Logits ausgewählte Indizes und später Gewichtsupdates entstehen,
 zeigt der folgende [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).

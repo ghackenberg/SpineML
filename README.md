@@ -3000,34 +3000,17 @@ Zufallspolicy bleiben unverändert.
 
 ### Was lernt REINFORCE?
 
-REINFORCE ist **modellfreier Monte-Carlo-Policy-Gradient** und lernt
-**on-policy**: Der Actor lernt direkt die Auswahlwahrscheinlichkeiten der
-Aktionen aus vollständigen neuen Episoden. Eine Episode ist ein Simulationslauf
-bis zum regulären Ende oder einem Sicherheitslimit.
+REINFORCE ist ein **modellfreies Monte-Carlo-Policy-Gradient-Verfahren**.
+Das Actor-Netz lernt, mit welcher Wahrscheinlichkeit es die angebotenen
+Aktionen auswählen soll. Dazu werden vollständige Episoden in Salabim
+gesammelt. Eine Episode ist ein Simulationslauf bis zum regulären Ende
+oder einem Sicherheitslimit.
 
-Das ist **keine Monte-Carlo-Q-Control** mit Q-Schätzung, Policy Evaluation,
-Policy Improvement und Epsilon-Greedy. Es gibt keinen Critic, keine Q-Targets
-und kein erneutes Lernen aus alten Replay-Episoden.
-
-Die folgenden Standarddarstellungen verwenden `gamma=1.0`, wie auch das
-gespeicherte Modell MC201. Für getrennte Entwicklungsversuche ist Gamma nun
-über `--gamma` einstellbar. Der [kontrollierte Gamma-Vergleich](#historische-trainingsversuche)
-beschreibt identische Startgewichte, getrennte Entwicklungs-Seeds und die
-Prüfung beider Auswahlmodi. Ein kurzer Vorversuch ist kein Nachweis besserer Endqualität.
-
-Für einen getrennten Versuch mit `gamma=1` gibt es außerdem eine optionale
-[Return-Lernbaseline](#historische-trainingsversuche). Sie vergleicht den
-Return mit dem Mittelwert früherer Trainingsepisoden; sie ändert weder die
-Produktionsbelohnung noch die Heuristik-Zeitreferenzen. Standard und MC201
-verwenden weiterhin `--baseline-mode none`.
-
-Ein weiterer, standardmäßig ausgeschalteter Versuch ist der
-[Reward-Abzug bei freiwilligem Warten](#historische-trainingsversuche):
-`--voluntary-wait-penalty` bestraft eine gewählte Warteaktion nur, wenn
-zugleich ein gültiger Nicht-Warten-Kandidat angeboten wird. Warten bleibt
-erlaubt. Im [progressiven Modus](#historische-trainingsversuche)
-steigt der Abzug bei wiederholtem freiwilligem Warten desselben Objekts
-bis zu einer Obergrenze. Dieser Abzug ändert den Trainingsreward, nicht die globalen Kosten.
+Nach der Sammlung berechnet REINFORCE die Returns aus den erhaltenen
+Belohnungen und passt mit Adam die Netzgewichte an. Danach werden neue
+Episoden mit dem aktualisierten Netz gesammelt. Das heißt **on-policy**:
+Jede Lernphase verwendet neue Episoden, die mit dem aktuellen Netz
+gesammelt wurden.
 
 ```mermaid
 flowchart TD
@@ -3046,8 +3029,8 @@ endet regulär oder durch ein Sicherheitslimit. Ihre Endbelohnung ist **nicht**
 die unmittelbare Belohnung jeder vorherigen Aktion, sondern deren später
 berechneter Return.
 
-Im Training gibt es keine zusätzliche Epsilon-Greedy-Regel: Es wird aus den
-Actor-Wahrscheinlichkeiten gezogen. Erst bei der
+Beim Sammeln wählt der Actor die Aktionen zufällig entsprechend seinen
+Auswahlwahrscheinlichkeiten. Bei der
 [späteren Auswertung](#auf-getrennten-test-seeds-vergleichen) wird standardmäßig
 die Aktion mit der höchsten Wahrscheinlichkeit gewählt. Unser
 `GrowingVectorReplayBuffer` erweitert Tianshous Puffer bei Bedarf und enthält

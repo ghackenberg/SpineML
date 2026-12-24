@@ -1,0 +1,2337 @@
+{
+  "status": "completed",
+  "started_utc": "2026-12-24T12:23:06.120756+00:00",
+  "source_commit": "04c4c7a14466e1a56fedbcd0611abeeb193913b8",
+  "model_file": "sources/simulationexamples/example_5.py",
+  "model_sha256": "ad6c06087b0b6e05acd06922c235f14a27222385a049e4874c8232c535548bdb",
+  "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "axes": {
+    "x": "place_short_transport_time_weight",
+    "y": "target_store_free_capacity_weight",
+    "values": [
+      0.05,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ]
+  },
+  "seeds": [
+    1,
+    2
+  ],
+  "default_local_weights": {
+    "complete_job_weight": 1.0,
+    "wait_action_weight": 0.1,
+    "queue_priority_weight": 0.4,
+    "pick_source_storage_time_weight": 0.1,
+    "pick_short_transport_time_weight": 0.3,
+    "machine_pick_operation_duration_weight": 0.15,
+    "machine_pick_tool_match_weight": 0.15,
+    "machine_pick_tool_reserve_weight": 0.1,
+    "target_store_free_capacity_weight": 0.2,
+    "place_target_storage_time_weight": 0.15,
+    "place_short_transport_time_weight": 0.25,
+    "place_machine_queue_length_weight": 0.25,
+    "place_operation_duration_weight": 0.15,
+    "release_edd_weight": 0.7,
+    "release_average_route_duration_weight": 0.3,
+    "defect_recovery_machine_queue_length_weight": 0.3,
+    "defect_recovery_transport_time_weight": 0.2,
+    "defect_recovery_tool_match_weight": 0.2,
+    "defect_recovery_tool_reserve_weight": 0.2,
+    "product_downgrade_defect_severity_weight": 0.5,
+    "wait_defect_job_weight": 0.2,
+    "deadline_reached_downgrade_bonus_weight": 0.5,
+    "deadline_missed_wait_penalty_weight": 0.2,
+    "rework_defect_machine_deadline_penalty_weight": 0.5,
+    "rework_alternative_machine_deadline_penalty_weight": 0.5
+  },
+  "global_weights": {
+    "makespan": 5.0,
+    "total_tardiness": 4.0,
+    "total_transport_time": 1.0,
+    "tool_change_time": 1.0,
+    "rework_job_penalty": 3.0,
+    "scrap_job_penalty": 4.0,
+    "downgrade_job_penalty": 3.0
+  },
+  "workers": 8,
+  "wall_clock_budget_seconds": 1200,
+  "baseline_runs": [
+    {
+      "kind": "baseline",
+      "seed": 2,
+      "x": null,
+      "y": null,
+      "status": "completed",
+      "metrics": {
+        "makespan": 747.6112310666186,
+        "total_tardiness": 7011.266103591343,
+        "total_transport_time": 859.7953824296928,
+        "tool_change_time": 116.12817757796157,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 749.0,
+        "elapsed_seconds": 101.73526499999934,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 101.73772650000137
+    },
+    {
+      "kind": "baseline",
+      "seed": 1,
+      "x": null,
+      "y": null,
+      "status": "completed",
+      "metrics": {
+        "makespan": 784.576423892334,
+        "total_tardiness": 7842.034375013562,
+        "total_transport_time": 913.8372663136322,
+        "tool_change_time": 96.92983589519568,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 7
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 786.0,
+        "elapsed_seconds": 123.51198290000139,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 123.51536640000086
+    }
+  ],
+  "runs": [
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.25,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 725.3930993420403,
+        "total_tardiness": 6562.8167861406055,
+        "total_transport_time": 847.1630497748149,
+        "tool_change_time": 99.93216140117238,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 727.0,
+        "elapsed_seconds": 113.21803059999911,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 113.22111469999982,
+      "global_cost": 11.745794370747499
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.75,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 717.5862502835045,
+        "total_tardiness": 6673.355149812897,
+        "total_transport_time": 852.2125210919819,
+        "tool_change_time": 109.16311330880873,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 719.0,
+        "elapsed_seconds": 126.18677560000106,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 126.19040040000073,
+      "global_cost": 11.72172405711569
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.5,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 769.6308155772596,
+        "total_tardiness": 7585.072941018499,
+        "total_transport_time": 911.4531172127931,
+        "tool_change_time": 113.89991674568117,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 771.0,
+        "elapsed_seconds": 148.06905189999998,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 148.07153650000146,
+      "global_cost": 12.288717239206944
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.5,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 776.1049311465293,
+        "total_tardiness": 6820.067155219041,
+        "total_transport_time": 818.2789454466957,
+        "tool_change_time": 86.75620125962382,
+        "rework_job_count": 0,
+        "scrap_job_count": 10,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 12,
+        "total_defect_count": 12,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 778.0,
+        "elapsed_seconds": 150.3459739000009,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 150.34939490000033,
+      "global_cost": 12.39240479593631
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.05,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 819.6902222705045,
+        "total_tardiness": 8084.6656807459585,
+        "total_transport_time": 929.0237714426539,
+        "tool_change_time": 108.65510276965698,
+        "rework_job_count": 0,
+        "scrap_job_count": 9,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 821.0,
+        "elapsed_seconds": 164.8693914000014,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 164.87284700000055,
+      "global_cost": 13.396762993815496
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.75,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 786.3212772615244,
+        "total_tardiness": 7982.876574520837,
+        "total_transport_time": 928.2221353141991,
+        "tool_change_time": 100.67501351226039,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 788.0,
+        "elapsed_seconds": 169.69552100000146,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 169.69949259999885,
+      "global_cost": 12.50667238840707
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.25,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 804.3516690798695,
+        "total_tardiness": 7932.451977588416,
+        "total_transport_time": 925.8762850688352,
+        "tool_change_time": 98.58757096237835,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 7
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 806.0,
+        "elapsed_seconds": 170.22581530000025,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 170.2286466000005,
+      "global_cost": 12.533284118306872
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.05,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 771.5458691905806,
+        "total_tardiness": 7857.469387155002,
+        "total_transport_time": 894.2643886721851,
+        "tool_change_time": 116.17864208138155,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 4
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 773.0,
+        "elapsed_seconds": 171.48487260000002,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 171.48801289999938,
+      "global_cost": 12.199937154214352
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 1.0,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 717.5862502835045,
+        "total_tardiness": 6673.355149812897,
+        "total_transport_time": 852.2125210919819,
+        "tool_change_time": 109.16311330880873,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 719.0,
+        "elapsed_seconds": 108.94516029999977,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 108.95101550000072,
+      "global_cost": 11.72172405711569
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 1.0,
+      "y": 0.05,
+      "status": "completed",
+      "metrics": {
+        "makespan": 786.3212772615244,
+        "total_tardiness": 7982.876574520837,
+        "total_transport_time": 928.2221353141991,
+        "tool_change_time": 100.67501351226039,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 788.0,
+        "elapsed_seconds": 158.47990150000078,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 158.4878418999997,
+      "global_cost": 12.50667238840707
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.25,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 747.6112310666186,
+        "total_tardiness": 7011.266103591343,
+        "total_transport_time": 859.7953824296928,
+        "tool_change_time": 116.12817757796157,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 749.0,
+        "elapsed_seconds": 124.93199540000023,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 124.93601380000109,
+      "global_cost": 12.29861720181648
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.5,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 699.1750259886101,
+        "total_tardiness": 6708.883001524602,
+        "total_transport_time": 886.3610006945438,
+        "tool_change_time": 131.7708042751216,
+        "rework_job_count": 0,
+        "scrap_job_count": 7,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 701.0,
+        "elapsed_seconds": 125.6736587000014,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 125.67744420000054,
+      "global_cost": 11.829757545992575
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.05,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 811.3548781202655,
+        "total_tardiness": 8044.178716041263,
+        "total_transport_time": 931.9480929836935,
+        "tool_change_time": 104.77739437921633,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 813.0,
+        "elapsed_seconds": 152.4330785000002,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 152.44226420000086,
+      "global_cost": 12.454118816792219
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.25,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 774.9517664552353,
+        "total_tardiness": 7762.310235054519,
+        "total_transport_time": 913.3115470437341,
+        "tool_change_time": 102.79352278803341,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 7
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 776.0,
+        "elapsed_seconds": 138.23405840000123,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 138.27146679999896,
+      "global_cost": 12.275077154474763
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.05,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 760.9574861846376,
+        "total_tardiness": 7910.296992665896,
+        "total_transport_time": 902.8177483964399,
+        "tool_change_time": 95.18777051438292,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 762.0,
+        "elapsed_seconds": 161.76932769999985,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 161.77858509999896,
+      "global_cost": 12.596885140083243
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.5,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 745.8226898055515,
+        "total_tardiness": 7775.270883337141,
+        "total_transport_time": 936.2906384994405,
+        "tool_change_time": 110.81528928643294,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 17,
+        "total_defect_count": 7,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 747.0,
+        "elapsed_seconds": 150.94603499999903,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 150.95036889999938,
+      "global_cost": 12.109823284988062
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.75,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 746.537634413292,
+        "total_tardiness": 7462.412908543668,
+        "total_transport_time": 896.4365396784713,
+        "tool_change_time": 113.27184398816317,
+        "rework_job_count": 0,
+        "scrap_job_count": 3,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 748.0,
+        "elapsed_seconds": 123.25953459999982,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 123.26975419999872,
+      "global_cost": 12.215769869015388
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.75,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 776.1049311465293,
+        "total_tardiness": 6820.067155219041,
+        "total_transport_time": 818.2789454466957,
+        "tool_change_time": 86.75620125962382,
+        "rework_job_count": 0,
+        "scrap_job_count": 10,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 12,
+        "total_defect_count": 12,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 778.0,
+        "elapsed_seconds": 128.38566229999924,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 128.3968380999995,
+      "global_cost": 12.39240479593631
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 1.0,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 717.5862502835045,
+        "total_tardiness": 6673.355149812897,
+        "total_transport_time": 852.2125210919819,
+        "tool_change_time": 109.16311330880873,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 719.0,
+        "elapsed_seconds": 108.80832379999993,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 108.81559829999969,
+      "global_cost": 11.72172405711569
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 1.0,
+      "y": 0.25,
+      "status": "completed",
+      "metrics": {
+        "makespan": 786.3212772615244,
+        "total_tardiness": 7982.876574520837,
+        "total_transport_time": 928.2221353141991,
+        "tool_change_time": 100.67501351226039,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 788.0,
+        "elapsed_seconds": 129.30361850000008,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 129.3114170000008,
+      "global_cost": 12.50667238840707
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.25,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 709.7197871305495,
+        "total_tardiness": 7415.063308205386,
+        "total_transport_time": 913.7151612231316,
+        "tool_change_time": 108.72712078834113,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 17,
+        "total_defect_count": 7,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 711.0,
+        "elapsed_seconds": 112.88999259999946,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 112.89863909999985,
+      "global_cost": 11.593460102310681
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.25,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 719.9554787630427,
+        "total_tardiness": 7033.822369822314,
+        "total_transport_time": 854.3602819832985,
+        "tool_change_time": 125.71627294388472,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 721.0,
+        "elapsed_seconds": 104.25453109999944,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 104.2624923000003,
+      "global_cost": 12.214143330895862
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.05,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 811.3548781202655,
+        "total_tardiness": 8044.178716041263,
+        "total_transport_time": 931.9480929836935,
+        "tool_change_time": 104.77739437921633,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 813.0,
+        "elapsed_seconds": 131.25444889999926,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 131.25925769999958,
+      "global_cost": 12.454118816792219
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.05,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 760.9574861846376,
+        "total_tardiness": 7910.296992665896,
+        "total_transport_time": 902.8177483964399,
+        "tool_change_time": 95.18777051438292,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 762.0,
+        "elapsed_seconds": 138.9973837000016,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 139.0004673000003,
+      "global_cost": 12.596885140083243
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.5,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 747.6112310666186,
+        "total_tardiness": 7011.266103591343,
+        "total_transport_time": 859.7953824296928,
+        "tool_change_time": 116.12817757796157,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 749.0,
+        "elapsed_seconds": 83.82465989999946,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 83.83313679999992,
+      "global_cost": 12.29861720181648
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.75,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 759.3299532343763,
+        "total_tardiness": 7357.989442351351,
+        "total_transport_time": 906.372746739273,
+        "tool_change_time": 105.8890188017775,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 761.0,
+        "elapsed_seconds": 87.6299115999991,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 87.63362939999934,
+      "global_cost": 12.018252116305103
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.5,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 822.7542582232156,
+        "total_tardiness": 8102.38120613701,
+        "total_transport_time": 929.6537167400397,
+        "tool_change_time": 94.79931892103974,
+        "rework_job_count": 0,
+        "scrap_job_count": 3,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 16,
+        "total_defect_count": 8,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 824.0,
+        "elapsed_seconds": 142.75837339999998,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 142.76563689999966,
+      "global_cost": 12.796946888825394
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.75,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 699.1750259886101,
+        "total_tardiness": 6708.883001524602,
+        "total_transport_time": 886.3610006945438,
+        "tool_change_time": 131.7708042751216,
+        "rework_job_count": 0,
+        "scrap_job_count": 7,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 701.0,
+        "elapsed_seconds": 114.47894239999914,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 114.48214370000096,
+      "global_cost": 11.829757545992575
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 1.0,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 699.1750259886101,
+        "total_tardiness": 6708.883001524602,
+        "total_transport_time": 886.3610006945438,
+        "tool_change_time": 131.7708042751216,
+        "rework_job_count": 0,
+        "scrap_job_count": 7,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 701.0,
+        "elapsed_seconds": 117.06082090000018,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 117.0646256,
+      "global_cost": 11.829757545992575
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 1.0,
+      "y": 0.5,
+      "status": "completed",
+      "metrics": {
+        "makespan": 768.0935984527739,
+        "total_tardiness": 7902.708997605178,
+        "total_transport_time": 955.666289093276,
+        "tool_change_time": 97.2488311724762,
+        "rework_job_count": 0,
+        "scrap_job_count": 3,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 17,
+        "total_defect_count": 7,
+        "total_rework_count": 0,
+        "downgraded_job_count": 4
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 770.0,
+        "elapsed_seconds": 123.31386600000042,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 123.3254379000009,
+      "global_cost": 12.25998054005977
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.05,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 811.3548781202655,
+        "total_tardiness": 8044.178716041263,
+        "total_transport_time": 931.9480929836935,
+        "tool_change_time": 104.77739437921633,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 813.0,
+        "elapsed_seconds": 162.36783079999987,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 162.37147510000068,
+      "global_cost": 12.454118816792219
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.25,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 704.5634650592416,
+        "total_tardiness": 6795.85682258786,
+        "total_transport_time": 841.3979262111881,
+        "tool_change_time": 127.64854036412001,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 706.0,
+        "elapsed_seconds": 127.21673240000018,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 127.22367649999978,
+      "global_cost": 11.989038815533254
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.25,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 734.049907880679,
+        "total_tardiness": 7650.518318148328,
+        "total_transport_time": 944.4627090083217,
+        "tool_change_time": 98.82303494902564,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 736.0,
+        "elapsed_seconds": 137.51513009999871,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 137.52265759999864,
+      "global_cost": 11.695770758660654
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.05,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 760.9574861846376,
+        "total_tardiness": 7910.296992665896,
+        "total_transport_time": 902.8177483964399,
+        "tool_change_time": 95.18777051438292,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 762.0,
+        "elapsed_seconds": 183.79663439999968,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 183.80098130000079,
+      "global_cost": 12.596885140083243
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.5,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 719.9554787630427,
+        "total_tardiness": 7033.822369822314,
+        "total_transport_time": 854.3602819832985,
+        "tool_change_time": 125.71627294388472,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 721.0,
+        "elapsed_seconds": 119.80270799999926,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 119.81161320000137,
+      "global_cost": 12.214143330895862
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.5,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 756.4506027185336,
+        "total_tardiness": 7740.247085308326,
+        "total_transport_time": 865.7063054089942,
+        "tool_change_time": 102.38924911688568,
+        "rework_job_count": 0,
+        "scrap_job_count": 4,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 758.0,
+        "elapsed_seconds": 176.2515069000001,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 176.25858420000077,
+      "global_cost": 12.45996791320995
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.75,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 699.1750259886101,
+        "total_tardiness": 6708.883001524602,
+        "total_transport_time": 886.3610006945438,
+        "tool_change_time": 131.7708042751216,
+        "rework_job_count": 0,
+        "scrap_job_count": 7,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 701.0,
+        "elapsed_seconds": 132.11376759999985,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 132.12215660000038,
+      "global_cost": 11.829757545992575
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 1.0,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 725.723175769434,
+        "total_tardiness": 7441.415095012761,
+        "total_transport_time": 936.46799474412,
+        "tool_change_time": 111.70617327434547,
+        "rework_job_count": 0,
+        "scrap_job_count": 3,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 6
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 727.0,
+        "elapsed_seconds": 127.33854749999955,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 127.34209529999862,
+      "global_cost": 12.099055964603666
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.75,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 809.63129510421,
+        "total_tardiness": 7882.210493150284,
+        "total_transport_time": 938.3361239834026,
+        "tool_change_time": 110.90315274508706,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 7
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 811.0,
+        "elapsed_seconds": 193.25582959999883,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 193.26439650000066,
+      "global_cost": 12.837006626360935
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 1.0,
+      "y": 0.75,
+      "status": "completed",
+      "metrics": {
+        "makespan": 699.1750259886101,
+        "total_tardiness": 6708.883001524602,
+        "total_transport_time": 886.3610006945438,
+        "tool_change_time": 131.7708042751216,
+        "rework_job_count": 0,
+        "scrap_job_count": 7,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 701.0,
+        "elapsed_seconds": 142.63669320000008,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 142.64484710000033,
+      "global_cost": 11.829757545992575
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.05,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 811.3548781202655,
+        "total_tardiness": 8044.178716041263,
+        "total_transport_time": 931.9480929836935,
+        "tool_change_time": 104.77739437921633,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 813.0,
+        "elapsed_seconds": 174.12219790000017,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 174.1294025999996,
+      "global_cost": 12.454118816792219
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.25,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 734.049907880679,
+        "total_tardiness": 7650.518318148328,
+        "total_transport_time": 944.4627090083217,
+        "tool_change_time": 98.82303494902564,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 736.0,
+        "elapsed_seconds": 138.34658639999907,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 138.35536299999876,
+      "global_cost": 11.695770758660654
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.25,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 704.5634650592416,
+        "total_tardiness": 6795.85682258786,
+        "total_transport_time": 841.3979262111881,
+        "tool_change_time": 127.64854036412001,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 706.0,
+        "elapsed_seconds": 122.71997849999934,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 122.72863010000037,
+      "global_cost": 11.989038815533254
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.05,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 760.9574861846376,
+        "total_tardiness": 7910.296992665896,
+        "total_transport_time": 902.8177483964399,
+        "tool_change_time": 95.18777051438292,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 1
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 762.0,
+        "elapsed_seconds": 178.9099643999998,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 178.9185538999991,
+      "global_cost": 12.596885140083243
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.5,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 768.2811089891223,
+        "total_tardiness": 7984.598942190377,
+        "total_transport_time": 933.6286787877416,
+        "tool_change_time": 122.44260897426452,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 7
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 770.0,
+        "elapsed_seconds": 140.27066840000043,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 140.27761589999864,
+      "global_cost": 12.725290302338903
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.5,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 771.4679178982967,
+        "total_tardiness": 7166.18587466576,
+        "total_transport_time": 889.5873456941872,
+        "tool_change_time": 131.30485279594845,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 773.0,
+        "elapsed_seconds": 101.26314409999941,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 101.27144839999892,
+      "global_cost": 12.71382002481633
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 0.75,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 771.4679178982967,
+        "total_tardiness": 7166.18587466576,
+        "total_transport_time": 889.5873456941872,
+        "tool_change_time": 131.30485279594845,
+        "rework_job_count": 0,
+        "scrap_job_count": 8,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 14,
+        "total_defect_count": 10,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 773.0,
+        "elapsed_seconds": 72.21253090000027,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 72.22191179999936,
+      "global_cost": 12.71382002481633
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 0.75,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 755.2032286611636,
+        "total_tardiness": 8076.821747315498,
+        "total_transport_time": 923.5619012731898,
+        "tool_change_time": 105.99469393466774,
+        "rework_job_count": 0,
+        "scrap_job_count": 2,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 7
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 757.0,
+        "elapsed_seconds": 103.33573910000086,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 103.34159220000038,
+      "global_cost": 12.523857226161729
+    },
+    {
+      "kind": "grid",
+      "seed": 2,
+      "x": 1.0,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 699.1750259886101,
+        "total_tardiness": 6708.883001524602,
+        "total_transport_time": 886.3610006945438,
+        "tool_change_time": 131.7708042751216,
+        "rework_job_count": 0,
+        "scrap_job_count": 7,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 15,
+        "total_defect_count": 9,
+        "total_rework_count": 0,
+        "downgraded_job_count": 2
+      },
+      "statistics": {
+        "seed": 2,
+        "simulation_end_time": 701.0,
+        "elapsed_seconds": 46.57823860000099,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 46.581804499999635,
+      "global_cost": 11.829757545992575
+    },
+    {
+      "kind": "grid",
+      "seed": 1,
+      "x": 1.0,
+      "y": 1.0,
+      "status": "completed",
+      "metrics": {
+        "makespan": 759.0591660815151,
+        "total_tardiness": 7802.8243436633675,
+        "total_transport_time": 936.8829524980331,
+        "tool_change_time": 106.77072309221515,
+        "rework_job_count": 0,
+        "scrap_job_count": 1,
+        "unfinished_jobs": 0,
+        "total_jobs": 24,
+        "completed_jobs": 24,
+        "intact_jobs": 18,
+        "total_defect_count": 6,
+        "total_rework_count": 0,
+        "downgraded_job_count": 5
+      },
+      "statistics": {
+        "seed": 1,
+        "simulation_end_time": 761.0,
+        "elapsed_seconds": 47.97367219999978,
+        "completed": true,
+        "unfinished_jobs": 0
+      },
+      "elapsed_seconds": 47.977511299999605,
+      "global_cost": 12.00708743281401
+    }
+  ],
+  "resumed_utc": "2026-12-24T12:25:55.652513+00:00",
+  "previous_elapsed_seconds": 120.02411709999978,
+  "reused_baseline_seeds": [
+    2
+  ],
+  "baseline_reference_values": {
+    "makespan": 766.0938274794763,
+    "total_tardiness": 7426.650239302453,
+    "total_transport_time": 886.8163243716625,
+    "tool_change_time": 106.52900673657862
+  },
+  "simulation_time_guard_hours": 1572,
+  "baseline_wall_seconds": 244.55558010000095,
+  "points": [
+    {
+      "x": 0.05,
+      "y": 0.05,
+      "completed": true,
+      "mean_global_cost": 12.798350074014923,
+      "global_cost_by_seed": {
+        "1": 12.199937154214352,
+        "2": 13.396762993815496
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 0.05,
+      "completed": true,
+      "mean_global_cost": 12.139539244527185,
+      "global_cost_by_seed": {
+        "1": 12.533284118306872,
+        "2": 11.745794370747499
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.5,
+      "y": 0.05,
+      "completed": true,
+      "mean_global_cost": 12.340561017571627,
+      "global_cost_by_seed": {
+        "1": 12.288717239206944,
+        "2": 12.39240479593631
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.75,
+      "y": 0.05,
+      "completed": true,
+      "mean_global_cost": 12.114198222761381,
+      "global_cost_by_seed": {
+        "1": 12.50667238840707,
+        "2": 11.72172405711569
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 1.0,
+      "y": 0.05,
+      "completed": true,
+      "mean_global_cost": 12.114198222761381,
+      "global_cost_by_seed": {
+        "1": 12.50667238840707,
+        "2": 11.72172405711569
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.05,
+      "y": 0.25,
+      "completed": true,
+      "mean_global_cost": 12.525501978437731,
+      "global_cost_by_seed": {
+        "1": 12.454118816792219,
+        "2": 12.596885140083243
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 0.25,
+      "completed": true,
+      "mean_global_cost": 12.28684717814562,
+      "global_cost_by_seed": {
+        "1": 12.275077154474763,
+        "2": 12.29861720181648
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.5,
+      "y": 0.25,
+      "completed": true,
+      "mean_global_cost": 11.96979041549032,
+      "global_cost_by_seed": {
+        "1": 12.109823284988062,
+        "2": 11.829757545992575
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.75,
+      "y": 0.25,
+      "completed": true,
+      "mean_global_cost": 12.304087332475849,
+      "global_cost_by_seed": {
+        "1": 12.215769869015388,
+        "2": 12.39240479593631
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 1.0,
+      "y": 0.25,
+      "completed": true,
+      "mean_global_cost": 12.114198222761381,
+      "global_cost_by_seed": {
+        "1": 12.50667238840707,
+        "2": 11.72172405711569
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.05,
+      "y": 0.5,
+      "completed": true,
+      "mean_global_cost": 12.525501978437731,
+      "global_cost_by_seed": {
+        "1": 12.454118816792219,
+        "2": 12.596885140083243
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 0.5,
+      "completed": true,
+      "mean_global_cost": 11.903801716603272,
+      "global_cost_by_seed": {
+        "1": 11.593460102310681,
+        "2": 12.214143330895862
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.5,
+      "y": 0.5,
+      "completed": true,
+      "mean_global_cost": 12.547782045320936,
+      "global_cost_by_seed": {
+        "1": 12.796946888825394,
+        "2": 12.29861720181648
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.75,
+      "y": 0.5,
+      "completed": true,
+      "mean_global_cost": 11.924004831148839,
+      "global_cost_by_seed": {
+        "1": 12.018252116305103,
+        "2": 11.829757545992575
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 1.0,
+      "y": 0.5,
+      "completed": true,
+      "mean_global_cost": 12.044869043026171,
+      "global_cost_by_seed": {
+        "1": 12.25998054005977,
+        "2": 11.829757545992575
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.05,
+      "y": 0.75,
+      "completed": true,
+      "mean_global_cost": 12.525501978437731,
+      "global_cost_by_seed": {
+        "1": 12.454118816792219,
+        "2": 12.596885140083243
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 0.75,
+      "completed": true,
+      "mean_global_cost": 11.842404787096953,
+      "global_cost_by_seed": {
+        "1": 11.695770758660654,
+        "2": 11.989038815533254
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.5,
+      "y": 0.75,
+      "completed": true,
+      "mean_global_cost": 12.337055622052905,
+      "global_cost_by_seed": {
+        "1": 12.45996791320995,
+        "2": 12.214143330895862
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.75,
+      "y": 0.75,
+      "completed": true,
+      "mean_global_cost": 12.333382086176755,
+      "global_cost_by_seed": {
+        "1": 12.837006626360935,
+        "2": 11.829757545992575
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 1.0,
+      "y": 0.75,
+      "completed": true,
+      "mean_global_cost": 11.964406755298121,
+      "global_cost_by_seed": {
+        "1": 12.099055964603666,
+        "2": 11.829757545992575
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.05,
+      "y": 1.0,
+      "completed": true,
+      "mean_global_cost": 12.525501978437731,
+      "global_cost_by_seed": {
+        "1": 12.454118816792219,
+        "2": 12.596885140083243
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 1.0,
+      "completed": true,
+      "mean_global_cost": 11.842404787096953,
+      "global_cost_by_seed": {
+        "1": 11.695770758660654,
+        "2": 11.989038815533254
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.5,
+      "y": 1.0,
+      "completed": true,
+      "mean_global_cost": 12.719555163577617,
+      "global_cost_by_seed": {
+        "1": 12.725290302338903,
+        "2": 12.71382002481633
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 0.75,
+      "y": 1.0,
+      "completed": true,
+      "mean_global_cost": 12.61883862548903,
+      "global_cost_by_seed": {
+        "1": 12.523857226161729,
+        "2": 12.71382002481633
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    },
+    {
+      "x": 1.0,
+      "y": 1.0,
+      "completed": true,
+      "mean_global_cost": 11.918422489403293,
+      "global_cost_by_seed": {
+        "1": 12.00708743281401,
+        "2": 11.829757545992575
+      },
+      "observed_seeds": [
+        1,
+        2
+      ]
+    }
+  ],
+  "analysis": {
+    "completed_points": 25,
+    "requested_points": 25,
+    "minimum_mean_global_cost": 11.842404787096953,
+    "maximum_mean_global_cost": 12.798350074014923,
+    "midpoint_convexity_violations": [
+      {
+        "a": [
+          0.25,
+          0.5
+        ],
+        "b": [
+          0.75,
+          0.5
+        ],
+        "midpoint": [
+          0.5,
+          0.5
+        ],
+        "cost_a": 11.903801716603272,
+        "cost_b": 11.924004831148839,
+        "cost_midpoint": 12.547782045320936,
+        "endpoint_mean": 11.913903273876056,
+        "excess": 0.6338787714448806
+      },
+      {
+        "a": [
+          0.25,
+          1.0
+        ],
+        "b": [
+          0.75,
+          1.0
+        ],
+        "midpoint": [
+          0.5,
+          1.0
+        ],
+        "cost_a": 11.842404787096953,
+        "cost_b": 12.61883862548903,
+        "cost_midpoint": 12.719555163577617,
+        "endpoint_mean": 12.230621706292991,
+        "excess": 0.48893345728462556
+      },
+      {
+        "a": [
+          0.75,
+          0.25
+        ],
+        "b": [
+          0.25,
+          0.75
+        ],
+        "midpoint": [
+          0.5,
+          0.5
+        ],
+        "cost_a": 12.304087332475849,
+        "cost_b": 11.842404787096953,
+        "cost_midpoint": 12.547782045320936,
+        "endpoint_mean": 12.0732460597864,
+        "excess": 0.47453598553453524
+      },
+      {
+        "a": [
+          0.75,
+          0.5
+        ],
+        "b": [
+          0.25,
+          1.0
+        ],
+        "midpoint": [
+          0.5,
+          0.75
+        ],
+        "cost_a": 11.924004831148839,
+        "cost_b": 11.842404787096953,
+        "cost_midpoint": 12.337055622052905,
+        "endpoint_mean": 11.883204809122896,
+        "excess": 0.45385081293000873
+      },
+      {
+        "a": [
+          0.5,
+          0.25
+        ],
+        "b": [
+          0.5,
+          0.75
+        ],
+        "midpoint": [
+          0.5,
+          0.5
+        ],
+        "cost_a": 11.96979041549032,
+        "cost_b": 12.337055622052905,
+        "cost_midpoint": 12.547782045320936,
+        "endpoint_mean": 12.153423018771612,
+        "excess": 0.3943590265493242
+      },
+      {
+        "a": [
+          0.5,
+          1.0
+        ],
+        "b": [
+          1.0,
+          1.0
+        ],
+        "midpoint": [
+          0.75,
+          1.0
+        ],
+        "cost_a": 12.719555163577617,
+        "cost_b": 11.918422489403293,
+        "cost_midpoint": 12.61883862548903,
+        "endpoint_mean": 12.318988826490454,
+        "excess": 0.2998497989985758
+      },
+      {
+        "a": [
+          0.5,
+          0.25
+        ],
+        "b": [
+          1.0,
+          0.25
+        ],
+        "midpoint": [
+          0.75,
+          0.25
+        ],
+        "cost_a": 11.96979041549032,
+        "cost_b": 12.114198222761381,
+        "cost_midpoint": 12.304087332475849,
+        "endpoint_mean": 12.04199431912585,
+        "excess": 0.26209301334999857
+      },
+      {
+        "a": [
+          0.25,
+          0.75
+        ],
+        "b": [
+          0.75,
+          0.75
+        ],
+        "midpoint": [
+          0.5,
+          0.75
+        ],
+        "cost_a": 11.842404787096953,
+        "cost_b": 12.333382086176755,
+        "cost_midpoint": 12.337055622052905,
+        "endpoint_mean": 12.087893436636854,
+        "excess": 0.24916218541605062
+      },
+      {
+        "a": [
+          0.25,
+          0.25
+        ],
+        "b": [
+          0.75,
+          0.75
+        ],
+        "midpoint": [
+          0.5,
+          0.5
+        ],
+        "cost_a": 12.28684717814562,
+        "cost_b": 12.333382086176755,
+        "cost_midpoint": 12.547782045320936,
+        "endpoint_mean": 12.310114632161188,
+        "excess": 0.23766741315974826
+      },
+      {
+        "a": [
+          0.25,
+          0.05
+        ],
+        "b": [
+          0.75,
+          0.05
+        ],
+        "midpoint": [
+          0.5,
+          0.05
+        ],
+        "cost_a": 12.139539244527185,
+        "cost_b": 12.114198222761381,
+        "cost_midpoint": 12.340561017571627,
+        "endpoint_mean": 12.126868733644283,
+        "excess": 0.21369228392734385
+      },
+      {
+        "a": [
+          0.5,
+          0.75
+        ],
+        "b": [
+          1.0,
+          0.75
+        ],
+        "midpoint": [
+          0.75,
+          0.75
+        ],
+        "cost_a": 12.337055622052905,
+        "cost_b": 11.964406755298121,
+        "cost_midpoint": 12.333382086176755,
+        "endpoint_mean": 12.150731188675513,
+        "excess": 0.18265089750124197
+      },
+      {
+        "a": [
+          0.5,
+          0.5
+        ],
+        "b": [
+          1.0,
+          1.0
+        ],
+        "midpoint": [
+          0.75,
+          0.75
+        ],
+        "cost_a": 12.547782045320936,
+        "cost_b": 11.918422489403293,
+        "cost_midpoint": 12.333382086176755,
+        "endpoint_mean": 12.233102267362113,
+        "excess": 0.10027981881464143
+      },
+      {
+        "a": [
+          0.25,
+          0.5
+        ],
+        "b": [
+          0.75,
+          1.0
+        ],
+        "midpoint": [
+          0.5,
+          0.75
+        ],
+        "cost_a": 11.903801716603272,
+        "cost_b": 12.61883862548903,
+        "cost_midpoint": 12.337055622052905,
+        "endpoint_mean": 12.261320171046151,
+        "excess": 0.0757354510067536
+      },
+      {
+        "a": [
+          0.75,
+          0.5
+        ],
+        "b": [
+          0.75,
+          1.0
+        ],
+        "midpoint": [
+          0.75,
+          0.75
+        ],
+        "cost_a": 11.924004831148839,
+        "cost_b": 12.61883862548903,
+        "cost_midpoint": 12.333382086176755,
+        "endpoint_mean": 12.271421728318934,
+        "excess": 0.061960357857820725
+      },
+      {
+        "a": [
+          1.0,
+          0.25
+        ],
+        "b": [
+          1.0,
+          0.75
+        ],
+        "midpoint": [
+          1.0,
+          0.5
+        ],
+        "cost_a": 12.114198222761381,
+        "cost_b": 11.964406755298121,
+        "cost_midpoint": 12.044869043026171,
+        "endpoint_mean": 12.039302489029751,
+        "excess": 0.005566553996420254
+      }
+    ],
+    "interpretation": "Only this fixed two-weight slice and finite seed average; not proof of many local minima in the full weight space."
+  },
+  "elapsed_seconds": 1089.7599944000012,
+  "finished_utc": "2026-12-24T12:42:05.356859+00:00"
+}

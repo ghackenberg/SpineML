@@ -2996,8 +2996,7 @@ Tianshous Lernalgorithmus trainiert den Actor direkt aus vollständigen
 Salabim-Episoden; die Fabrik wird weiterhin in Salabim simuliert.
 
 Die Monte-Carlo-Steuerung nutzt die Simulationsanbindung aus `Shared` für Beobachtungen, Aktionskandidaten und Produktionsziele. Die Simulation, der ActionGenerator sowie Heuristik und
-Zufallspolicy bleiben unverändert. Alte Netzstände vor der aktuellen
-Schema-6-Kodierung müssen neu trainiert werden.
+Zufallspolicy bleiben unverändert.
 
 ### Zuständigkeiten
 
@@ -3654,12 +3653,8 @@ ein Logit pro Kandidat. Trainiert wird dieser Actor mit REINFORCE.
 Salabim läuft dabei weiter auf der CPU. Die Berechnungen des Netzes laufen
 auf der CUDA-GPU.
 
-Unser Eingabeformat heißt **Schema 6**. Beim Laden eines gespeicherten
-Netzes müssen Feldbeschreibung, Formen, Kapazitäten und ID-Verbindungen
-dazu passen. Die Restanzahlen stehen in diesem Format nur noch bei den
-Routen. Das hat auch die Eingabeformen geändert.
-Netze aus Schema 1 bis 5 müssen deshalb neu trainiert werden. Ihre alten
-Dateien werden nicht in das neue Format umgeschrieben.
+Beim Laden eines gespeicherten Netzes müssen Feldbeschreibung,
+Eingabegrößen und ID-Verbindungen zum aktuellen Eingabeformat passen.
 
 Die Eingabe enthält die fachlichen Daten, die die Bridge bereitstellt.
 Sie enthält nicht jedes interne Salabim-Attribut. Technische

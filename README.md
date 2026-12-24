@@ -2090,14 +2090,6 @@ insbesondere `0` für lauter Nullen und `1` für lauter Einsen:
 
 `Score(x) = Summe(x × Gewicht) / Summe(Gewichte) = x`
 
-```mermaid
-xychart-beta
-    title "Gewichteter Durchschnitt bei gleichen Teilwerten"
-    x-axis "Alle verwendeten Teilwerte = x" [0, 0.25, 0.5, 0.75, 1]
-    y-axis "Score vor Strafabzügen" 0 --> 1
-    line [0, 0.25, 0.5, 0.75, 1]
-```
-
 Bei nur einem Teilwert gilt `(Teilwert × Gewicht) / Gewicht = Teilwert`.
 Deshalb verändert das einzige Gewicht von `complete_job` oder normalen
 Warteaktionen deren Score nicht.

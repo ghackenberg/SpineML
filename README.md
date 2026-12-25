@@ -3234,9 +3234,28 @@ hier nur diese Feldabschnitte abgedruckt:
 | Kandidat 0: `payload.release_time` | `0` | `[1, 1, 0, 0, 0]` |
 | Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]` |
 
-Die ersten beiden Zahlen bedeuten **Feld vorhanden** und **Wert bekannt**.
-Deshalb unterscheiden sich ein vorhandener Zahlenwert `0` und ein fehlendes
-Feld. Die Jobkennung `0.375` stammt aus dem echten ID-Verzeichnis:
+Bei diesem Feld sind Schlüssel und Wert:
+
+```python
+"current_object_id": "EX1 Auftrag:0"
+# Schlüssel           Wert
+```
+
+Der **Schlüssel** `current_object_id` sagt dem Encoder, welche Kodierregel
+gilt und an welche Stelle die Zahlen gehören. Die Regel steht in
+`ObservationSchema.py`; `FieldEncoder` wendet sie an.
+
+Der **Wert** `"EX1 Auftrag:0"` wird kodiert:
+
+```text
+[1, 1, 0.375]
+ │  │    └─ Zahlenkennung des Jobs
+ │  └────── Wert bekannt
+ └───────── Feld vorhanden
+```
+
+So unterscheiden sich ein vorhandener Zahlenwert `0` und ein fehlendes Feld.
+Die Jobkennung `0.375` stammt aus dem echten ID-Verzeichnis:
 `EX1 Auftrag:0` ist dort die dritte von sieben IDs, also `3 / 8 = 0.375`.
 
 Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind

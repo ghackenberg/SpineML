@@ -52,11 +52,9 @@ Ein Fabrikwechsel allein startet kein Training.
   - [Aktionsauswahl](#ablauf-der-heuristischen-policy)
   - [Lokale Aktionsbewertung](#lokale-aktionsbewertung)
   - [Optimierungsvorgang](#optimierungsvorgang)
-
 - [SimulationExecution: Simulationsläufe ausführen](#simulationexecution-simulationsläufe-ausführen)
 
   - [Parallele Ausführung und Rechenzeit](#parallele-optimierung-mit-mehreren-cpu-prozessen)
-
 - [RLPolicy: neuronale Kandidatenauswahl und Training](#rlpolicy-neuronale-kandidatenauswahl-und-training)
 
   - [1. Grundidee](#was-lernt-reinforce)
@@ -126,21 +124,21 @@ sources/
                 └── TrainedPolicy.py
 ```
 
-| Bereich | Verantwortung |
-| --- | --- |
-| [apps/web_app.py](sources/apps/web_app.py) | Gemeinsame Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining und Steuerungsvergleich. |
-| [tools](sources/tools) | Die beiden normalen Startprogramme: Weboberfläche und Simulation mit Visualisierung. |
-| [apps/_internal](sources/apps/_internal) | Interne Helfer für Websitzung, Optimierung, Netztraining und Vergleich. |
-| [Configuration](sources/SpineML/Configuration) | Fabrik, Produkte, Operationen, Werkzeuge und Aufträge beschreiben. |
-| [Simulation](sources/SpineML/Simulation) | Jobs, Roboter und Maschinen als Salabim-Prozesse ausführen und Laufzeitdaten ändern. |
-| [SimulationInterface](sources/SpineML/SimulationInterface) | Zustandsdaten und Entscheidungen zwischen Simulation und Policy austauschen. |
-| [GlobalEvaluation](sources/SpineML/GlobalEvaluation) | Produktionskennzahlen zu einer globalen Bewertungszahl zusammenfassen. |
-| [Control/ActionGeneration](sources/SpineML/Control/ActionGeneration) | Technisch mögliche Aktionen einschließlich Pick-Priorität erzeugen. |
-| [Control/RandomPolicy](sources/SpineML/Control/RandomPolicy) | Ohne Aktionsscores zufällig unter den angebotenen Nicht-Warteaktionen wählen. |
-| [Control/HeuristicPolicy](sources/SpineML/Control/HeuristicPolicy) | Einzelne Kandidaten mit lokalen Gewichten bewerten und daraus heuristisch auswählen. |
-| [Control/HeuristicPolicy/WeightOptimization](sources/SpineML/Control/HeuristicPolicy/WeightOptimization) | Lokale Gewichtssätze durch Simulationsläufe vergleichen und verbessern. |
-| [SimulationExecution](sources/SpineML/SimulationExecution) | Modelle laden und Simulationen einzeln oder parallel ausführen. |
-| [Control/RLPolicy](sources/SpineML/Control/RLPolicy) | Neuronale Aktionsauswahl, RL-Umgebung und gespeicherte Modelle bereitstellen. |
+| Bereich                                                                                                 | Verantwortung                                                                                             |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [apps/web_app.py](sources/apps/web_app.py)                                                               | Gemeinsame Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining und Steuerungsvergleich. |
+| [tools](sources/tools)                                                                                   | Die beiden normalen Startprogramme: Weboberfläche und Simulation mit Visualisierung.                     |
+| [apps/_internal](sources/apps/_internal)                                                                 | Interne Helfer für Websitzung, Optimierung, Netztraining und Vergleich.                                  |
+| [Configuration](sources/SpineML/Configuration)                                                           | Fabrik, Produkte, Operationen, Werkzeuge und Aufträge beschreiben.                                       |
+| [Simulation](sources/SpineML/Simulation)                                                                 | Jobs, Roboter und Maschinen als Salabim-Prozesse ausführen und Laufzeitdaten ändern.                    |
+| [SimulationInterface](sources/SpineML/SimulationInterface)                                               | Zustandsdaten und Entscheidungen zwischen Simulation und Policy austauschen.                              |
+| [GlobalEvaluation](sources/SpineML/GlobalEvaluation)                                                     | Produktionskennzahlen zu einer globalen Bewertungszahl zusammenfassen.                                    |
+| [Control/ActionGeneration](sources/SpineML/Control/ActionGeneration)                                     | Technisch mögliche Aktionen einschließlich Pick-Priorität erzeugen.                                    |
+| [Control/RandomPolicy](sources/SpineML/Control/RandomPolicy)                                             | Ohne Aktionsscores zufällig unter den angebotenen Nicht-Warteaktionen wählen.                           |
+| [Control/HeuristicPolicy](sources/SpineML/Control/HeuristicPolicy)                                       | Einzelne Kandidaten mit lokalen Gewichten bewerten und daraus heuristisch auswählen.                     |
+| [Control/HeuristicPolicy/WeightOptimization](sources/SpineML/Control/HeuristicPolicy/WeightOptimization) | Lokale Gewichtssätze durch Simulationsläufe vergleichen und verbessern.                                 |
+| [SimulationExecution](sources/SpineML/SimulationExecution)                                               | Modelle laden und Simulationen einzeln oder parallel ausführen.                                          |
+| [Control/RLPolicy](sources/SpineML/Control/RLPolicy)                                                     | Neuronale Aktionsauswahl, RL-Umgebung und gespeicherte Modelle bereitstellen.                             |
 
 - **Ein Lauf:** `SimulationRunner.run_policy(policy, seed)` startet eine
   Simulation mit einer fertigen Policy.
@@ -452,25 +450,25 @@ ist der Inhalt des Salabim-`State`-Objekts angegeben; `.get()` liest ihn.
 
 `SimOrder` übergibt diese sechs Werte an den Konstruktor von `SimOrderJob`:
 
-| Attribut | Was wird beim Erzeugen gespeichert? |
-| --- | --- |
-| `layout` | Das Layout, in dem der Job produziert wird. |
-| `scenario` | Das Szenario mit den Produktionsaufträgen. |
-| `order` | Der Auftrag dieses Jobs. |
-| `number` | Der Jobindex innerhalb des Auftrags: `0` bis `quantity - 1`. |
-| `store_start` | Der Startlager-Store. |
-| `bridge` | Die Verbindung zur Steuerung. |
+| Attribut        | Was wird beim Erzeugen gespeichert?                              |
+| --------------- | ---------------------------------------------------------------- |
+| `layout`      | Das Layout, in dem der Job produziert wird.                      |
+| `scenario`    | Das Szenario mit den Produktionsaufträgen.                      |
+| `order`       | Der Auftrag dieses Jobs.                                         |
+| `number`      | Der Jobindex innerhalb des Auftrags: `0` bis `quantity - 1`. |
+| `store_start` | Der Startlager-Store.                                            |
+| `bridge`      | Die Verbindung zur Steuerung.                                    |
 
 ##### Freigabe, Standort und Abschluss
 
-| Attribut | Startwert | Bedeutung | Wer ändert den Wert und wann? |
-| --- | --- | --- | --- |
-| `released` | `False` | Freigabeaktion übernommen. | `release_job` setzt `True`, bevor der Job bis zur Freigabezeit wartet und ins Startlager gelangt. |
-| `queue_priority` | `0.0` | Pick-Teilwert und Sortierwert im Store. | Der [Generator](#berechnung-der-pick-priorität) berechnet den Wert für jeden Pick. Roboter oder Maschine speichern ihn bei der Ausführung. Die Zufallspolicy setzt ihn auf `0.0`. |
-| `location` | `"start_storage"` | Zuletzt gespeicherte Ortskennung. | Job, Roboter und Maschine aktualisieren sie bei vorgesehenen Ablage- und Aufnahmeschritten; Einschränkungen siehe unten. |
-| `completed_time` | `None` | Abschlusszeit für Terminbewertung und Makespan. | `SimRobotMain` ruft `mark_finished()` nach dem Absenken zum Endlager auf, noch vor der letzten Einlagerungszeit und `to_store()`. |
-| `due_state` | `None` | Abschließender Terminstatus. | `complete_job` liefert `"late"` bei `completed_time > latest_end_time`, sonst `"on-time"`. Genau an der Deadline gilt der Job als pünktlich. |
-| `process_finished` | `False` | Jobprozess beendet. | Eine Abschlussaktion mit `finish_process=True` setzt das Flag. Der `SimCompletionWatcher` prüft es. |
+| Attribut             | Startwert           | Bedeutung                                        | Wer ändert den Wert und wann?                                                                                                                                                        |
+| -------------------- | ------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `released`         | `False`           | Freigabeaktion übernommen.                      | `release_job` setzt `True`, bevor der Job bis zur Freigabezeit wartet und ins Startlager gelangt.                                                                                 |
+| `queue_priority`   | `0.0`             | Pick-Teilwert und Sortierwert im Store.          | Der [Generator](#berechnung-der-pick-priorität) berechnet den Wert für jeden Pick. Roboter oder Maschine speichern ihn bei der Ausführung. Die Zufallspolicy setzt ihn auf `0.0`. |
+| `location`         | `"start_storage"` | Zuletzt gespeicherte Ortskennung.                | Job, Roboter und Maschine aktualisieren sie bei vorgesehenen Ablage- und Aufnahmeschritten; Einschränkungen siehe unten.                                                             |
+| `completed_time`   | `None`            | Abschlusszeit für Terminbewertung und Makespan. | `SimRobotMain` ruft `mark_finished()` nach dem Absenken zum Endlager auf, noch vor der letzten Einlagerungszeit und `to_store()`.                                               |
+| `due_state`        | `None`            | Abschließender Terminstatus.                    | `complete_job` liefert `"late"` bei `completed_time > latest_end_time`, sonst `"on-time"`. Genau an der Deadline gilt der Job als pünktlich.                                 |
+| `process_finished` | `False`           | Jobprozess beendet.                              | Eine Abschlussaktion mit `finish_process=True` setzt das Flag. Der `SimCompletionWatcher` prüft es.                                                                              |
 
 - **Pick-Auswahl:** Entnommen wird genau der von der Policy ausgewählte Job.
   Die Heuristik verwendet `queue_priority` als einen ihrer Teilwerte.
@@ -483,11 +481,11 @@ ist der Inhalt des Salabim-`State`-Objekts angegeben; `.get()` liest ihn.
 
 ##### Produktzustand und nächste Verarbeitung
 
-| Attribut | Startwert | Bedeutung | Wer ändert den Wert und wann? |
-| --- | --- | --- | --- |
-| `processing_state` | `"unconfigured"` | Aktueller Produkttyp, etwa `"Blank A"`. | `release_job` setzt den Startprodukttyp. Nach Erfolg setzt die Maschine den Ausgangsprodukttyp der Operation; bei Defekt bleibt der bisherige Typ erhalten. |
-| `selected_operation` | `None` | Gewähltes `OperationType`-Objekt. | Job oder Roboter übernehmen die Auswahl aus der Aktion der Steuerung. |
-| `selected_machine` | `None` | Gewähltes `Machine`-Objekt als Bearbeitungsziel. | Job oder Roboter übernehmen die Auswahl aus der Aktion der Steuerung. |
+| Attribut               | Startwert          | Bedeutung                                           | Wer ändert den Wert und wann?                                                                                                                                |
+| ---------------------- | ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `processing_state`   | `"unconfigured"` | Aktueller Produkttyp, etwa `"Blank A"`.           | `release_job` setzt den Startprodukttyp. Nach Erfolg setzt die Maschine den Ausgangsprodukttyp der Operation; bei Defekt bleibt der bisherige Typ erhalten. |
+| `selected_operation` | `None`           | Gewähltes `OperationType`-Objekt.                | Job oder Roboter übernehmen die Auswahl aus der Aktion der Steuerung.                                                                                        |
+| `selected_machine`   | `None`           | Gewähltes `Machine`-Objekt als Bearbeitungsziel. | Job oder Roboter übernehmen die Auswahl aus der Aktion der Steuerung.                                                                                        |
 
 - **Auswahl zurücksetzen:** Nach jeder Bearbeitung setzt die Maschine beide
   Auswahlfelder auf `None`. Herabstufung, Ausschuss und der Transport zum
@@ -499,11 +497,11 @@ ist der Inhalt des Salabim-`State`-Objekts angegeben; `.get()` liest ihn.
 
 ##### Qualität und Herabstufung
 
-| Attribut | Startwert | Bedeutung | Wer ändert den Wert und wann? |
-| --- | --- | --- | --- |
-| `general_state` | `"intact"` | Qualität: `"intact"`, `"defect"` oder `"scrap"`. | Erfolg oder Herabstufung setzen `"intact"`, `mark_defective()` setzt `"defect"`, Ausschuss setzt `"scrap"`. |
-| `downgraded` | `False` | Herabgestuft statt normal weiterbearbeitet. | `downgrade_product` setzt `True`. Danach wird der Job zum Endlager transportiert. |
-| `downgrade_product_type` | `None` | Übernommenes `ProductType`-Objekt, gegebenenfalls ein Zwischenprodukt. | Die Aktion liefert die Typ-ID des vorgesehenen Operationsergebnisses. Die Bridge löst sie auf; der Job speichert das Objekt. |
+| Attribut                   | Startwert    | Bedeutung                                                                 | Wer ändert den Wert und wann?                                                                                                |
+| -------------------------- | ------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `general_state`          | `"intact"` | Qualität: `"intact"`, `"defect"` oder `"scrap"`.                   | Erfolg oder Herabstufung setzen `"intact"`, `mark_defective()` setzt `"defect"`, Ausschuss setzt `"scrap"`.           |
+| `downgraded`             | `False`    | Herabgestuft statt normal weiterbearbeitet.                               | `downgrade_product` setzt `True`. Danach wird der Job zum Endlager transportiert.                                         |
+| `downgrade_product_type` | `None`     | Übernommenes `ProductType`-Objekt, gegebenenfalls ein Zwischenprodukt. | Die Aktion liefert die Typ-ID des vorgesehenen Operationsergebnisses. Die Bridge löst sie auf; der Job speichert das Objekt. |
 
 - **Nacharbeit ist noch kein intaktes Ergebnis:** Bei ihrer Auswahl bleibt
   `general_state="defect"`. Erst eine erfolgreiche Nachbearbeitung setzt
@@ -523,19 +521,19 @@ ist der Inhalt des Salabim-`State`-Objekts angegeben; `.get()` liest ihn.
   zu Zeitpunkt, Operation, Maschine, Produktzuständen und Schweregrad.
   Nacharbeit, Herabstufung und Ausschuss löschen sie nicht.
 
-| Attribut | Startwert | Bedeutung | Wer ändert den Wert und wann? |
-| --- | --- | --- | --- |
-| `defect_detected_time` | `None` | Zeitpunkt des letzten Defekts. | `mark_defective()` speichert `env.now()`. |
-| `defect_operation` | `None` | Fehlerhafte Operation als Objekt. | Die Maschine übergibt sie an `mark_defective()`. |
-| `defect_machine` | `None` | Verursachende konfigurierte Maschine. | Die Maschine übergibt sie an `mark_defective()`. |
-| `defect_product_state_before` | `None` | Eingangsprodukttyp der fehlerhaften Operation. | Die Maschine übergibt `operation.consumes_product_type.name`; Nacharbeit setzt diesen Produktzustand. |
-| `defect_product_state_target` | `None` | Vorgesehener Ausgangsprodukttyp der Operation. | Die Maschine übergibt `operation.produces_product_type.name`; Herabstufung setzt diesen Produktzustand. |
-| `defect_severity` | `None` | Schweregrad des letzten Defekts. | Die Maschine übergibt den gezogenen Wert ab `0.001`. |
-| `defect_recovery_strategy` | `None` | Nacharbeit, Herabstufung oder Ausschuss. | Job oder Main-Roboter speichern die gewählte Strategie. Ein neuer Defekt löscht sie; eine erfolgreiche Bearbeitung löscht eine Nacharbeitsstrategie. |
-| `recovery_in_progress` | `False` | Nacharbeit gewählt oder laufend. | Job oder Main-Roboter setzen `True`. Nach der Bearbeitung wird es wieder `False`, auch bei erneutem Defekt. |
-| `defect_count` | `0` | Anzahl erkannter Defekte dieses Jobs. | Jeder Aufruf von `mark_defective()` erhöht den Wert um `1`. |
-| `rework_count` | `0` | Anzahl gewählter, nicht zwingend erfolgreicher Nacharbeiten. | Der Job zählt jede Nacharbeitsaktion; der Main-Roboter zählt die Übernahme nur ohne bereits gespeicherte Nacharbeitsstrategie. |
-| `scrap_count` | `0` | Anzahl empfangener Ausschussaktionen. | Jede Aktion `job_scrap` erhöht den Wert um `1`. |
+| Attribut                        | Startwert | Bedeutung                                                     | Wer ändert den Wert und wann?                                                                                                                          |
+| ------------------------------- | --------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defect_detected_time`        | `None`  | Zeitpunkt des letzten Defekts.                                | `mark_defective()` speichert `env.now()`.                                                                                                           |
+| `defect_operation`            | `None`  | Fehlerhafte Operation als Objekt.                             | Die Maschine übergibt sie an `mark_defective()`.                                                                                                     |
+| `defect_machine`              | `None`  | Verursachende konfigurierte Maschine.                         | Die Maschine übergibt sie an `mark_defective()`.                                                                                                     |
+| `defect_product_state_before` | `None`  | Eingangsprodukttyp der fehlerhaften Operation.                | Die Maschine übergibt `operation.consumes_product_type.name`; Nacharbeit setzt diesen Produktzustand.                                                |
+| `defect_product_state_target` | `None`  | Vorgesehener Ausgangsprodukttyp der Operation.                | Die Maschine übergibt `operation.produces_product_type.name`; Herabstufung setzt diesen Produktzustand.                                              |
+| `defect_severity`             | `None`  | Schweregrad des letzten Defekts.                              | Die Maschine übergibt den gezogenen Wert ab `0.001`.                                                                                                 |
+| `defect_recovery_strategy`    | `None`  | Nacharbeit, Herabstufung oder Ausschuss.                      | Job oder Main-Roboter speichern die gewählte Strategie. Ein neuer Defekt löscht sie; eine erfolgreiche Bearbeitung löscht eine Nacharbeitsstrategie. |
+| `recovery_in_progress`        | `False` | Nacharbeit gewählt oder laufend.                             | Job oder Main-Roboter setzen `True`. Nach der Bearbeitung wird es wieder `False`, auch bei erneutem Defekt.                                         |
+| `defect_count`                | `0`     | Anzahl erkannter Defekte dieses Jobs.                         | Jeder Aufruf von `mark_defective()` erhöht den Wert um `1`.                                                                                        |
+| `rework_count`                | `0`     | Anzahl gewählter, nicht zwingend erfolgreicher Nacharbeiten. | Der Job zählt jede Nacharbeitsaktion; der Main-Roboter zählt die Übernahme nur ohne bereits gespeicherte Nacharbeitsstrategie.                       |
+| `scrap_count`                 | `0`     | Anzahl empfangener Ausschussaktionen.                         | Jede Aktion `job_scrap` erhöht den Wert um `1`.                                                                                                    |
 
 `rework_count` gehört zum Schlüssel der Qualitätszufallszahlen. Eine weitere
 Nacharbeit erhält dadurch einen anderen Schlüssel. `SimOrderJob.process()`
@@ -860,11 +858,11 @@ verbindet die laufenden Salabim-Komponenten mit einer austauschbaren Policy.
 Sie ist unabhängig von der Steuerung. Datentypen und Schnittstellen stehen in
 [PolicyInterface.py](sources/SpineML/SimulationInterface/PolicyInterface.py).
 
-| Seite | Aufgabe |
-| --- | --- |
-| Simulationskomponenten | Zustände ändern, Aktionen anfordern und empfangene Aktionen ausführen. |
-| Policy | Aus einer `PolicyObservation` eine `PolicyDecision` mit den ausgewählten Aktionen erzeugen. |
-| Bridge | Beobachtungen zusammenstellen, die Policy aufrufen, IDs auflösen und Aktionen zustellen. |
+| Seite                  | Aufgabe                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| Simulationskomponenten | Zustände ändern, Aktionen anfordern und empfangene Aktionen ausführen.                        |
+| Policy                 | Aus einer `PolicyObservation` eine `PolicyDecision` mit den ausgewählten Aktionen erzeugen. |
+| Bridge                 | Beobachtungen zusammenstellen, die Policy aufrufen, IDs auflösen und Aktionen zustellen.        |
 
 Routen, Scores, Auswahl und die Vermeidung konkurrierender Picks gehören zur
 Policy. Ohne übergebene Policy lädt die Bridge bei Bedarf eine `HeuristicPolicy`.
@@ -898,11 +896,11 @@ Ein ausdrücklich übergebenes `None` bleibt `None`.
 
 **Maschinenauswahl, Aktionsempfänger und Puffer unterscheiden:**
 
-| ID-Angabe | Was bezeichnet sie? |
-| --- | --- |
-| `selected_machine_id: "Near basic"` | Die konfigurierte Maschine, die für die Bearbeitung ausgewählt wurde. |
+| ID-Angabe                                   | Was bezeichnet sie?                                                                      |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `selected_machine_id: "Near basic"`       | Die konfigurierte Maschine, die für die Bearbeitung ausgewählt wurde.                  |
 | `target_id: "SimMachine:Near basic:left"` | Die ausführende Maschinenkomponente, wenn eine Aktion an diese Maschine geschickt wird. |
-| `target_store_id: "Near basic in"` | Den Eingangspuffer, in dem ein Job abgelegt oder aus dem er aufgenommen werden soll. |
+| `target_store_id: "Near basic in"`        | Den Eingangspuffer, in dem ein Job abgelegt oder aus dem er aufgenommen werden soll.     |
 
 ### Zustände melden und Aktionen empfangen
 
@@ -928,13 +926,13 @@ Die Bridge entnimmt einen Trigger und lässt mit `hold(0)` gleichzeitige
 Ereignisse ausführen. Danach sammelt sie vorliegende Trigger derselben
 Simulationszeit und erzeugt eine `PolicyObservation` mit diesem Snapshot:
 
-| Feld | Inhalt |
-| --- | --- |
-| `time`, `state_version` | Aktuelle Simulationszeit und Version der gemeldeten Zustandsänderungen. |
-| `simulation_object_states_by_id` | Zustände aller registrierten aktionsfähigen Komponenten, einschließlich ihrer Store-/Jobdaten und `is_waiting_for_action`. |
-| `configuration_model` | ID-basierte Konfiguration von Layouts, Korridoren, Maschinen, Operationen, Produkt- und Werkzeugtypen. |
-| `remaining_routes_by_job_id` | Aktuell vorbereitete technische Rest-Routen je Job mit Operationsfolge, Maschinenfolge und beiden Restanzahlen. |
-| `policy_trigger_event_ids`, `policy_trigger_sender_ids` | IDs der auslösenden Triggergruppe und ihrer Sender, wenn diese Gruppe übergeben wurde. |
+| Feld                                                        | Inhalt                                                                                                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `time`, `state_version`                                 | Aktuelle Simulationszeit und Version der gemeldeten Zustandsänderungen.                                                        |
+| `simulation_object_states_by_id`                          | Zustände aller registrierten aktionsfähigen Komponenten, einschließlich ihrer Store-/Jobdaten und `is_waiting_for_action`. |
+| `configuration_model`                                     | ID-basierte Konfiguration von Layouts, Korridoren, Maschinen, Operationen, Produkt- und Werkzeugtypen.                          |
+| `remaining_routes_by_job_id`                              | Aktuell vorbereitete technische Rest-Routen je Job mit Operationsfolge, Maschinenfolge und beiden Restanzahlen.                 |
+| `policy_trigger_event_ids`, `policy_trigger_sender_ids` | IDs der auslösenden Triggergruppe und ihrer Sender, wenn diese Gruppe übergeben wurde.                                        |
 
 Das Konfigurationsmodell wird einmal erstellt, die Laufzeitzustände bei jedem
 Snapshot neu beobachtet.
@@ -1008,11 +1006,11 @@ definiert.
 Alle drei Policies nutzen standardmäßig den
 [`SpineActionGenerator`](#actiongenerator), wählen aber unterschiedlich aus:
 
-| Konkrete Policy | Aktionsauswahl |
-| --- | --- |
-| [`HeuristicPolicy`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py) | `LocalHeuristicActionEvaluator` berechnet die Scores; `HeuristicActionSelector` wählt anhand dieser Scores aus. |
-| [`RandomPolicy`](sources/SpineML/Control/RandomPolicy/RandomPolicy.py) | Wählt gleichverteilt zufällig unter Nicht-Warteaktionen. Warten ist nur der Fallback; ausgewählte Picks erhalten die neutrale Priorität `0.0`. |
-| [`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py) | Eine übergebene Entscheidungsfunktion wählt den Index eines Kandidaten. Gibt es nur einen Kandidaten, wird er standardmäßig direkt übernommen. |
+| Konkrete Policy                                                                        | Aktionsauswahl                                                                                                                                       |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`HeuristicPolicy`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py)       | `LocalHeuristicActionEvaluator` berechnet die Scores; `HeuristicActionSelector` wählt anhand dieser Scores aus.                                 |
+| [`RandomPolicy`](sources/SpineML/Control/RandomPolicy/RandomPolicy.py)                | Wählt gleichverteilt zufällig unter Nicht-Warteaktionen. Warten ist nur der Fallback; ausgewählte Picks erhalten die neutrale Priorität `0.0`. |
+| [`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py) | Eine übergebene Entscheidungsfunktion wählt den Index eines Kandidaten. Gibt es nur einen Kandidaten, wird er standardmäßig direkt übernommen.  |
 
 **Nur die HeuristicPolicy benötigt Selector und Evaluator.**
 
@@ -1090,18 +1088,18 @@ Maschinen-Pick-Payloads ein.
 
 Für `r = latest_end_time - current_time` gilt:
 
-| Situation | `queue_priority` |
-| --- | --- |
-| Vor oder genau an der Deadline (`r >= 0`) | `0.5 / (1 + r)` |
+| Situation                                                  | `queue_priority`          |
+| ---------------------------------------------------------- | --------------------------- |
+| Vor oder genau an der Deadline (`r >= 0`)                | `0.5 / (1 + r)`           |
 | Nach der Deadline (`r < 0`, Überfälligkeit `u = -r`) | `0.5 + 0.5 * u / (1 + u)` |
 
 **Beispiel mit Deadline `10`:**
 
-| Aktuelle Zeit | Restzeit `r` | Berechnung | `queue_priority` |
-| --- | --- | --- | --- |
-| `8` | `2` | `0.5 / (1 + 2)` | `1 / 6 ≈ 0.167` |
-| `10` | `0` | `0.5 / (1 + 0)` | `0.5` |
-| `11` | `−1` | `0.5 + 0.5 × 1 / (1 + 1)` | `0.75` |
+| Aktuelle Zeit | Restzeit `r` | Berechnung                   | `queue_priority` |
+| ------------- | -------------- | ---------------------------- | ------------------ |
+| `8`         | `2`          | `0.5 / (1 + 2)`            | `1 / 6 ≈ 0.167` |
+| `10`        | `0`          | `0.5 / (1 + 0)`            | `0.5`            |
+| `11`        | `−1`        | `0.5 + 0.5 × 1 / (1 + 1)` | `0.75`           |
 
 Mit näherer oder stärker überschrittener Deadline steigt die EDD-Priorität.
 Sie dient der späteren Store-Einordnung, ist aber kein Aktionsscore und wählt
@@ -1118,14 +1116,14 @@ gewählten Pick-Payload `queue_priority = 0.0`.
 
 Die erste zutreffende Zeile bestimmt die Aktionen:
 
-| Bedingung | Erzeugte Aktionen |
-| --- | --- |
-| `completed_time is not None` und `due_state is None` | `complete_job` |
-| `general_state == "defect"` und `recovery_in_progress == True` | `wait_job` |
-| Job defekt, keine laufende Nacharbeit und Defektschwere unter `0.001` oder ab `0.6` | `job_scrap` |
-| Job defekt, keine laufende Nacharbeit und `0.001 <= defect_severity < 0.6` | `job_rework_on_alternative_machine` für gefundene Alternativmaschinen;<br/>`job_rework_on_defect_machine`, wenn die [Verfügbarkeitsprüfung](#nacharbeitskandidaten) erfolgreich ist;<br/>`downgrade_product` und `wait_job` |
-| `released == False` | `release_job` und `wait_job` |
-| Sonst | `wait_job` |
+| Bedingung                                                                               | Erzeugte Aktionen                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `completed_time is not None` und `due_state is None`                                | `complete_job`                                                                                                                                                                                                            |
+| `general_state == "defect"` und `recovery_in_progress == True`                      | `wait_job`                                                                                                                                                                                                                |
+| Job defekt, keine laufende Nacharbeit und Defektschwere unter `0.001` oder ab `0.6` | `job_scrap`                                                                                                                                                                                                               |
+| Job defekt, keine laufende Nacharbeit und `0.001 <= defect_severity < 0.6`            | `job_rework_on_alternative_machine` für gefundene Alternativmaschinen;`job_rework_on_defect_machine`, wenn die [Verfügbarkeitsprüfung](#nacharbeitskandidaten) erfolgreich ist;`downgrade_product` und `wait_job` |
+| `released == False`                                                                   | `release_job` und `wait_job`                                                                                                                                                                                            |
+| Sonst                                                                                   | `wait_job`                                                                                                                                                                                                                |
 
 #### Main-Roboter
 
@@ -1135,13 +1133,13 @@ Die erste zutreffende Zeile bestimmt die Aktionen:
 - **Job geladen:** `create_main_robot_place_actions()` prüft die folgenden
   Fälle in dieser Reihenfolge:
 
-| Zustand des geladenen Jobs | Ziel der `place_main_robot`-Kandidaten |
-| --- | --- |
-| Defekt; nächste Operation und Maschine bereits gespeichert | Arm-Eingangspuffer der gespeicherten Maschine. |
-| Defekt; keine solche Auswahl, aber Defektoperation und Defektmaschine bekannt | Arm-Eingangspuffer der Defektmaschine sowie der gefundenen Alternativmaschinen. |
-| Defekt; weder diese Auswahl noch beide Defekt-IDs vorhanden | Kein Place-Kandidat. |
-| Nicht defekt; als Ausschuss markiert, herabgestuft oder Zielprodukttyp erreicht | Endlager. |
-| Sonst | Arm-Eingangspuffer der jeweils nächsten Maschine aus `selectable_routes_for_job()`. |
+| Zustand des geladenen Jobs                                                      | Ziel der `place_main_robot`-Kandidaten                                               |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Defekt; nächste Operation und Maschine bereits gespeichert                     | Arm-Eingangspuffer der gespeicherten Maschine.                                         |
+| Defekt; keine solche Auswahl, aber Defektoperation und Defektmaschine bekannt   | Arm-Eingangspuffer der Defektmaschine sowie der gefundenen Alternativmaschinen.        |
+| Defekt; weder diese Auswahl noch beide Defekt-IDs vorhanden                     | Kein Place-Kandidat.                                                                   |
+| Nicht defekt; als Ausschuss markiert, herabgestuft oder Zielprodukttyp erreicht | Endlager.                                                                              |
+| Sonst                                                                           | Arm-Eingangspuffer der jeweils nächsten Maschine aus `selectable_routes_for_job()`. |
 
 **Kapazität:** Place-Kandidaten benötigen `has_capacity == True` am Zielstore.
 `wait_main_robot` wird immer angeboten; ohne Ablageziel bleibt nur Warten.
@@ -1165,11 +1163,11 @@ zum Layout und Arm-Pufferkapazität, nicht erneut die
   `selectable_routes_for_job()` ab. Für jede nächste Maschine ergibt sich
   das Ablageziel so:
 
-| Lage der nächsten Maschine | Ziel der `place_corridor_arm_robot`-Aktion |
-| --- | --- |
-| Vom eigenen Roboter bedient | Eingangspuffer dieser Maschine. |
-| Im selben Korridor, am anderen Arm | Eingangspuffer des anderen Korridorarms. |
-| In einem anderen Korridor | Main-Store des aktuellen Korridors. |
+| Lage der nächsten Maschine        | Ziel der `place_corridor_arm_robot`-Aktion |
+| ---------------------------------- | -------------------------------------------- |
+| Vom eigenen Roboter bedient        | Eingangspuffer dieser Maschine.              |
+| Im selben Korridor, am anderen Arm | Eingangspuffer des anderen Korridorarms.     |
+| In einem anderen Korridor          | Main-Store des aktuellen Korridors.          |
 
 **Kapazität:** Place-Kandidaten benötigen `has_capacity == True` am Zielstore.
 `wait_corridor_arm_robot` wird immer angeboten. Für defekte Jobs ohne
@@ -1177,21 +1175,21 @@ gespeicherte Nacharbeitsauswahl entsteht hier keine Ersatzroute aus Defektdaten.
 
 #### Maschine
 
-| Zustand | Erzeugte Aktionen |
-| --- | --- |
-| Kein Job geladen | `create_machine_pick_actions()`: je ein `pick_machine_job` pro Job im Eingangspuffer sowie `wait_machine`. |
-| Job geladen und Ausgangspuffer hat Platz (`has_capacity == True`) | `create_machine_process_actions()`: nur `process_machine_job`. |
-| Job geladen und Ausgangspuffer voll | `create_machine_process_actions()`: nur `wait_machine`. |
+| Zustand                                                             | Erzeugte Aktionen                                                                                                |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Kein Job geladen                                                    | `create_machine_pick_actions()`: je ein `pick_machine_job` pro Job im Eingangspuffer sowie `wait_machine`. |
+| Job geladen und Ausgangspuffer hat Platz (`has_capacity == True`) | `create_machine_process_actions()`: nur `process_machine_job`.                                               |
+| Job geladen und Ausgangspuffer voll                                 | `create_machine_process_actions()`: nur `wait_machine`.                                                      |
 
 **Werkzeugvorbereitung:** Der Payload übernimmt die gewählte Operation und
 Maschine und enthält `tool_setup_action`:
 
-| Prüfung in dieser Reihenfolge | `tool_setup_action` |
-| --- | --- |
-| Werkzeugwechsel nötig, kein Werkzeug montiert | `unmount_dummy_tool_and_mount_tool` |
-| Werkzeugwechsel nötig, anderes Werkzeug montiert | `unmount_and_mount_tool` |
-| Kein Werkzeugwechsel nötig, Restlebensdauer reicht nicht aus | `replace_tool_same_type` |
-| Sonst | `keep_tool` |
+| Prüfung in dieser Reihenfolge                                | `tool_setup_action`                 |
+| ------------------------------------------------------------- | ------------------------------------- |
+| Werkzeugwechsel nötig, kein Werkzeug montiert                | `unmount_dummy_tool_and_mount_tool` |
+| Werkzeugwechsel nötig, anderes Werkzeug montiert             | `unmount_and_mount_tool`            |
+| Kein Werkzeugwechsel nötig, Restlebensdauer reicht nicht aus | `replace_tool_same_type`            |
+| Sonst                                                         | `keep_tool`                         |
 
 Werkzeugvorbereitung gehört zu `process_machine_job`, nicht zu eigenen Kandidaten.
 
@@ -1317,7 +1315,6 @@ gesamte Route.
    Zielprodukttyp. Bei der Freigabe nutzt `create_release_job_action()`
    stattdessen `calculate_operation_sequences()`, das vom Zielprodukt
    rückwärts sucht.
-
 2. **Passende Maschinen zuordnen:**
    `calculate_machine_sequences_from_operation_sequence()` prüft für jede
    Operation:
@@ -1329,7 +1326,6 @@ gesamte Route.
 
    Jede passende Kombination wird aufgenommen. **Aktuelle Belegung und
    Pufferkapazität werden dabei nicht geprüft.**
-
 3. **Routen für einen Job liefern:**
    `selectable_routes_for_job()` liefert bei gespeicherter Nacharbeitsstrategie
    nur die festgelegte Operation und Maschine. Sonst erhalten defekte,
@@ -1350,7 +1346,6 @@ Die [Nacharbeitsaktionen](#job) haben unterschiedliche Voraussetzungen:
   - Ihr Zustand ist `"waiting"`.
   - Ihr Eingangspuffer hat freie Kapazität (`available_capacity > 0`).
   - Ihr Ausgangspuffer hat freie Kapazität (`available_capacity > 0`).
-
 - **`job_rework_on_alternative_machine`:**
   `find_rework_routes_with_alternative_machine()` liest die Defektdaten und
   das Zielprodukt. `find_alternative_rework_routes()` sucht Routen, die zuerst
@@ -1534,6 +1529,7 @@ Umgesetzt in
 - **Regel:** Mit näherer oder stärker überschrittener Deadline steigt die
   EDD-Priorität (`Earliest Due Date`).
 - **Abbildung in [`SpineActionGenerator.calculate_edd_priority()`](sources/SpineML/Control/ActionGeneration/SpineActionGenerator.py):**
+
   - Bei `t >= 0`: `Teilwert = 0.5 × inverse_scale(t)`.
   - Bei `t < 0`: `Teilwert = 0.5 + 0.5 × direct_scale(-t)`.
 - **Beispiel:** Zwei Zeiteinheiten vor der Deadline ergibt sich etwa
@@ -1542,7 +1538,6 @@ Umgesetzt in
 - **Berechnung:** Picks enthalten den Wert im Payload. Für Freigabe und
   Warten nutzt der Evaluator dieselbe Generator-Methode. Die allgemeinen
   Skalierer `inverse_scale()` und `direct_scale()` stehen im Evaluator.
-
 - **Wertebereich:** Vor der Deadline unter `0.5`, genau dort `0.5`, danach
   darüber. Bei großer Restzeit nähert sie sich `0`, bei großer Überfälligkeit `1`.
 
@@ -1566,7 +1561,6 @@ xychart-beta
 - **Regel:** Kürzere Zeiten erhalten höhere Teilwerte.
 - **Abbildung:** `inverse_scale(x) = 1 / (1 + x)`.
 - **Beispiel:** Zeit `1 → 0.5`; Zeit `4 → 0.2`.
-
 - **Grenzwerte:** `x = 0` ergibt `1`; für wachsendes `x` nähert sich der Wert `0`.
 
 ```mermaid
@@ -1590,7 +1584,6 @@ xychart-beta
 - **Regel:** Kürzere Warteschlangen erhalten höhere Teilwerte.
 - **Abbildung:** `inverse_scale(n) = 1 / (1 + n)`.
 - **Beispiel:** Null Jobs ergeben `1`; drei Jobs `0.25`.
-
 - **Verwendung:** [Ablegen](#ablegen-place_main_robot-und-place_corridor_arm_robot),
   [Nacharbeit auf der Defektmaschine](#nacharbeit-auf-der-defektmaschine-job_rework_on_defect_machine) und
   [Nacharbeit auf einer anderen Maschine](#nacharbeit-auf-einer-anderen-maschine-job_rework_on_alternative_machine).
@@ -1601,7 +1594,6 @@ xychart-beta
 - **Regel und Abbildung:** Passender Typ ergibt `1`, anderer oder fehlender
   Typ `0`. Das Kriterium zählt bei Maschinen-Pick und Nacharbeit immer.
 - **Beispiel:** Fräser A benötigt und montiert: `1`; Fräser B montiert: `0`.
-
 - **Verwendung:** [Maschinen-Pick](#maschinen-pick-pick_machine_job),
   [Nacharbeit auf der Defektmaschine](#nacharbeit-auf-der-defektmaschine-job_rework_on_defect_machine) und
   [Nacharbeit auf einer anderen Maschine](#nacharbeit-auf-einer-anderen-maschine-job_rework_on_alternative_machine).
@@ -1616,7 +1608,6 @@ xychart-beta
   das Kriterium wegen Division durch null.
 - **Beispiel:** Vier verbleibende und zwei benötigte Einheiten ergeben
   `r = 2` und den Teilwert `2 / 3 ≈ 0.667`.
-
 - **Grenzwerte:** `r = 0` ergibt `0`; für wachsendes `r` nähert sich der Wert `1`.
 
 ```mermaid
@@ -1638,7 +1629,6 @@ xychart-beta
 - **Abbildung mit `normalize_ratio()`:**
   `normalize_ratio(freie Plätze, Gesamtkapazität) = freie Plätze / Gesamtkapazität`.
 - **Beispiel:** Zwei von zehn Plätzen frei: `0.2`; acht von zehn: `0.8`.
-
 - **Wertebereich:** `[0, 1]` bei positiver, endlicher Kapazität und gültiger Belegung.
 - **Verwendung:** [Ablegen](#ablegen-place_main_robot-und-place_corridor_arm_robot).
 
@@ -1649,7 +1639,6 @@ xychart-beta
 - **Abbildung in `evaluate_defect_action()`:**
   `Teilwert = defect_severity`, unverändert im Bereich `[0, 1]`.
 - **Beispiel:** Schweregrad `0.2 → 0.2`; Schweregrad `0.5 → 0.5`.
-
 - **Verwendung:** [Herabstufung](#herabstufung-downgrade_product).
 
 ##### 8. Warten: je höher der Termindruck, desto niedriger der Teilwert
@@ -1662,7 +1651,6 @@ xychart-beta
 - **Ohne Job oder Deadline:** `evaluate_wait_action()` verwendet den festen
   Ersatzwert `DEFAULT_WAIT_SCORE = 0.01`.
 - **Beispiel:** `EDD = 0.75` ergibt `0.25`. Bei Defekt kann ein Strafabzug folgen.
-
 - **Verwendung:** [Normales Warten](#normales-warten-wait_) und
   [Warten bei einem Defekt](#warten-bei-einem-defekt-wait_job).
 
@@ -1839,12 +1827,12 @@ auf diese „Defektmaschine“.
 
 **Bewertungsgrößen und Teilwerte:**
 
-| Bewertungsgröße | Berechnung des Teilwerts | Gewichtsparameter (Standard) |
-| --- | --- | --- |
-| [Maschinenwarteschlange](#3-maschinenwarteschlange-weniger-wartende-jobs-bevorzugen) | `inverse_scale(Anzahl Jobs im Eingangspuffer)` | `defect_recovery_machine_queue_length_weight` (`0.3`) |
-| [Transportzeit](#2-verarbeitungs--transport--und-lagerzeiten-kürzere-zeiten-bevorzugen) | `inverse_scale(geschätzte Transportzeit)` | `defect_recovery_transport_time_weight` (`0.2`) |
-| [Werkzeugpassung](#4-werkzeugpassung-ein-bereits-montiertes-passendes-werkzeug-bevorzugen) | Benötigter Werkzeugtyp montiert: `1`, sonst `0` | `defect_recovery_tool_match_weight` (`0.2`) |
-| [Werkzeugreserve](#5-werkzeugreserve-mehr-lebensdauer-im-verhältnis-zum-verbrauch-bevorzugen) | `direct_scale(verbleibende Lebensdauer / Verbrauch der Operation)` | `defect_recovery_tool_reserve_weight` (`0.2`) |
+| Bewertungsgröße                                                                             | Berechnung des Teilwerts                                             | Gewichtsparameter (Standard)                              |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
+| [Maschinenwarteschlange](#3-maschinenwarteschlange-weniger-wartende-jobs-bevorzugen)           | `inverse_scale(Anzahl Jobs im Eingangspuffer)`                     | `defect_recovery_machine_queue_length_weight` (`0.3`) |
+| [Transportzeit](#2-verarbeitungs--transport--und-lagerzeiten-kürzere-zeiten-bevorzugen)       | `inverse_scale(geschätzte Transportzeit)`                         | `defect_recovery_transport_time_weight` (`0.2`)       |
+| [Werkzeugpassung](#4-werkzeugpassung-ein-bereits-montiertes-passendes-werkzeug-bevorzugen)     | Benötigter Werkzeugtyp montiert: `1`, sonst `0`                 | `defect_recovery_tool_match_weight` (`0.2`)           |
+| [Werkzeugreserve](#5-werkzeugreserve-mehr-lebensdauer-im-verhältnis-zum-verbrauch-bevorzugen) | `direct_scale(verbleibende Lebensdauer / Verbrauch der Operation)` | `defect_recovery_tool_reserve_weight` (`0.2`)         |
 
 - **Optional:** Transportzeit nur bei möglicher Schätzung, Werkzeugreserve
   nur bei positivem Verbrauch. Sonst entfällt jeweils auch das Gewicht.
@@ -1863,10 +1851,10 @@ Teilwerte: Warteschlange `1`, Transport `1`, Werkzeugpassung `1`, Reserve
 
 `Nacharbeitsscore = (1 × 0.3 + 1 × 0.2 + 1 × 0.2 + 0.5 × 0.2) / (0.3 + 0.2 + 0.2 + 0.2) = 8 / 9 ≈ 0.889`
 
-| Deadline | Aktuelle Zeit | Endscore |
-| --- | --- | --- |
-| `10` | `8` – vor der Deadline | `8 / 9 ≈ 0.889`, kein Abzug |
-| `10` | `11` – Deadline überschritten | `8 / 9 − 0.5 = 7 / 18 ≈ 0.389` |
+| Deadline | Aktuelle Zeit                     | Endscore                           |
+| -------- | --------------------------------- | ---------------------------------- |
+| `10`   | `8` – vor der Deadline         | `8 / 9 ≈ 0.889`, kein Abzug     |
+| `10`   | `11` – Deadline überschritten | `8 / 9 − 0.5 = 7 / 18 ≈ 0.389` |
 
 ###### Nacharbeit auf einer anderen Maschine: `job_rework_on_alternative_machine`
 
@@ -1875,12 +1863,12 @@ wiederholt. Bewertet werden deren Warteschlange, Werkzeug und Werkzeuglebensdaue
 
 **Bewertungsgrößen und Teilwerte:**
 
-| Bewertungsgröße | Berechnung des Teilwerts | Gewichtsparameter (Standard) |
-| --- | --- | --- |
-| [Maschinenwarteschlange](#3-maschinenwarteschlange-weniger-wartende-jobs-bevorzugen) | `inverse_scale(Anzahl Jobs im Eingangspuffer)` | `defect_recovery_machine_queue_length_weight` (`0.3`) |
-| [Transportzeit](#2-verarbeitungs--transport--und-lagerzeiten-kürzere-zeiten-bevorzugen) | `inverse_scale(geschätzte Transportzeit zur ausgewählten Maschine)` | `defect_recovery_transport_time_weight` (`0.2`) |
-| [Werkzeugpassung](#4-werkzeugpassung-ein-bereits-montiertes-passendes-werkzeug-bevorzugen) | Benötigter Werkzeugtyp montiert: `1`, sonst `0` | `defect_recovery_tool_match_weight` (`0.2`) |
-| [Werkzeugreserve](#5-werkzeugreserve-mehr-lebensdauer-im-verhältnis-zum-verbrauch-bevorzugen) | `direct_scale(verbleibende Lebensdauer / Verbrauch der Operation)` | `defect_recovery_tool_reserve_weight` (`0.2`) |
+| Bewertungsgröße                                                                             | Berechnung des Teilwerts                                                | Gewichtsparameter (Standard)                              |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| [Maschinenwarteschlange](#3-maschinenwarteschlange-weniger-wartende-jobs-bevorzugen)           | `inverse_scale(Anzahl Jobs im Eingangspuffer)`                        | `defect_recovery_machine_queue_length_weight` (`0.3`) |
+| [Transportzeit](#2-verarbeitungs--transport--und-lagerzeiten-kürzere-zeiten-bevorzugen)       | `inverse_scale(geschätzte Transportzeit zur ausgewählten Maschine)` | `defect_recovery_transport_time_weight` (`0.2`)       |
+| [Werkzeugpassung](#4-werkzeugpassung-ein-bereits-montiertes-passendes-werkzeug-bevorzugen)     | Benötigter Werkzeugtyp montiert: `1`, sonst `0`                    | `defect_recovery_tool_match_weight` (`0.2`)           |
+| [Werkzeugreserve](#5-werkzeugreserve-mehr-lebensdauer-im-verhältnis-zum-verbrauch-bevorzugen) | `direct_scale(verbleibende Lebensdauer / Verbrauch der Operation)`    | `defect_recovery_tool_reserve_weight` (`0.2`)         |
 
 - **Optional:** Transportzeit nur bei möglicher Schätzung, Werkzeugreserve
   nur bei positivem Verbrauch; sonst entfällt auch das jeweilige Gewicht.
@@ -1903,10 +1891,10 @@ Teilwerte: `1`, `inverse_scale(1) = 0.5`, `1`, `direct_scale(5 / 5) = 0.5`:
 
 `Nacharbeitsscore = (1 × 0.3 + 0.5 × 0.2 + 1 × 0.2 + 0.5 × 0.2) / (0.3 + 0.2 + 0.2 + 0.2) = 7 / 9 ≈ 0.778`
 
-| Deadline | Aktuelle Zeit | Endscore |
-| --- | --- | --- |
-| `10` | `8` – vor der Deadline | `7 / 9 ≈ 0.778`, kein Abzug |
-| `10` | `11` – Deadline überschritten | `7 / 9 − 0.5 = 5 / 18 ≈ 0.278` |
+| Deadline | Aktuelle Zeit                     | Endscore                           |
+| -------- | --------------------------------- | ---------------------------------- |
+| `10`   | `8` – vor der Deadline         | `7 / 9 ≈ 0.778`, kein Abzug     |
+| `10`   | `11` – Deadline überschritten | `7 / 9 − 0.5 = 5 / 18 ≈ 0.278` |
 
 ###### Herabstufung: `downgrade_product`
 
@@ -1926,10 +1914,10 @@ Teilwerte: `1`, `inverse_scale(1) = 0.5`, `1`, `direct_scale(5 / 5) = 0.5`:
 **Rechenbeispiel:** Der Defektschweregrad beträgt `0.4`.
 Beide Gewichte haben im Standardgewichtssatz den Wert `0.5`:
 
-| Deadline | Aktuelle Zeit | Endscore |
-| --- | --- | --- |
-| `10` | `8` – vor der Deadline | `(0.4 × 0.5) / 0.5 = 0.4` |
-| `10` | `11` – Deadline überschritten | `(0.4 × 0.5 + 1 × 0.5) / (0.5 + 0.5) = 0.7` |
+| Deadline | Aktuelle Zeit                     | Endscore                                        |
+| -------- | --------------------------------- | ----------------------------------------------- |
+| `10`   | `8` – vor der Deadline         | `(0.4 × 0.5) / 0.5 = 0.4`                    |
+| `10`   | `11` – Deadline überschritten | `(0.4 × 0.5 + 1 × 0.5) / (0.5 + 0.5) = 0.7` |
 
 Der Bonus erhöht den Score hier von `0.4` auf `0.7`, also um `0.3`,
 nicht pauschal um `0.5`.
@@ -1952,11 +1940,11 @@ nicht pauschal um `0.5`.
 
 **Rechenbeispiel mit Deadline `10` und Standardstrafe `0.2`:**
 
-| Aktuelle Zeit | Berechnung der EDD-Priorität | Endscore für Warten |
-| --- | --- | --- |
-| `8` – vor der Deadline | `0.5 × inverse_scale(2) = 1 / 6 ≈ 0.167` | `1 − 1 / 6 = 5 / 6 ≈ 0.833` |
-| `10` – Deadline erreicht | `0.5 × inverse_scale(0) = 0.5` | `1 − 0.5 − 0.2 = 0.3` |
-| `11` – Deadline überschritten | `0.5 + 0.5 × direct_scale(1) = 0.75` | `1 − 0.75 − 0.2 = 0.05` |
+| Aktuelle Zeit                     | Berechnung der EDD-Priorität                | Endscore für Warten            |
+| --------------------------------- | -------------------------------------------- | ------------------------------- |
+| `8` – vor der Deadline         | `0.5 × inverse_scale(2) = 1 / 6 ≈ 0.167` | `1 − 1 / 6 = 5 / 6 ≈ 0.833` |
+| `10` – Deadline erreicht       | `0.5 × inverse_scale(0) = 0.5`            | `1 − 0.5 − 0.2 = 0.3`       |
+| `11` – Deadline überschritten | `0.5 + 0.5 × direct_scale(1) = 0.75`      | `1 − 0.75 − 0.2 = 0.05`     |
 
 ###### Ausschuss: `job_scrap`
 
@@ -1974,11 +1962,11 @@ Warten höchstens `0.3`, Herabstufung mindestens `0.5`.
 [HeuristicWeights.py](sources/SpineML/Control/HeuristicPolicy/HeuristicWeights.py)
 leitet daraus die Parameter ab:
 
-| Aktion | Mathematische Begründung des Standardwerts ab der Deadline |
-| --- | --- |
-| Nacharbeit auf [derselben](#nacharbeit-auf-der-defektmaschine-job_rework_on_defect_machine) oder [einer anderen Maschine](#nacharbeit-auf-einer-anderen-maschine-job_rework_on_alternative_machine) | Der gewichtete Durchschnitt ist höchstens `1`. Damit der Endscore höchstens `0.5` ist, wird `1 − 0.5 = 0.5` abgezogen. |
-| [Warten](#warten-bei-einem-defekt-wait_job) | Ab der Deadline gilt `EDD >= 0.5`, also `1 − EDD <= 0.5`. Für einen Endscore von höchstens `0.3` wird `0.5 − 0.3 = 0.2` abgezogen. |
-| [Herabstufung](#herabstufung-downgrade_product) | Bei Defektschwere `0` soll der Score `0.5` betragen, bei Defektschwere `1` soll er `1` betragen. Das ergibt `Score = 0.5 + 0.5 × Defektschwere`, umgesetzt mit den beiden Gewichten `0.5` und `0.5`. |
+| Aktion                                                                                                                                                                                            | Mathematische Begründung des Standardwerts ab der Deadline                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nacharbeit auf [derselben](#nacharbeit-auf-der-defektmaschine-job_rework_on_defect_machine) oder [einer anderen Maschine](#nacharbeit-auf-einer-anderen-maschine-job_rework_on_alternative_machine) | Der gewichtete Durchschnitt ist höchstens `1`. Damit der Endscore höchstens `0.5` ist, wird `1 − 0.5 = 0.5` abgezogen.                                                                                     |
+| [Warten](#warten-bei-einem-defekt-wait_job)                                                                                                                                                        | Ab der Deadline gilt `EDD >= 0.5`, also `1 − EDD <= 0.5`. Für einen Endscore von höchstens `0.3` wird `0.5 − 0.3 = 0.2` abgezogen.                                                                      |
+| [Herabstufung](#herabstufung-downgrade_product)                                                                                                                                                    | Bei Defektschwere `0` soll der Score `0.5` betragen, bei Defektschwere `1` soll er `1` betragen. Das ergibt `Score = 0.5 + 0.5 × Defektschwere`, umgesetzt mit den beiden Gewichten `0.5` und `0.5`. |
 
 - **Bonus:** `0.5 × (1 − Defektschwere)`. Bei positiver Defektschwere liegt
   Herabstufung ab der Deadline über dem maximalen Nacharbeits- und Warte-Score.
@@ -1996,11 +1984,11 @@ Da nur ein Teilwert eingeht, ist der Score `1`.
 Die Simulation liefert **simulierte Ist-Zustände**. Noch nicht ausgeführte
 Aktionen bewertet die Heuristik dagegen mit **Schätzungen aus Sollwerten**:
 
-| Zeitwert | Schätzung der Heuristik | Ausführung in der Simulation |
-| --- | --- | --- |
-| Bearbeitung | Konfigurierte Dauer `operation.duration`; bei Freigabe Summe je Route und anschließend Routenmittelwert. | `SimMachine` berücksichtigt zusätzlich die Größe des Eingangsprodukts, den maschinenspezifischen Geschwindigkeitsfaktor und `processing_variation`. |
-| Roboterbewegung | Achsweise Wegstrecke geteilt durch die konfigurierte Grundgeschwindigkeit. | `SimRobot` verändert die Geschwindigkeit für jede Achsbewegung zufällig um bis zu fünf Prozent. |
-| Nacharbeitstransport | Direkter achsweiser Weg vom Jobstandort zum Eingangspuffer der Zielmaschine. | Der tatsächliche Transport kann mehrere Roboter, Zwischenpuffer sowie Aufnahme-, Ablage- und Wartezeiten umfassen. |
+| Zeitwert             | Schätzung der Heuristik                                                                                    | Ausführung in der Simulation                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bearbeitung          | Konfigurierte Dauer `operation.duration`; bei Freigabe Summe je Route und anschließend Routenmittelwert. | `SimMachine` berücksichtigt zusätzlich die Größe des Eingangsprodukts, den maschinenspezifischen Geschwindigkeitsfaktor und `processing_variation`. |
+| Roboterbewegung      | Achsweise Wegstrecke geteilt durch die konfigurierte Grundgeschwindigkeit.                                  | `SimRobot` verändert die Geschwindigkeit für jede Achsbewegung zufällig um bis zu fünf Prozent.                                                       |
+| Nacharbeitstransport | Direkter achsweiser Weg vom Jobstandort zum Eingangspuffer der Zielmaschine.                                | Der tatsächliche Transport kann mehrere Roboter, Zwischenpuffer sowie Aufnahme-, Ablage- und Wartezeiten umfassen.                                         |
 
 Die zukünftige tatsächliche Ausführungsdauer kennt die Policy nicht vollständig.
 
@@ -2129,15 +2117,15 @@ und die Standardgewichte aus `HeuristicWeights`.
 4. **Score:** Gewichtete Teilwerte addieren und durch
    `0.2 + 0.25 + 0.15 + 0.25 + 0.15 = 1.0` teilen:
 
-| Bewertungsgröße | Standardgewicht | Kandidat A: Rohwert → Teilwert | Kandidat B: Rohwert → Teilwert |
-|---|---|---|---|
-| Freie Korridorpufferkapazität | `0.2` | `4 / 10 → 0.4` | `2 / 10 → 0.2` |
-| Transportzeit | `0.25` | `4 → 0.2` | `1 → 0.5` |
-| Einlagerzeit | `0.15` | `1 → 0.5` | `1 → 0.5` |
-| Maschinenwarteschlangenlänge | `0.25` | `3 → 0.25` | `0 → 1` |
-| Operationsdauer | `0.15` | `4 → 0.2` | `4 → 0.2` |
-| **Gewichtete Summe** | — | `0.2975` | `0.52` |
-| **Gesamtscore** | Gewichtssumme `1.0` | `0.2975 / 1.0 = 0.2975` | `0.52 / 1.0 = 0.52` |
+| Bewertungsgröße              | Standardgewicht       | Kandidat A: Rohwert → Teilwert | Kandidat B: Rohwert → Teilwert |
+| ------------------------------ | --------------------- | ------------------------------- | ------------------------------- |
+| Freie Korridorpufferkapazität | `0.2`               | `4 / 10 → 0.4`               | `2 / 10 → 0.2`               |
+| Transportzeit                  | `0.25`              | `4 → 0.2`                    | `1 → 0.5`                    |
+| Einlagerzeit                   | `0.15`              | `1 → 0.5`                    | `1 → 0.5`                    |
+| Maschinenwarteschlangenlänge  | `0.25`              | `3 → 0.25`                   | `0 → 1`                      |
+| Operationsdauer                | `0.15`              | `4 → 0.2`                    | `4 → 0.2`                    |
+| **Gewichtete Summe**     | —                    | `0.2975`                      | `0.52`                        |
+| **Gesamtscore**          | Gewichtssumme `1.0` | `0.2975 / 1.0 = 0.2975`       | `0.52 / 1.0 = 0.52`           |
 
 Die gewichteten Summen lauten:
 
@@ -2152,7 +2140,6 @@ Die gewichteten Beiträge erklären den Vorteil von B:
   `0.2 × 0.25 = 0.05`. Das ist ein Vorteil von `0.075` für B.
 - **Maschinenwarteschlange:** B erhält `1 × 0.25 = 0.25`, A nur
   `0.25 × 0.25 = 0.0625`. Das ist ein Vorteil von `0.1875` für B.
-
 - **Gleiche Beiträge:** Einlagerzeit und Operationsdauer ändern den Abstand
   nicht. Bs Vorteil ist `0.075 + 0.1875 − 0.04 = 0.2225`. Bei Gewichtssumme
   `1.0` entspricht dies dem Scoreabstand `0.52 − 0.2975 = 0.2225`.
@@ -2245,10 +2232,10 @@ Eine **Iteration** prüft alle erzeugten Gewichtssätze und wählt danach den
 Satz mit dem kleinsten Kostenmittelwert. Erst dann werden die Zähler
 aktualisiert. Sie zählen erfolglose Iterationen, nicht einzelne schlechte Kandidaten.
 
-| Zähler im Diagramm | Was zählt er? | Was passiert an seiner Grenze? |
-| --- | --- | --- |
-| **Rücksetz-Zähler** | Iterationen ohne Verbesserung seit der letzten Verbesserung oder Schrittweiten-Rücksetzung. | Bei **2** wird nur die Schrittweite auf `0.4` zurückgesetzt. Dieser Zähler wird wieder `0`. |
-| **Abbruch-Zähler** | Iterationen ohne Verbesserung seit der letzten Verbesserung. | Bei **4** wird die Suche beendet und der beste Gewichtssatz aus dem RAM in eine Datei gespeichert. |
+| Zähler im Diagramm         | Was zählt er?                                                                               | Was passiert an seiner Grenze?                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Rücksetz-Zähler** | Iterationen ohne Verbesserung seit der letzten Verbesserung oder Schrittweiten-Rücksetzung. | Bei **2** wird nur die Schrittweite auf `0.4` zurückgesetzt. Dieser Zähler wird wieder `0`.  |
+| **Abbruch-Zähler**   | Iterationen ohne Verbesserung seit der letzten Verbesserung.                                 | Bei **4** wird die Suche beendet und der beste Gewichtssatz aus dem RAM in eine Datei gespeichert. |
 
 Bei einer Verbesserung werden **Rücksetz-Zähler und Abbruch-Zähler auf `0`**
 gesetzt. Ohne Verbesserung werden beide um `1` erhöht. Bei einer reinen
@@ -2306,13 +2293,13 @@ Auch der unveränderte Ausgangssatz bleibt als Kandidat enthalten.
 
 Ein Beispiel mit `h = 0.4`, in dem nur zwei der 25 Gewichte gezeigt werden:
 
-| Variante | Transportzeitgewicht beim Ablegen | Gewicht der freien Zielkapazität |
-| --- | ---: | ---: |
-| Ausgangssatz | `0.25` | `0.2` |
-| Nur Transportzeitgewicht verringern | `0.000001` | `0.2` |
-| Nur Transportzeitgewicht erhöhen | `0.65` | `0.2` |
-| Nur Kapazitätsgewicht verringern | `0.25` | `0.000001` |
-| Nur Kapazitätsgewicht erhöhen | `0.25` | `0.6` |
+| Variante                            | Transportzeitgewicht beim Ablegen | Gewicht der freien Zielkapazität |
+| ----------------------------------- | --------------------------------: | --------------------------------: |
+| Ausgangssatz                        |                          `0.25` |                           `0.2` |
+| Nur Transportzeitgewicht verringern |                      `0.000001` |                           `0.2` |
+| Nur Transportzeitgewicht erhöhen   |                          `0.65` |                           `0.2` |
+| Nur Kapazitätsgewicht verringern   |                          `0.25` |                      `0.000001` |
+| Nur Kapazitätsgewicht erhöhen     |                          `0.25` |                           `0.6` |
 
 Zusätzlich erzeugt `random_local_weight_candidates()` drei neue vollständige
 Zufallssätze. Dabei können alle Gewichte gleichzeitig abweichen.
@@ -2367,9 +2354,9 @@ mean_global_cost = Summe(Kosten je Seed) / Anzahl der Seeds
 Ein erfundenes Zahlenbeispiel:
 
 | Gewichtssatz | Kosten bei Seed 1 | Kosten bei Seed 2 | Mittelwert |
-| --- | ---: | ---: | ---: |
-| A | `8.65` | `9.55` | `9.10` |
-| B | `8.90` | `8.70` | `8.80` |
+| ------------ | ----------------: | ----------------: | ---------: |
+| A            |          `8.65` |          `9.55` |   `9.10` |
+| B            |          `8.90` |          `8.70` |   `8.80` |
 
 A ist beim ersten Seed günstiger, B aber im Mittel.
 Deshalb wird B bevorzugt. Die Messpunkte einer 3D-Gewichtslandschaft
@@ -2422,13 +2409,13 @@ Es gibt eine gemeinsame Schrittweite für alle Gewichte.
 Ihre Anpassung hängt davon ab, **ob** eine Verbesserung gefunden wurde,
 nicht von deren Größe.
 
-| Ergebnis der Iteration | Was passiert? |
-| --- | --- |
-| Erster Iterationssieger oder spätere Verbesserung | Sieger als neuen besten Satz im RAM übernehmen und an die Verlaufsliste anhängen. `h` halbieren; Rücksetz-Zähler und Abbruch-Zähler auf `0` setzen. |
-| Keine Verbesserung | Bisher besten Satz im RAM unverändert lassen. Rücksetz-Zähler und Abbruch-Zähler um `1` erhöhen. |
-| Rücksetz-Zähler erreicht `2` und Abbruchgrenze ist noch nicht erreicht | `h` auf `0.4` setzen; Rücksetz-Zähler auf `0` setzen. Abbruch-Zähler und bester Satz bleiben unverändert. |
-| Abbruch-Zähler erreicht `4` | Suche beenden und besten Satz aus dem RAM in eine Datei speichern. Diese Prüfung erfolgt vor der Schrittweiten-Rücksetzung. |
-| Maximale Iterationszahl erreicht | Suche ebenfalls beenden und besten Satz aus dem RAM in eine Datei speichern. |
+| Ergebnis der Iteration                                                     | Was passiert?                                                                                                                                                |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Erster Iterationssieger oder spätere Verbesserung                         | Sieger als neuen besten Satz im RAM übernehmen und an die Verlaufsliste anhängen. `h` halbieren; Rücksetz-Zähler und Abbruch-Zähler auf `0` setzen. |
+| Keine Verbesserung                                                         | Bisher besten Satz im RAM unverändert lassen. Rücksetz-Zähler und Abbruch-Zähler um `1` erhöhen.                                                      |
+| Rücksetz-Zähler erreicht `2` und Abbruchgrenze ist noch nicht erreicht | `h` auf `0.4` setzen; Rücksetz-Zähler auf `0` setzen. Abbruch-Zähler und bester Satz bleiben unverändert.                                          |
+| Abbruch-Zähler erreicht `4`                                             | Suche beenden und besten Satz aus dem RAM in eine Datei speichern. Diese Prüfung erfolgt vor der Schrittweiten-Rücksetzung.                                |
+| Maximale Iterationszahl erreicht                                           | Suche ebenfalls beenden und besten Satz aus dem RAM in eine Datei speichern.                                                                                 |
 
 Beispielsweise wird aus `0.4` nach dem ersten Ergebnis `0.2`,
 nach einer weiteren Verbesserung `0.1`.
@@ -2505,16 +2492,16 @@ Layout und Code sollten während eines Laufs nicht verändert werden.
 
 Aktuelle Einstellungen in [web_app.py](sources/apps/web_app.py):
 
-| Parameter | Aktueller Wert | Bedeutung |
-| --- | --- | --- |
-| `SEEDS` | `[1, 2]` | Gemeinsame Simulations-Seeds für Baseline und jeden Gewichtssatz. |
-| `TEST_SEEDS` | `[101, 102, 103, 104, 105]` | Voreinstellung der internen Trainings-/Auswertungsanbindung. Der gemeinsame Webvergleich verwendet Seeds 91–100. |
-| `ITERATIONS` | `2` | Höchstens zwei Suchiterationen. |
-| `INITIAL_WEIGHT_STEP` | `0.40` | Anfangs addierter beziehungsweise abgezogener Betrag, keine prozentuale Änderung. |
-| `EXPLORATION_CANDIDATES` | `3` | Zusätzliche zufällige Gewichtssätze pro Iteration. |
-| `RESTART_AFTER_NO_IMPROVEMENT` | `2` | Nach zwei erfolglosen Iterationen die Schrittweite zurücksetzen. |
-| `STOP_AFTER_NO_IMPROVEMENT` | `4` | Nach vier aufeinanderfolgenden erfolglosen Iterationen stoppen. |
-| `MAX_WORKERS` | Verfügbare logische Prozessoren, höchstens `20` | Obergrenze gleichzeitiger Prozesse im parallelen Modus. |
+| Parameter                        | Aktueller Wert                                      | Bedeutung                                                                                                         |
+| -------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `SEEDS`                        | `[1, 2]`                                          | Gemeinsame Simulations-Seeds für Baseline und jeden Gewichtssatz.                                                |
+| `TEST_SEEDS`                   | `[101, 102, 103, 104, 105]`                       | Voreinstellung der internen Trainings-/Auswertungsanbindung. Der gemeinsame Webvergleich verwendet Seeds 91–100. |
+| `ITERATIONS`                   | `2`                                               | Höchstens zwei Suchiterationen.                                                                                  |
+| `INITIAL_WEIGHT_STEP`          | `0.40`                                            | Anfangs addierter beziehungsweise abgezogener Betrag, keine prozentuale Änderung.                                |
+| `EXPLORATION_CANDIDATES`       | `3`                                               | Zusätzliche zufällige Gewichtssätze pro Iteration.                                                             |
+| `RESTART_AFTER_NO_IMPROVEMENT` | `2`                                               | Nach zwei erfolglosen Iterationen die Schrittweite zurücksetzen.                                                 |
+| `STOP_AFTER_NO_IMPROVEMENT`    | `4`                                               | Nach vier aufeinanderfolgenden erfolglosen Iterationen stoppen.                                                   |
+| `MAX_WORKERS`                  | Verfügbare logische Prozessoren, höchstens `20` | Obergrenze gleichzeitiger Prozesse im parallelen Modus.                                                           |
 
 Bei den aktuellen 25 Gewichten werden in zwei Iterationen höchstens
 `53 + 54 = 107` unterschiedliche Kandidaten innerhalb ihrer jeweiligen
@@ -2570,15 +2557,15 @@ Laufdaten und Referenzen sind erfundene Beispieldaten, keine Messungen
 der Gewichtslandschaft. Sie ergeben den Kostenwert `8.65` für A im
 Seed-Beispiel oben. Zeiten stehen in Stunden.
 
-| Kennzahl | Umrechnung im Beispiel | Globales Gewicht | Beitrag zur Bewertungszahl |
-| --- | --- | --- | --- |
-| Produktionsdauer (`makespan`) | `8 / 10 = 0.8` | `5.0` | `4.0` |
-| Gesamtverspätung | `2 / 4 = 0.5` | `4.0` | `2.0` |
-| Transportzeit | `6 / 8 = 0.75` | `1.0` | `0.75` |
-| Werkzeugwechselzeit | `1 / 2 = 0.5` | `1.0` | `0.5` |
-| Nacharbeitsquote | `10 / 100 = 0.1` | `3.0` | `0.3` |
-| Ausschussquote | `20 / 100 = 0.2` | `4.0` | `0.8` |
-| Herabstufungsquote | `10 / 100 = 0.1` | `3.0` | `0.3` |
+| Kennzahl                        | Umrechnung im Beispiel | Globales Gewicht | Beitrag zur Bewertungszahl |
+| ------------------------------- | ---------------------- | ---------------- | -------------------------- |
+| Produktionsdauer (`makespan`) | `8 / 10 = 0.8`       | `5.0`          | `4.0`                    |
+| Gesamtverspätung               | `2 / 4 = 0.5`        | `4.0`          | `2.0`                    |
+| Transportzeit                   | `6 / 8 = 0.75`       | `1.0`          | `0.75`                   |
+| Werkzeugwechselzeit             | `1 / 2 = 0.5`        | `1.0`          | `0.5`                    |
+| Nacharbeitsquote                | `10 / 100 = 0.1`     | `3.0`          | `0.3`                    |
+| Ausschussquote                  | `20 / 100 = 0.2`     | `4.0`          | `0.8`                    |
+| Herabstufungsquote              | `10 / 100 = 0.1`     | `3.0`          | `0.3`                    |
 
 Die letzte Spalte ergibt zusammen:
 
@@ -2614,13 +2601,13 @@ Die Worker des Prozesspools sind eigene Prozesse.
 
 Die zugehörigen Aufrufe im Code:
 
-| Aufruf | Aufgabe im Ablauf |
-| --- | --- |
-| `_start_optimization()` | Setzt alte Anzeigeergebnisse zurück und startet den Hintergrundthread. |
-| `worker()` | Koordiniert Vorbereitung, Baseline, Gewichtssuche und Abschluss. |
-| `create_optimizer()` | Erstellt Runner, globale Bewertung und Optimierer; startet noch keine Simulation. |
-| `load_layout_and_scenario()` | Liefert `layout` und `scenario`: direkt bei der Vorbereitung, im Pool einmal beim Workerstart. |
-| `optimizer.optimize_iteratively(...)` | Führt die Schritte 2 bis 5 aus. |
+| Aufruf                                  | Aufgabe im Ablauf                                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `_start_optimization()`               | Setzt alte Anzeigeergebnisse zurück und startet den Hintergrundthread.                            |
+| `worker()`                            | Koordiniert Vorbereitung, Baseline, Gewichtssuche und Abschluss.                                   |
+| `create_optimizer()`                  | Erstellt Runner, globale Bewertung und Optimierer; startet noch keine Simulation.                  |
+| `load_layout_and_scenario()`          | Liefert `layout` und `scenario`: direkt bei der Vorbereitung, im Pool einmal beim Workerstart. |
+| `optimizer.optimize_iteratively(...)` | Führt die Schritte 2 bis 5 aus.                                                                   |
 
 Weitere [Zuständigkeiten](#projektstruktur-und-zuständigkeiten) stehen oben.
 Die Suche steht in
@@ -2629,8 +2616,7 @@ Die Suche steht in
 ##### Die Diagramme während der Gewichtssuche lesen
 
 - **Fortschritt:** `progress` meldet Iteration und ursprünglichen Kandidatenindex;
-  die Oberfläche zählt fertige Sätze separat. `Optimization: iteration 1, 9/53
-  candidates completed` heißt: neun von 53 Sätzen dieser Iteration sind mit
+  die Oberfläche zählt fertige Sätze separat. `Optimization: iteration 1, 9/53 candidates completed` heißt: neun von 53 Sätzen dieser Iteration sind mit
   allen Seeds geprüft.
 - **X-Achse `Candidate`:** Alle folgenden Diagramme nummerieren Gewichtssätze
   fortlaufend über alle Iterationen, in Eingabe- statt Fertigstellungsreihenfolge.
@@ -2710,11 +2696,11 @@ Die Beschreibung dokumentiert die älteren Messungen, keinen aktuellen Startweg.
 Jede dieser Steuerungen wird einmal pro Test-Seed aus
 `TEST_SEEDS = [101, 102, 103, 104, 105]` simuliert:
 
-| Bezeichnung im separaten Benchmark | Verwendete Steuerung |
-| --- | --- |
-| `Random` | [Zufällige Nicht-Warteaktion](#randompolicy-zufällige-vergleichssteuerung); Warten nur als Fallback. |
-| `Heuristic (default)` | Die heuristische Steuerung mit dem Standardgewichtssatz `HeuristicWeights()`. |
-| `Heuristic (optimized)` | Dieselbe heuristische Steuerung mit dem besten Gewichtssatz aus der Suche. |
+| Bezeichnung im separaten Benchmark | Verwendete Steuerung                                                                                  |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `Random`                         | [Zufällige Nicht-Warteaktion](#randompolicy-zufällige-vergleichssteuerung); Warten nur als Fallback. |
+| `Heuristic (default)`            | Die heuristische Steuerung mit dem Standardgewichtssatz `HeuristicWeights()`.                       |
+| `Heuristic (optimized)`          | Dieselbe heuristische Steuerung mit dem besten Gewichtssatz aus der Suche.                            |
 
 - **Bedingungen:** Gleiches Layout und Szenario, gleiche Test-Seeds, globale
   Gewichte und feste Baseline-Referenzen. Der gefundene Gewichtssatz ändert sich nicht.
@@ -2806,33 +2792,28 @@ sequenceDiagram
 1. **Parallelen Runner erstellen:**
    `runner = ParallelSimulationRunner(model_file, max_workers=20)`
    legt Modell und höchstens 20 gleichzeitige Worker fest, startet aber noch keinen Pool.
-
 2. **Policy-Factory bereitstellen:** `policy_factory(seed)` erstellt eine neue
    Policy. Beispielsweise speichert
    [`HeuristicPolicyFactory(weights)`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicyFactory.py)
    einen Gewichtssatz und erzeugt daraus die heuristische Policy.
-
 3. **Laufaufträge zusammenstellen:**
    `SimulationRunRequest(policy_factory, seed)` beschreibt einen Lauf.
    Ein Gewichtssatz mit zwei Seeds braucht zwei Aufträge.
-
 4. **Läufe ausführen:** `results = runner.run_many(requests)` startet beim ersten
    nicht leeren Aufruf den Pool. Jeder Worker lädt das Modell einmal.
    Je Auftrag erstellt er eine neue Policy und ruft `SimulationRunner.run_policy()` auf.
-
 5. **Ergebnisse erhalten:** Nach allen Aufträgen liefert `run_many()` ein
    `tuple` von `SimulationRunResult` in Auftrags- statt Fertigstellungsreihenfolge.
-
 6. **Pool schließen:** `runner.close()` wartet auf laufende Aufträge und beendet
    den Pool. Alternativ einen `with`-Block verwenden. Danach sind keine neuen Aufträge möglich.
 
 Jedes `SimulationRunResult` enthält:
 
-| Feld | Bedeutung |
-| --- | --- |
-| `metrics` | Die Produktionskennzahlen dieses Laufs als `GlobalSimulationMetrics`. |
+| Feld                | Bedeutung                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `metrics`         | Die Produktionskennzahlen dieses Laufs als `GlobalSimulationMetrics`.                                                                                            |
 | `elapsed_seconds` | Die verstrichene Zeit im Worker für Policy-Erstellung, Simulation und Kennzahlensammlung. Das vorherige Modellladen und der Poolstart sind darin nicht enthalten. |
-| `worker_pid` | Die Betriebssystem-ID des ausführenden Prozesses, nicht die Nummer eines CPU-Kerns. |
+| `worker_pid`      | Die Betriebssystem-ID des ausführenden Prozesses, nicht die Nummer eines CPU-Kerns.                                                                               |
 
 `run_many(..., on_completed=...)` meldet nach jedem fertigen Lauf Auftragsindex
 und Ergebnis an die Fortschrittsfunktion im aufrufenden Programm.
@@ -2923,10 +2904,10 @@ Der Befehl prüft dieselben 20 Seed-Läufe mit einem, dann 14, dann 20 Poolproze
 Frühere Messung auf diesem Rechner mit Seeds `1` bis `20` und Standardgewichtssatz:
 
 | Poolprozesse | Gesamtzeit inklusive Poolstart und -ende | Beschleunigung gegenüber einem Poolprozess |
-| --- | ---: | ---: |
-| `1` | `211.6 s` | `1.00×` |
-| `14` | `42.4 s` | `4.99×` |
-| `20` | `39.2 s` | `5.40×` |
+| ------------ | ---------------------------------------: | ------------------------------------------: |
+| `1`        |                              `211.6 s` |                                  `1.00×` |
+| `14`       |                               `42.4 s` |                                  `4.99×` |
+| `20`       |                               `39.2 s` |                                  `5.40×` |
 
 Damals wurden die Kennzahlen je Seed auf Gleichheit geprüft.
 Der Rohbericht liegt nicht im Repository. Dies ist keine neue Messung des aktuellen Codes.
@@ -2980,10 +2961,10 @@ reinem Heuristikbenchmark** diese Gesamtzeiten gemeldet, einschließlich
 Baseline, Suche, Testvergleich und Poolende. Sie sind keine Laufzeitmessung
 des heutigen gemeinsamen Vierervergleichs:
 
-| Ausführungsart | Gesamtzeit | Ungefähr in Minuten |
-| --- | ---: | ---: |
-| `Sequential (previous execution)` – ohne Prozesspool | `4291.7 s` | `71.5 min` |
-| `Parallel (process pool)` – bis zu 20 Prozesse | `1399.5 s` | `23.3 min` |
+| Ausführungsart                                         |   Gesamtzeit | Ungefähr in Minuten |
+| ------------------------------------------------------- | -----------: | -------------------: |
+| `Sequential (previous execution)` – ohne Prozesspool | `4291.7 s` |         `71.5 min` |
+| `Parallel (process pool)` – bis zu 20 Prozesse       | `1399.5 s` |         `23.3 min` |
 
 `4291.7 / 1399.5 ≈ 3.07`: Parallel dauerte dieser Vergleich ungefähr ein Drittel so lange.
 
@@ -3182,7 +3163,6 @@ diejenige des Hauptroboters.
 1. **SpineRLEnv empfängt die Anfrage.** Im Training wartet die Methode
    `_next_transition()` auf den `DecisionRequest` aus der Simulation.
    Die Variable `value` enthält diese ursprüngliche Anfrage.
-
 2. **SpineRLEnv ruft seinen Encoder auf.** `self.encoder` ist das
    [RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)-Objekt
    der Umgebung. Der Aufruf steht in dieser Codezeile:
@@ -3190,12 +3170,10 @@ diejenige des Hauptroboters.
    ```python
    self._observation = self.encoder.encode(value)
    ```
-
 3. **RLObservationEncoder rechnet die Anfrage in Zahlen um.**
    [ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py)
    enthält die festen Regeln für diese Umrechnung. `encode()` gibt die
    kodierte Observation als Rückgabewert zurück.
-
 4. **SpineRLEnv speichert das Ergebnis.** Der Rückgabewert wird in
    `self._observation` gespeichert und später dem Actor übergeben.
 
@@ -3213,11 +3191,11 @@ Die Daten aus dem `DecisionRequest` werden so umgewandelt:
 
 Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
 
-| Gruppe der kodierten Beobachtung | Welche Informationen werden darin als Zahlen dargestellt? |
-| --- | --- |
-| `context` | Angaben zur aktuellen Auswahl: Simulationszeit, Kennung des gerade betrachteten Objekts (`current_object_id`) und Kennungen der Objekte, die eine Zustandsänderung gemeldet haben. |
-| `entities` | Getrennte Tabellen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen. Die Kennung aus `context` verweist auf die passende Objektzeile. |
-| `candidates` | Eine Zahlenzeile je angebotener Aktion. Darin werden Aktionstyp und Payload kodiert. Eine zusätzliche Belegungsmaske markiert die tatsächlich angebotenen Kandidaten. |
+| Gruppe der kodierten Beobachtung | Welche Informationen werden darin als Zahlen dargestellt?                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`                      | Angaben zur aktuellen Auswahl: Simulationszeit, Kennung des gerade betrachteten Objekts (`current_object_id`) und Kennungen der Objekte, die eine Zustandsänderung gemeldet haben. |
+| `entities`                     | Getrennte Tabellen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen. Die Kennung aus `context` verweist auf die passende Objektzeile.            |
+| `candidates`                   | Eine Zahlenzeile je angebotener Aktion. Darin werden Aktionstyp und Payload kodiert. Eine zusätzliche Belegungsmaske markiert die tatsächlich angebotenen Kandidaten.               |
 
 #### Dasselbe Beispiel nach der Kodierung
 
@@ -3225,14 +3203,14 @@ Die vollständige Originalanfrage aus **Example 1** wurde mit
 `RLObservationEncoder.encode()` kodiert. Aus der fertigen Beobachtung sind
 hier nur diese Feldabschnitte abgedruckt:
 
-| Bedeutung | Rohwert | Kodierter Zahlenabschnitt |
-| --- | --- | --- |
-| Simulationszeit | `0` | `[1, 1, 0, 0, 0]` |
-| Kennung des aktuellen Jobs | `"EX1 Auftrag:0"` | `[1, 1, 0.375]` |
-| Jobzustand: `released` | `False` | `[1, 1, 0]` |
-| Kandidat 0: `payload.released` | `True` | `[1, 1, 1]` |
-| Kandidat 0: `payload.release_time` | `0` | `[1, 1, 0, 0, 0]` |
-| Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]` |
+| Bedeutung                            | Rohwert              | Kodierter Zahlenabschnitt |
+| ------------------------------------ | -------------------- | ------------------------- |
+| Simulationszeit                      | `0`                | `[1, 1, 0, 0, 0]`       |
+| Kennung des aktuellen Jobs           | `"EX1 Auftrag:0"`  | `[1, 1, 0.375]`         |
+| Jobzustand: `released`             | `False`            | `[1, 1, 0]`             |
+| Kandidat 0: `payload.released`     | `True`             | `[1, 1, 1]`             |
+| Kandidat 0: `payload.release_time` | `0`                | `[1, 1, 0, 0, 0]`       |
+| Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]`       |
 
 **Wie der vollständige `context` aus diesem Beispiel kodiert wird**
 
@@ -3384,43 +3362,51 @@ Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
 Mittelwerte oder Standardabweichungen aus Trainingsdaten. Das verwendete
 Zahlenformat `float32` (32 Bit) hat eine begrenzte Genauigkeit.
 
-Die folgende Tabelle enthält alle acht derzeit unterstützten Kodierformen
-und ihre wichtigsten Sonderfälle. Für die verkleinerten Datensätze, Listen
-und ID-Sammlungen gelten die Kapazitäten und ID-Verzeichnisse aus den
-Beispielen unterhalb der Tabelle.
+**Welche Feldtypen gibt es?**
 
-| Quellwert und Feldtyp | Kodierter Ausschnitt |
-| --- | --- |
-| Zahlenfeld mit `1.0` | `[1, 1, 0.5, 0, 0]` |
-| Zahlenfeld mit `0.0` | `[1, 1, 0, 0, 0]` |
-| Zahlenfeld ausdrücklich `None`, sofern erlaubt | `[1, 0, 0, 0, 0]` |
-| Zahlenfeld fehlt, sofern erlaubt | `[0, 0, 0, 0, 0]` |
-| Zahlenfeld mit `+inf` | `[1, 1, 1, 1, 0]` |
-| Zahlenfeld mit `−inf` | `[1, 1, -1, 0, 1]` |
-| Boolean `False` | `[1, 1, 0]` |
-| Boolean `True` | `[1, 1, 1]` |
-| Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")` | `[1, 1, 0, 1, 0]` |
-| ID `"EX1 Auftrag:0"` aus dem echten Beispiel oben | `[1, 1, 0.375]` |
-| ID-Sonderwert `"unconfigured"`, erlaubte Sonderwerte `("unconfigured", "defect")` | `[1, 1, 0, 1, 0]` |
-| Datensatz `{"released": True, "queue_priority": 1}`, in dieser Schema-Reihenfolge | `[1, 1, 1, 1, 1, 1, 1, 0.5, 0, 0]` |
-| Geordnete Liste `[1, 0]` mit drei Eintragsplätzen | `[1, 1, 1, 1, 0.5, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]` |
-| ID-zu-Wert-Dictionary `{"Werkzeug B": 3, "Werkzeug A": 1}` mit drei Werkzeugplätzen | **Ausschnitt:** `[1, 1]` für das ganze Dictionary; `[1, 1, 0.25, 1, 1, 0.5, 0, 0]` für den A-Eintrag. B und der freie C-Platz sind hier ausgelassen; alle Abschnitte stehen im Beispiel unten. |
-| ID-Sammlung (`members_from`) `["Job C", "Job A", "Job A"]`, drei feste Plätze für A, B und C | `[1, 1, 1, 0, 1]` |
+Hier steht jeder der acht Feldtypen des Encoders einmal:
 
-`None`, fehlende Felder und `±inf` sind Sonderfälle, keine zusätzlichen
-Feldtypen. Die Erlaubnisse `allow_none` und `allow_missing` werden weiter
-unten erklärt.
+| Feldtyp                                           | Angabe in der Feldbeschreibung                                          | Beispielwert                                |
+| ------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
+| **Zahlenfeld**                              | `float`                                                               | `3`, `0` oder `-3.5`                  |
+| **Wahrheitswert**                           | `bool`                                                                | `True` oder `False`                     |
+| **Kategorie / Auswahlwert**                 | Erlaubte Werte, z. B. `("intact", "defect", "scrap")`                 | `"defect"`                                |
+| **ID / Kennung**                            | `id_from` nennt das passende ID-Verzeichnis                           | `"EX1 Auftrag:0"`                         |
+| **Datensatz / Dictionary mit Unterfeldern** | Jedes Unterfeld hat seine eigene Feldbeschreibung                       | `{"released": True, "queue_priority": 1}` |
+| **Geordnete Liste**                         | `items` beschreibt einen Eintrag; `max_length` nennt die Kapazität | `[1, 0]`                                  |
+| **ID-zu-Wert-Dictionary**                   | `keys_from`, `values` und `max_length`                            | `{"Werkzeug A": 1, "Werkzeug B": 3}`      |
+| **ID-Sammlung / Mitgliedschaft**            | `members_from` und `max_length`                                     | `["Job A", "Job C"]`                      |
 
-`+inf` und `−inf` bedeuten positiv und negativ unendlich. Dafür gibt es
-eigene Kennzeichnungen. `NaN` bedeutet keinen gültigen Zahlenwert und wird
-abgelehnt. Es wird nicht wie ein unbekannter Wert behandelt.
+Auch Ganzzahlen wie `3` werden über die Feldbeschreibung `float` kodiert.
+Freier Text hat keinen eigenen Feldtyp: Namen werden als bekannte ID oder
+als erlaubter Kategorienwert behandelt. Bei `max_length` steht der Name
+eines Kapazitätswerts, zum Beispiel `"max_jobs"`, nicht direkt die Anzahl.
 
-Die Tabelle zeigt einzelne Felder oder ausdrücklich benannte Ausschnitte.
-Bei Datensätzen und Listen gehören die Kennzeichnungen für den ganzen
-Datensatz beziehungsweise die ganze Liste dazu. Ist ein Feld Teil einer
-größeren Objektzeile, können davor weitere Kennzeichnungen des
-übergeordneten Datensatzes stehen. Ein Boolean braucht drei Spalten, ein
-Zahlenfeld fünf. Die Auswahl aus drei Zuständen braucht ebenfalls fünf Spalten:
+**Wie sehen kodierte Einzelwerte und Sonderfälle aus?**
+
+| Quellwert und Feldtyp                                                                 | Kodierter Ausschnitt  |
+| ------------------------------------------------------------------------------------- | --------------------- |
+| Zahlenfeld mit `1.0`                                                                | `[1, 1, 0.5, 0, 0]` |
+| Zahlenfeld mit `0.0`                                                                | `[1, 1, 0, 0, 0]`   |
+| Zahlenfeld ausdrücklich `None`, sofern erlaubt                                     | `[1, 0, 0, 0, 0]`   |
+| Zahlenfeld fehlt, sofern erlaubt                                                      | `[0, 0, 0, 0, 0]`   |
+| Zahlenfeld mit `+inf`                                                               | `[1, 1, 1, 1, 0]`   |
+| Zahlenfeld mit `−inf`                                                              | `[1, 1, -1, 0, 1]`  |
+| Boolean `False`                                                                     | `[1, 1, 0]`         |
+| Boolean `True`                                                                      | `[1, 1, 1]`         |
+| Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")`                 | `[1, 1, 0, 1, 0]`   |
+| ID `"EX1 Auftrag:0"` aus dem echten Beispiel oben                                   | `[1, 1, 0.375]`     |
+| ID-Sonderwert `"unconfigured"`, erlaubte Sonderwerte `("unconfigured", "defect")` | `[1, 1, 0, 1, 0]`   |
+
+
+- +inf und −inf: positiv beziehungsweise negativ unendlich. Der Encoder ersetzt sie durch begrenzte Zahlen und kennzeichnet sie zusätzlich. Echtes Unendlich gelangt nicht ins Netz.
+- NaN: ungültiger Zahlenwert. Der Encoder meldet einen Fehler, statt ihn ans Netz weiterzugeben.
+- None: Der Schlüssel ist vorhanden, aber sein Wert ist noch nicht gesetzt. Nur mit allow_none=True erlaubt. Ein Zahlenfeld ergibt dann [1, 0, 0, 0, 0].
+- Fehlender Schlüssel: Das Feld steht überhaupt nicht im Dictionary. Nur mit allow_missing=True erlaubt. Ein Zahlenfeld ergibt dann [0, 0, 0, 0, 0].
+
+Listen und ID-Sammlungen wird weiter unten an Beispielen erklärt.
+Ein Boolean braucht drei Spalten, ein Zahlenfeld fünf. Die Auswahl aus
+drei Zuständen braucht ebenfalls fünf Spalten:
 `present`, `known` und drei Kategorieplätze.
 
 Die Kategorie wird **one-hot** dargestellt: Genau ihr Platz enthält `1`,
@@ -3436,7 +3422,7 @@ Das sind Einstellungen in der Feldbeschreibung, keine zusätzlichen
 Eingabewerte für das Netz. Beispiel für die Beschreibung von `completed_time`:
 
 ```python
-{"value": float, "allow_none": True}
+{"value": float, "wallow_none": True}
 ```
 
 `value: float` legt fest: Das Feld enthält eine Zahl. `allow_none=True`
@@ -3450,11 +3436,24 @@ completed_time = None  → [1, 0, 0, 0, 0]
 Das Zahlenfeld hat weiterhin **fünf Spalten**, nicht noch zwei zusätzliche
 für `allow_none`. Der Schlüssel `completed_time` muss trotzdem vorhanden sein.
 
-`allow_missing=True` erlaubt dagegen, dass der Schlüssel ganz fehlt.
-Beispiel: Bei einer Warteaktion ist der Payload leer (`{}`). Das nicht
-benötigte Feld `release_time` wird dann als `[0, 0, 0, 0, 0]` kodiert.
-Das erlaubt nicht automatisch den Wert `None`. Bei einer Freigabeaktion
-ist `release_time` dagegen vorgeschrieben.
+`allow_missing` und `allow_none` betreffen zwei unterschiedliche Fälle:
+
+```python
+{"release_time": 0}     # Schlüssel vorhanden, Wert ist 0
+
+{}                      # Schlüssel fehlt vollständig
+
+{"release_time": None}  # Schlüssel vorhanden, Wert ist None
+```
+
+- **`allow_missing=True` erlaubt den zweiten Fall:** Der Schlüssel fehlt
+  vollständig, wie bei `{}`.
+- **`allow_none=True` erlaubt den dritten Fall:** Der Schlüssel ist
+  vorhanden, sein Wert ist aber `None`.
+
+Fehlt der Schlüssel, schreibt der Encoder für dieses Zahlenfeld
+`[0, 0, 0, 0, 0]`. Ein vorhandenes Feld mit `None` wird dagegen als
+`[1, 0, 0, 0, 0]` kodiert, sofern `None` erlaubt ist.
 
 Ohne entsprechende Erlaubnis muss ein Feld vorhanden sein und darf nicht
 `None` sein. Verstöße meldet der Encoder mit dem betroffenen Feldnamen.
@@ -3662,13 +3661,13 @@ Aufbau, erlaubt aber `current_object_id=None` und eine leere Kandidatenliste.
 Die Kandidatenmaske enthält dann nur Nullen. Aus dieser Eingabe darf keine
 neue Aktion gewählt werden.
 
-| Baustein | Aufgabe |
-| --- | --- |
-| `ObservationSchema.py` | Beschreibt die Felder und ihre Umrechnung: Zahlen, Wahrheitswerte, Kategorien, IDs und erlaubte fehlende Werte. |
-| `RLObservationEncoder` | Prüft die Anfrage, ordnet die Daten den Tabellen zu und lässt Kontext, Tabellenzeilen und Kandidaten kodieren. |
-| `FieldEncoder` | Rechnet die einzelnen Felder in Zahlen um. `_write()` bearbeitet auch Unterfelder. |
-| Gymnasium-`spaces` | Beschreiben die fertige Eingabe: ihre Form, ihren Datentyp und den erlaubten Zahlenbereich. Sie rechnen die Daten nicht selbst um. |
-| `network_schema` | Beschreibt, welche Maske zu welcher Tabelle gehört und welche ID-Spalten zusammenpassen. Aktuelle Zustandswerte stehen nicht darin. |
+| Baustein                 | Aufgabe                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `ObservationSchema.py` | Beschreibt die Felder und ihre Umrechnung: Zahlen, Wahrheitswerte, Kategorien, IDs und erlaubte fehlende Werte.                      |
+| `RLObservationEncoder` | Prüft die Anfrage, ordnet die Daten den Tabellen zu und lässt Kontext, Tabellenzeilen und Kandidaten kodieren.                     |
+| `FieldEncoder`         | Rechnet die einzelnen Felder in Zahlen um. `_write()` bearbeitet auch Unterfelder.                                                 |
+| Gymnasium-`spaces`     | Beschreiben die fertige Eingabe: ihre Form, ihren Datentyp und den erlaubten Zahlenbereich. Sie rechnen die Daten nicht selbst um.   |
+| `network_schema`       | Beschreibt, welche Maske zu welcher Tabelle gehört und welche ID-Spalten zusammenpassen. Aktuelle Zustandswerte stehen nicht darin. |
 
 #### Gemeinsame Feldbeschreibung statt ausgewählter Merkmale
 
@@ -3828,24 +3827,24 @@ Andere Fabriken können andere Formen brauchen.
 Die Schreibweise `(43, 1597)` bedeutet zum Beispiel: 43 vorbereitete Zeilen
 mit je 1597 Zahlenspalten. `(55,)` bezeichnet nur eine Reihe mit 55 Zahlen.
 
-| Eingabefeld | Form | Bedeutung |
-| --- | --- | --- |
-| `context` | `(55,)` | Ein 1D-Vektor mit 55 Zahlen. |
-| `entities["objects"]` | `(43, 1597)` | Bis zu 43 Objektzeilen, je ein 1D-Vektor mit 1597 Zahlen. |
-| `entities["stores"]` | `(35, 2609)` | Bis zu 35 Storezeilen mit jeweils 2609 Zahlen. |
-| `entities["products"]` | `(8, 25)` | Produktkonfigurationen. |
-| `entities["operations"]` | `(12, 27)` | Operationskonfigurationen. |
-| `entities["machines"]` | `(12, 59)` | Maschinenkonfigurationen; die laufenden Maschinenzustände stehen zusätzlich unter `objects`. |
-| `entities["tools"]` | `(5, 20)` | Werkzeugkonfigurationen. |
-| `entities["corridors"]` | `(3, 61)` | Korridorkonfigurationen. |
-| `entities["layouts"]` | `(1, 31)` | Layoutkonfiguration. |
-| `entities["orders"]` | `(8, 26)` | Auftragskonfigurationen. |
-| `entities["scenarios"]` | `(1, 31)` | Szenariokonfiguration. |
-| `entities["configuration_maxima"]` | `(1, 22)` | Beschriebene Konfigurationsmaxima. |
-| `entities["selected_actions"]` | `(43, 144)` | Vorgemerkte Aktionen dieses Snapshots; häufig sind noch keine Plätze belegt. |
-| `entities["routes"]` | `(3024, 37)` | Plätze für die Rest-Routen aller Jobs, nicht zwingend 3024 vorhandene Routen. |
-| `candidates["features"]` | `(37, 141)` | Bis zu 37 angebotene Aktionen; pro Kandidat ein 1D-Vektor mit 141 Zahlen. |
-| `candidates["mask"]` | `(37,)` | Ein Belegungswert pro Kandidatenplatz: `1` für eine angebotene Aktion, `0` für einen Auffüllplatz. |
+| Eingabefeld                          | Form           | Bedeutung                                                                                                 |
+| ------------------------------------ | -------------- | --------------------------------------------------------------------------------------------------------- |
+| `context`                          | `(55,)`      | Ein 1D-Vektor mit 55 Zahlen.                                                                              |
+| `entities["objects"]`              | `(43, 1597)` | Bis zu 43 Objektzeilen, je ein 1D-Vektor mit 1597 Zahlen.                                                 |
+| `entities["stores"]`               | `(35, 2609)` | Bis zu 35 Storezeilen mit jeweils 2609 Zahlen.                                                            |
+| `entities["products"]`             | `(8, 25)`    | Produktkonfigurationen.                                                                                   |
+| `entities["operations"]`           | `(12, 27)`   | Operationskonfigurationen.                                                                                |
+| `entities["machines"]`             | `(12, 59)`   | Maschinenkonfigurationen; die laufenden Maschinenzustände stehen zusätzlich unter `objects`.          |
+| `entities["tools"]`                | `(5, 20)`    | Werkzeugkonfigurationen.                                                                                  |
+| `entities["corridors"]`            | `(3, 61)`    | Korridorkonfigurationen.                                                                                  |
+| `entities["layouts"]`              | `(1, 31)`    | Layoutkonfiguration.                                                                                      |
+| `entities["orders"]`               | `(8, 26)`    | Auftragskonfigurationen.                                                                                  |
+| `entities["scenarios"]`            | `(1, 31)`    | Szenariokonfiguration.                                                                                    |
+| `entities["configuration_maxima"]` | `(1, 22)`    | Beschriebene Konfigurationsmaxima.                                                                        |
+| `entities["selected_actions"]`     | `(43, 144)`  | Vorgemerkte Aktionen dieses Snapshots; häufig sind noch keine Plätze belegt.                            |
+| `entities["routes"]`               | `(3024, 37)` | Plätze für die Rest-Routen aller Jobs, nicht zwingend 3024 vorhandene Routen.                           |
+| `candidates["features"]`           | `(37, 141)`  | Bis zu 37 angebotene Aktionen; pro Kandidat ein 1D-Vektor mit 141 Zahlen.                                 |
+| `candidates["mask"]`               | `(37,)`      | Ein Belegungswert pro Kandidatenplatz: `1` für eine angebotene Aktion, `0` für einen Auffüllplatz. |
 
 Jede Entitätstabelle hat zusätzlich eine Zeilenmaske.
 `entities["objects_mask"]` hat zum Beispiel die Form `(43,)` und
@@ -4073,13 +4072,13 @@ für das Threadende bleibt `response_timeout` maßgeblich.
 Ein **Seed** ist der Startwert eines Zufallsgenerators.
 Das heutige Webtraining verwendet diese getrennten Gruppen:
 
-| Zweck | Seeds im Webtraining |
-| --- | --- |
-| Trainingssimulationen: daraus wird gelernt | `1–30` |
-| Heuristikläufe für Referenzen und Zeitgrenze | `31–40` |
-| Entwicklungsprüfungen während des Trainings | `41, 42` |
-| Zurückgehaltene Fälle für den Steuerungsvergleich | `91–100` |
-| Trainingszufall: Anfangsgewichte, Aktionsauswahl und Mischen der Daten | `201` |
+| Zweck                                                                  | Seeds im Webtraining |
+| ---------------------------------------------------------------------- | -------------------- |
+| Trainingssimulationen: daraus wird gelernt                             | `1–30`            |
+| Heuristikläufe für Referenzen und Zeitgrenze                         | `31–40`           |
+| Entwicklungsprüfungen während des Trainings                          | `41, 42`           |
+| Zurückgehaltene Fälle für den Steuerungsvergleich                   | `91–100`          |
+| Trainingszufall: Anfangsgewichte, Aktionsauswahl und Mischen der Daten | `201`              |
 
 Der **Simulations-Seed** bestimmt die Zufallsziehungen in der Fabrik,
 zum Beispiel bei der Defektprüfung eines bearbeiteten Jobs.
@@ -4119,9 +4118,9 @@ Abweichende interne CLI-Voreinstellungen stehen bei den
 an einer äußeren Grenze, hier der simulierten Zeitgrenze.
 Die Trainingshülle passt die Meldung eines Zeitlimits an:
 
-| Situation | Direkte `SpineRLEnv` | `EpisodeSeedWrapper` beim Training |
-| --- | --- | --- |
-| Alle Jobprozesse beendet | `terminated=True`, `truncated=False` | unverändert |
+| Situation                               | Direkte `SpineRLEnv`                   | `EpisodeSeedWrapper` beim Training     |
+| --------------------------------------- | ---------------------------------------- | ---------------------------------------- |
+| Alle Jobprozesse beendet                | `terminated=True`, `truncated=False` | unverändert                             |
 | Zeitgrenze erreicht, Jobs noch unfertig | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False` |
 
 Der Reward bleibt unverändert. Für die Return-Berechnung gilt die Zeitgrenze
@@ -4225,7 +4224,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Die gewöhnlichen `step()`-Aufrufe finden trotzdem statt.
    Vollständig heißt: Die Episode hat ihr Ende erreicht, auch wenn sie
    wegen eines Zeitlimits nicht erfolgreich war.
-
 2. **Collector → Policy → Actor: Kandidatenindizes auswählen.**
 
    Der Collector gibt die aktuellen Worker-Beobachtungen gemeinsam an
@@ -4236,11 +4234,11 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    um und stellt eine Zufallsziehung nach diesen Wahrscheinlichkeiten bereit.
    Ein Beispiel mit drei gültigen Abholaktionen:
 
-   | Kandidat | Logit | Auswahlwahrscheinlichkeit |
-   | --- | ---: | ---: |
-   | `0`: Job 1 aufnehmen | `2` | ungefähr `66,5 %` |
-   | `1`: Job 2 aufnehmen | `1` | ungefähr `24,5 %` |
-   | `2`: Job 3 aufnehmen | `0` | ungefähr `9,0 %` |
+   | Kandidat               | Logit | Auswahlwahrscheinlichkeit |
+   | ---------------------- | ----: | ------------------------: |
+   | `0`: Job 1 aufnehmen | `2` |      ungefähr `66,5 %` |
+   | `1`: Job 2 aufnehmen | `1` |      ungefähr `24,5 %` |
+   | `2`: Job 3 aufnehmen | `0` |       ungefähr `9,0 %` |
 
    `dist.sample()` führt diese Ziehung aus und liefert den gewählten Index.
    Es kann auch Kandidat `1` oder `2` auswählen.
@@ -4248,6 +4246,7 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    erhalten keine Auswahlwahrscheinlichkeit.
 
    Bei vier aktiven Workern enthält das Ergebnisfeld `act` zum Beispiel:
+
 
    ```text
    tensor([2, 0, 1, 2], device='cuda:0')
@@ -4258,7 +4257,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    in diesem Beispiel für Worker 0 bis 3 die Indizes `2`, `0`, `1`, `2`.
    **Während der gesamten Sammlung bleiben die Netzgewichte unverändert.**
    Der Vorwärtsdurchlauf berechnet Ausgaben, führt aber kein Lernen aus.
-
 3. **Collector → VectorEnv → Worker: Aktionen ausführen und Einträge speichern.**
 
    `SubprocVectorEnv` ist die Tianshou-Klasse, über die der Collector mehrere
@@ -4349,7 +4347,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Auswahl, Umgebungsschritt und Speichern wiederholen sich bis zum Sammelziel.
    Für weitere Episoden setzt der Collector beendete Umgebungen mit `reset()` zurück.
    Vor dem Lernen prüft unser Collector, dass alle Episodendaten vollständig vorliegen.
-
 4. **Trainer → REINFORCE: Returns und Lerngewichte berechnen.**
 
    Im selben `execute_epoch()` folgt intern
@@ -4384,7 +4381,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Die Lernbaseline ändert nur das Lernsignal, weder Reward noch Produktionskosten.
    Anders als die Heuristik-Zeitreferenzen dient sie nicht dazu, Zeitkennzahlen
    durch einen Referenzwert zu teilen.
-
 5. **REINFORCE → Actor: den Loss der Minibatches berechnen.**
 
    Tianshou mischt die vorbereiteten Einträge und teilt sie mit
@@ -4425,7 +4421,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    das Lerngewicht `G − Lernbaseline`.
    Maßgeblich bleibt der Index aus dem Puffer. Ein möglicherweise erneut
    gezogener Index dieses Policy-Aufrufs wird für den Loss ignoriert.
-
 6. **REINFORCE → Adam: die Netzgewichte anpassen.**
 
    `self.optim.step(loss)` führt intern diese Schritte aus:
@@ -4444,7 +4439,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    [Gradienten und Adam](#gradienten-und-adam-im-detail) erklärt.
 
    <a id="wiederholungen-innerhalb-der-abfolge"></a>
-
 7. **Trainer → Puffer: Platz für die nächste Sammlung freigeben.**
 
    `collector.reset_buffer(keep_statistics=True)` markiert die bisherigen
@@ -4615,13 +4609,13 @@ Das übrige Port- und Sitzungsverhalten erklärt
 Layout und Aufträge; `model.pt` enthält den trainierten Actor.
 Die zusammengehörigen Dateien eines Trainings liegen in einem Laufordner:
 
-| Datei | Inhalt und Zweck |
-| --- | --- |
-| `manifest.json` | Begleitinfos: Fingerabdruck der Fabrikdatei, Eingabeformat, Bewertung, Seeds, Lernparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. Enthält selbst keine Netzgewichte. |
-| `model.pt` | Gespeicherte Actor-Gewichte mit den Angaben zum Netzaufbau. Damit kann das Netz wieder aufgebaut werden und Aktionen wählen. Allein reicht die Datei nicht zum Fortsetzen des Trainings. |
-| `training_checkpoint.pt` | Vollständiger Lernstand zum Fortsetzen: Actor-Gewichte, Adams gespeicherte Rechenwerte, Zähler, Lernparameter, Seed-Fortschritt und Zufallszustände. |
-| `training_report.json` | Abschluss oder Fehler mit Episodenzahlen, regulären Abschlüssen, Zeitlimits, Entscheidungen, Adam-Schritten, Loss, Trainingskosten und Laufzeiten. |
-| `episodes.jsonl`, `collections.jsonl` | Fortschreibbare Protokolle der abgeschlossenen Episoden und Lernsammlungen. |
+| Datei                                     | Inhalt und Zweck                                                                                                                                                                                                 |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json`                         | Begleitinfos: Fingerabdruck der Fabrikdatei, Eingabeformat, Bewertung, Seeds, Lernparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. Enthält selbst keine Netzgewichte. |
+| `model.pt`                              | Gespeicherte Actor-Gewichte mit den Angaben zum Netzaufbau. Damit kann das Netz wieder aufgebaut werden und Aktionen wählen. Allein reicht die Datei nicht zum Fortsetzen des Trainings.                        |
+| `training_checkpoint.pt`                | Vollständiger Lernstand zum Fortsetzen: Actor-Gewichte, Adams gespeicherte Rechenwerte, Zähler, Lernparameter, Seed-Fortschritt und Zufallszustände.                                                          |
+| `training_report.json`                  | Abschluss oder Fehler mit Episodenzahlen, regulären Abschlüssen, Zeitlimits, Entscheidungen, Adam-Schritten, Loss, Trainingskosten und Laufzeiten.                                                             |
+| `episodes.jsonl`, `collections.jsonl` | Fortschreibbare Protokolle der abgeschlossenen Episoden und Lernsammlungen.                                                                                                                                      |
 
 Ein **Checkpoint** ist ein gespeicherter Zwischenstand des Trainings.
 Standardmäßig ersetzt jede fertig gelernte Sammlung den vorherigen Checkpoint.
@@ -4753,15 +4747,15 @@ Nur die Aktionsauswahl des Netzes benötigt CUDA. Anders als der Webvergleich ka
 dieser interne Befehl eine vorhandene JSON-Berichtsdatei überschreiben.
 Zum Aufbewahren mehrerer Auswertungen jeweils einen anderen `--output`-Pfad wählen.
 
-| Option | Wirkung |
-| --- | --- |
-| `--seeds ...` | Andere, vom Lernen und den Heuristikreferenzen getrennte Test-Simulations-Seeds wählen. |
-| `--stochastic` oder `--explore` | Netzaktionen aus ihren Auswahlwahrscheinlichkeiten ziehen statt `argmax` zu verwenden. |
-| `--stochastic --policy-seeds 501 502 503` | Jeden Simulations-Seed mit drei Zufallsfolgen für die Netzauswahl prüfen. |
-| `--mask-wait` | Zusätzlich Warten ausschließen, wenn eine Nicht-Warteaktion möglich ist, etwa bei einem älteren unmaskierten Netz. Die bereits im Actor gespeicherte Wartemaske braucht diesen Schalter nicht. |
-| `--skip-comparisons` | Nur das Netz ausführen. |
-| `--output datei.json` | Berichtspfad festlegen. Eine vorhandene JSON-Datei unter diesem Pfad wird überschrieben; deshalb für eine neue Auswertung einen neuen Dateinamen wählen. |
-| `--optimized-weights gewichte.json` | Zusätzlich eine Heuristik mit gespeicherten optimierten Gewichten vergleichen. |
+| Option                                      | Wirkung                                                                                                                                                                                            |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--seeds ...`                             | Andere, vom Lernen und den Heuristikreferenzen getrennte Test-Simulations-Seeds wählen.                                                                                                           |
+| `--stochastic` oder `--explore`         | Netzaktionen aus ihren Auswahlwahrscheinlichkeiten ziehen statt `argmax` zu verwenden.                                                                                                           |
+| `--stochastic --policy-seeds 501 502 503` | Jeden Simulations-Seed mit drei Zufallsfolgen für die Netzauswahl prüfen.                                                                                                                        |
+| `--mask-wait`                             | Zusätzlich Warten ausschließen, wenn eine Nicht-Warteaktion möglich ist, etwa bei einem älteren unmaskierten Netz. Die bereits im Actor gespeicherte Wartemaske braucht diesen Schalter nicht. |
+| `--skip-comparisons`                      | Nur das Netz ausführen.                                                                                                                                                                           |
+| `--output datei.json`                     | Berichtspfad festlegen. Eine vorhandene JSON-Datei unter diesem Pfad wird überschrieben; deshalb für eine neue Auswertung einen neuen Dateinamen wählen.                                        |
+| `--optimized-weights gewichte.json`       | Zusätzlich eine Heuristik mit gespeicherten optimierten Gewichten vergleichen.                                                                                                                    |
 
 Ohne `--policy-seeds` wird derselbe Zahlenwert für Simulations- und Policy-Seed
 verwendet; es bleiben trotzdem unterschiedliche Zufallsgeneratoren.
@@ -4835,27 +4829,27 @@ Ohne `--model` wird `example_5.py` verwendet. Der Ausgabeordner muss neu
 oder leer sein; vorhandene Modelle werden nicht überschrieben.
 `--help` zeigt die vollständigen Optionen, ohne Simulationen zu starten.
 
-| Einstellung | CLI-Standard | Bedeutung |
-| --- | --- | --- |
-| `--episodes` | `100` | Episoden insgesamt, einschließlich Limitabbrüchen; nicht pro Worker. |
-| `--workers` | kleinere Zahl aus `4` und CPU-Anzahl | Höchstens so viele Simulationsprozesse anfordern. |
-| `--episodes-per-update` | `min(workers, episodes)` | Neue Episoden insgesamt vor einer Lernphase. |
-| `--batch-size` | `64` | Gewünschte Anzahl gespeicherter Einträge aus den gesammelten Episoden pro Lern-Minibatch. Jeder Minibatch führt zu einem Adam-Gewichtsupdate. Ein letzter Rest kann den vorigen Minibatch vergrößern. |
-| `--learning-rate` | `0.0001` | Skaliert Adams Änderungen an den Netzgewichten. |
-| `--gamma` | `1.0` | `1` gewichtet spätere Belohnungen unverändert; kleinere positive Werte schwächen sie pro Entscheidung ab. |
-| `--baseline-mode` | `none` | `past-episode-mean` nutzt den Mittelwert früherer Endbelohnungen; `past-total-return` den Mittelwert früherer Episodenreturns, also je Episode die Summe aller Rewards einschließlich Zwischenrewards. Beide benötigen Gamma 1 und sind unabhängig von den Heuristik-Zeitreferenzen. |
-| `--mask-wait` | aus | Schließt Warten bei gültigen Nicht-Wartealternativen in Training und Anwendung aus. |
-| `--voluntary-wait-penalty` | `0.0` | Optionaler Reward-Abzug für gewähltes Warten trotz gültiger Nicht-Wartealternative; nicht mit Wartemaske oder `past-episode-mean` kombinierbar. |
-| `--voluntary-wait-penalty-mode` | `constant` | `constant`: gleicher Abzug bei jeder freiwilligen Wartewahl; `progressive`: Faktor wächst mit jeder Wiederholung desselben Objekts; `logarithmic`: Faktor wächst langsamer nach einer Logarithmusformel. |
-| `--voluntary-wait-penalty-cap` | `10` | Obergrenze des Faktors für den Warteabzug, nicht die erlaubte Anzahl Warteaktionen. |
-| `--seed` | `0` | Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten; kein Simulations-Seed. |
-| `--train-seeds` | `1–10` | Simulations-Seeds der Trainingsepisoden. |
-| `--baseline-seeds` | `31–40` | Separate Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze. |
-| `--evaluation-seeds` | `TEST_SEEDS` der Anwendung | Reservierte Simulations-Seeds für die spätere Auswertung. |
-| `--max-simulation-time` | automatisch | Zeitgrenze in simulierten Stunden. Ein positiver Wert ersetzt nur die automatische Bestimmung dieser Grenze; die Heuristik-Zeitreferenzen werden weiterhin benötigt. |
-| `--limit-safety-factor` | `2.0` | Reservefaktor der automatisch kalibrierten Zeitgrenze; größer als 1. |
-| `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. |
-| `--checkpoint-every` | `1` | Abstand der Sicherungen in vollständig gelernten Sammlungen. |
+| Einstellung                       | CLI-Standard                           | Bedeutung                                                                                                                                                                                                                                                                                     |
+| --------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--episodes`                    | `100`                                | Episoden insgesamt, einschließlich Limitabbrüchen; nicht pro Worker.                                                                                                                                                                                                                        |
+| `--workers`                     | kleinere Zahl aus `4` und CPU-Anzahl | Höchstens so viele Simulationsprozesse anfordern.                                                                                                                                                                                                                                            |
+| `--episodes-per-update`         | `min(workers, episodes)`             | Neue Episoden insgesamt vor einer Lernphase.                                                                                                                                                                                                                                                  |
+| `--batch-size`                  | `64`                                 | Gewünschte Anzahl gespeicherter Einträge aus den gesammelten Episoden pro Lern-Minibatch. Jeder Minibatch führt zu einem Adam-Gewichtsupdate. Ein letzter Rest kann den vorigen Minibatch vergrößern.                                                                                    |
+| `--learning-rate`               | `0.0001`                             | Skaliert Adams Änderungen an den Netzgewichten.                                                                                                                                                                                                                                              |
+| `--gamma`                       | `1.0`                                | `1` gewichtet spätere Belohnungen unverändert; kleinere positive Werte schwächen sie pro Entscheidung ab.                                                                                                                                                                                |
+| `--baseline-mode`               | `none`                               | `past-episode-mean` nutzt den Mittelwert früherer Endbelohnungen; `past-total-return` den Mittelwert früherer Episodenreturns, also je Episode die Summe aller Rewards einschließlich Zwischenrewards. Beide benötigen Gamma 1 und sind unabhängig von den Heuristik-Zeitreferenzen. |
+| `--mask-wait`                   | aus                                    | Schließt Warten bei gültigen Nicht-Wartealternativen in Training und Anwendung aus.                                                                                                                                                                                                         |
+| `--voluntary-wait-penalty`      | `0.0`                                | Optionaler Reward-Abzug für gewähltes Warten trotz gültiger Nicht-Wartealternative; nicht mit Wartemaske oder `past-episode-mean` kombinierbar.                                                                                                                                          |
+| `--voluntary-wait-penalty-mode` | `constant`                           | `constant`: gleicher Abzug bei jeder freiwilligen Wartewahl; `progressive`: Faktor wächst mit jeder Wiederholung desselben Objekts; `logarithmic`: Faktor wächst langsamer nach einer Logarithmusformel.                                                                              |
+| `--voluntary-wait-penalty-cap`  | `10`                                 | Obergrenze des Faktors für den Warteabzug, nicht die erlaubte Anzahl Warteaktionen.                                                                                                                                                                                                          |
+| `--seed`                        | `0`                                  | Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten; kein Simulations-Seed.                                                                                                                                                                                   |
+| `--train-seeds`                 | `1–10`                              | Simulations-Seeds der Trainingsepisoden.                                                                                                                                                                                                                                                      |
+| `--baseline-seeds`              | `31–40`                             | Separate Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze.                                                                                                                                                                                                                     |
+| `--evaluation-seeds`            | `TEST_SEEDS` der Anwendung           | Reservierte Simulations-Seeds für die spätere Auswertung.                                                                                                                                                                                                                                   |
+| `--max-simulation-time`         | automatisch                            | Zeitgrenze in simulierten Stunden. Ein positiver Wert ersetzt nur die automatische Bestimmung dieser Grenze; die Heuristik-Zeitreferenzen werden weiterhin benötigt.                                                                                                                         |
+| `--limit-safety-factor`         | `2.0`                                | Reservefaktor der automatisch kalibrierten Zeitgrenze; größer als 1.                                                                                                                                                                                                                        |
+| `--device`                      | `cuda`                               | Netzberechnungen auf der NVIDIA-GPU.                                                                                                                                                                                                                                                          |
+| `--checkpoint-every`            | `1`                                  | Abstand der Sicherungen in vollständig gelernten Sammlungen.                                                                                                                                                                                                                                 |
 
 Es laufen höchstens `min(workers, episodes, episodes_per_update)` Worker.
 Viele Worker oder lange Episoden können viel RAM benötigen. Der Puffer wächst
@@ -4876,10 +4870,10 @@ keine Zeitlimits, 500 Sammlungen und 6.246 Gewichtsupdates**.
 Nach dem Training wurden auf den **Entwicklungs-Seeds 41 und 42**
 jeweils 24 von 24 Jobs beendet:
 
-| Netzauswahl | Mittlere Gesamtkosten über diese beiden Entwicklungsfälle |
-| --- | ---: |
-| Deterministisch | `10,637` |
-| Stochastisch, Policy-Seed 501 | `11,265` |
+| Netzauswahl                   | Mittlere Gesamtkosten über diese beiden Entwicklungsfälle |
+| ----------------------------- | ----------------------------------------------------------: |
+| Deterministisch               |                                                  `10,637` |
+| Stochastisch, Policy-Seed 501 |                                                  `11,265` |
 
 Diese Werte stammen aus
 [Manifest](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json),
@@ -5024,12 +5018,12 @@ Diagnoseverlauf zeigt nur die ersten aufgezeichneten Aktionen, nicht das
 Ergebnis einer vollständigen Episode. Daraus lassen sich noch keine
 vollständigen Produktionskosten berechnen.
 
-| Versuch | Umfang und damaliger Befund |
-| --- | --- |
-| Gamma `1` gegen `0.999` | Vier Episoden je Variante, 48 Adam-Schritte. Stochastische Kostenmittel `17,1529` gegen `16,4710`. In den beiden kurzen deterministischen Diagnoseverläufen wurden 24 Jobs freigegeben und danach 176-mal `wait_main_robot` gewählt, ohne Jobabschluss. Das belegt keine Lösung des Warteproblems durch Gamma. |
-| Return-Baseline | Zwölf Episoden je Variante, 148 Adam-Schritte. Ohne Baseline `16,0444`, mit `past-episode-mean` `16,4306`. Deterministisches Warten blieb bestehen; die kleine Prüfung zeigte keinen überzeugenden Gesamtnutzen dieser damaligen Variante. |
-| Konstanter Warteabzug `0.0001` | Zwölf Episoden. Stochastisches Kostenmittel von `16,044357` auf `17,260220` gestiegen, also um etwa 7,58 %. Das deterministische Warten verlagerte sich vom Job zum Hauptroboter; in den aufgezeichneten Diagnoseverläufen wurde kein Job beendet. |
-| Progressiver Warteabzug | Grundbetrag `0.0001`, Multiplikator höchstens zehn pro Wartefolge desselben Objekts. Stochastisches Mittel `14,988773` statt `17,260220` im konstanten Pilot, rund 13,16 % niedriger. Deterministische vollständige Prüfungen erreichten trotzdem das Zeitlimit: Seed 41 mit 9/24, Seed 42 mit 0/24 fertigen Jobs. |
+| Versuch                          | Umfang und damaliger Befund                                                                                                                                                                                                                                                                                                 |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gamma `1` gegen `0.999`      | Vier Episoden je Variante, 48 Adam-Schritte. Stochastische Kostenmittel `17,1529` gegen `16,4710`. In den beiden kurzen deterministischen Diagnoseverläufen wurden 24 Jobs freigegeben und danach 176-mal `wait_main_robot` gewählt, ohne Jobabschluss. Das belegt keine Lösung des Warteproblems durch Gamma.     |
+| Return-Baseline                  | Zwölf Episoden je Variante, 148 Adam-Schritte. Ohne Baseline `16,0444`, mit `past-episode-mean` `16,4306`. Deterministisches Warten blieb bestehen; die kleine Prüfung zeigte keinen überzeugenden Gesamtnutzen dieser damaligen Variante.                                                                         |
+| Konstanter Warteabzug `0.0001` | Zwölf Episoden. Stochastisches Kostenmittel von `16,044357` auf `17,260220` gestiegen, also um etwa 7,58 %. Das deterministische Warten verlagerte sich vom Job zum Hauptroboter; in den aufgezeichneten Diagnoseverläufen wurde kein Job beendet.                                                                    |
+| Progressiver Warteabzug          | Grundbetrag `0.0001`, Multiplikator höchstens zehn pro Wartefolge desselben Objekts. Stochastisches Mittel `14,988773` statt `17,260220` im konstanten Pilot, rund 13,16 % niedriger. Deterministische vollständige Prüfungen erreichten trotzdem das Zeitlimit: Seed 41 mit 9/24, Seed 42 mit 0/24 fertigen Jobs. |
 
 Ein kleiner Vorversuch mit einem Netz-Seed ist kein belastbarer Langzeitvergleich.
 Auch ein günstigeres stochastisches Mittel beweist weder eine verlässliche

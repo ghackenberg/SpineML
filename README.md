@@ -3047,8 +3047,7 @@ Die Bridge stellt die gewählten Aktionen den Simulationsobjekten zu.
    1: Warten
    ```
 
-   Das Netz liefert `0`; der Trainer ruft `step(0)` auf. Bei einer späteren
-   Anfrage kann auf Platz `0` beispielsweise „Job B ablegen“ stehen.
+   Das Netz liefert `0`; der Trainer ruft `step(0)` auf.
 
 2. **Gibt es für ein Objekt nur einen Kandidaten, braucht man keine Auswahl.**
 

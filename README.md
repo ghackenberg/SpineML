@@ -3136,6 +3136,109 @@ zusammengefasst. Diese Anfrage enthält noch die ursprünglichen Daten:
   im Beispiel die Aktion von A. Das ist nicht die gesamte Aktionsgeschichte
   der Episode.
 
+**Gekürztes Dictionary-Beispiel vor der Kodierung**
+
+In diesem Beispiel ist A ein Korridorroboter und B der Hauptroboter.
+A soll seinen Job in `Puffer1` ablegen; diese Aktion ist bereits vorgemerkt.
+B braucht jetzt eine Auswahl. Für seinen Job kommt auch `Puffer2` infrage.
+
+Im Programm ist `DecisionRequest` ein Objekt. Hier sind seine Felder und die
+darin enthaltenen Objekte zur Übersicht als Dictionaries dargestellt.
+`candidates` und `selected_actions` sind wie im Code Tupel.
+Namen und Zahlen sind Beispielwerte. Weitere Objektfelder, Jobs, Routen und
+Konfigurationen sind ausgelassen; dies ist kein vollständiger Datensatz für
+einen direkten Encoder-Aufruf.
+
+```python
+request_als_dict = {
+    "observation": {
+        "current_object_id": "B",
+        "simulation_configuration_snapshot": {
+            "time": 10.0,
+            "simulation_object_states_by_id": {
+                "A": {
+                    "object_id": "A",
+                    "object_type": "corridor_arm_robot",
+                    "current_job_id": "JobA",
+                    "sim_corridor_store_other_arm_input": {
+                        "store_id": "Puffer1",
+                        "capacity": 1,
+                        "available_capacity": 0,  # schon für A reserviert
+                        "has_capacity": False,
+                    },
+                },
+                "B": {
+                    "object_id": "B",
+                    "object_type": "main_robot",
+                    "current_job_id": "JobB",
+                    "corridor_storages": [
+                        {
+                            "corridor_id": "K1",
+                            "right": {
+                                "store_id": "Puffer1",  # derselbe Puffer wie bei A
+                                "capacity": 1,
+                                "available_capacity": 0,
+                                "has_capacity": False,
+                            },
+                        },
+                        {
+                            "corridor_id": "K2",
+                            "left": {
+                                "store_id": "Puffer2",
+                                "capacity": 1,
+                                "available_capacity": 1,
+                                "has_capacity": True,
+                            },
+                        },
+                    ],
+                },
+                # Weitere Objektzustände sind hier ausgelassen.
+            },
+            # Konfigurationsmodell, Rest-Routen und weitere Angaben fehlen hier.
+        },
+    },
+    "candidates": (
+        {
+            "action_type": "place_main_robot",
+            "payload": {
+                "target_type": "sim_corridor_store_arm_input",
+                "selected_operation_id": "OperationB",
+                "selected_machine_id": "MaschineK2Links",
+                "sim_corridor_id": "K2",
+                "target_store_id": "Puffer2",
+                "storage_in_time": 1.0,
+            },
+        },
+        {"action_type": "wait_main_robot", "payload": {}},
+    ),
+    "selected_actions": (
+        {
+            "target_id": "A",
+            "action_type": "place_corridor_arm_robot",
+            "payload": {
+                "target_type": "sim_corridor_store_other_arm_input",
+                "selected_operation_id": "OperationA",
+                "selected_machine_id": "MaschineK1Rechts",
+                "target_store_id": "Puffer1",
+                "storage_in_time": 1.0,
+            },
+        },
+    ),
+}
+```
+
+`current_object_id="B"` sagt, für welches Objekt jetzt ausgewählt wird.
+Kandidat `0` bedeutet „Bs Job in Puffer2 ablegen“, Kandidat `1` bedeutet
+„B wartet“. As Aktion steht nicht bei Bs Kandidaten, sondern separat unter
+`selected_actions`: `target_id="A"` bezeichnet den ausführenden Roboter,
+`target_store_id="Puffer1"` seinen Zielpuffer.
+
+`Puffer1` erscheint in den Daten beider Roboter mit derselben Store-ID.
+Sein letzter freier Platz ist bereits für A reserviert; deshalb fehlt eine
+Ablageaktion nach Puffer1 in Bs Kandidaten. Der Wartekandidat bleibt in der
+angebotenen Liste sichtbar, wird bei der Netzauswahl aber durch die
+Wartemaske ausgeschlossen, weil Kandidat `0` eine Nicht-Warteaktion ist.
+
 Der Actor verarbeitet jedoch Zahlen, keine Namen oder laufenden
 Salabim-Objekte. Deshalb rechnet der
 [RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)

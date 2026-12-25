@@ -3066,18 +3066,13 @@ Die Bridge stellt die gewählten Aktionen den Simulationsobjekten zu.
 
 3. **Warten mehrere Objekte, können mehrere Auswahlen nötig sein.**
 
-   Beispielsweise warten zwei Roboter:
+   Angenommen, **Roboter A und B brauchen gleichzeitig eine Aktion**:
 
-   ```text
-   Auswahl für Roboter A → step(0) → Aktion für A vormerken
-   Auswahl für Roboter B → step(1) → Aktion für B vormerken
-   Alle Auswahlen fertig → Aktionen an die Bridge zurückgeben
-   Bridge stellt jedem Objekt seine Aktion zu → Simulation läuft weiter
-   ```
+   1. Das Netz wählt eine Aktion für **A**. Mit `step(index)` wird diese Auswahl gespeichert.
+   2. Jetzt soll das Netz auch für **B** auswählen. Die Umgebung liefert dafür dieselben Fabrikdaten, aber **B ist nun das aktuell betrachtete Objekt**.
+   3. Sobald für alle wartenden Objekte eine Aktion gewählt wurde, übergibt die Bridge die Aktionen an die Simulation.
 
-**Wichtig:** Nach `step()` kann zunächst die Beobachtung für das nächste
-wartende Objekt zurückkommen, etwa für Roboter B im Beispiel oben.
-Die Aktion für Roboter A ist dann erst vorgemerkt, noch nicht ausgeführt.
+**`step()` übermittelt hier also zunächst eine Auswahl — es startet nicht zwingend sofort die Roboterbewegung.**
 
 **Alle drei Steuerungen bekommen ihre möglichen Aktionen vom selben
 [ActionGenerator](#actiongenerator).**

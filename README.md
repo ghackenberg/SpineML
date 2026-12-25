@@ -3411,27 +3411,111 @@ die anderen enthalten `0`. Beim Beispiel `"defect"` ist deshalb der mittlere
 der drei Kategorieplätze gesetzt.
 
 Auch ein ganzes Dictionary oder eine Liste mit Unterfeldern beginnt mit
-`present` und `known`. Eine Hülle mit `allow_none` oder `allow_missing`
-fügt keine weiteren Kennzeichnungen hinzu. Sie erlaubt nur den jeweiligen
-Sonderfall.
+`present` und `known`, wie oben beim vollständigen `context`.
 
-Für größere Daten gelten feste Regeln:
+**Was erlauben `allow_none` und `allow_missing`?**
 
-- Unterfelder eines Datensatzes werden in der Reihenfolge der festen
-  Feldbeschreibung (des Schemas) hintereinander geschrieben.
-- Eine Liste hat feste Plätze bis zu ihrer Kapazität. Ihre Reihenfolge
-  bleibt erhalten. Nicht benutzte Plätze bleiben null.
-- Bei einem ID-zu-Wert-Dictionary bestimmt das ID-Verzeichnis den Platz,
-  nicht die Reihenfolge, in der Einträge eingefügt wurden.
-- Bei `members_from` gibt es einen `0`/`1`-Platz je möglicher ID. Es zählt nur,
-  ob die ID enthalten ist. Reihenfolge und Wiederholungen spielen keine Rolle.
+Das sind Einstellungen in der Feldbeschreibung, keine zusätzlichen
+Eingabewerte für das Netz. Beispiel für die Beschreibung von `completed_time`:
 
-Standardmäßig muss ein Feld vorhanden sein und darf nicht `None` sein.
-`allow_missing=True` erlaubt ein fehlendes Feld. `allow_none=True` erlaubt
-ein vorhandenes Feld mit `None`. Ein noch nicht gesetzter Terminstatus oder
-eine noch nicht gewählte Maschine kann so ausdrücklich `None` sein.
-Fehlt dagegen ein Pflichtfeld oder ist `None` dort verboten, meldet der
-Encoder einen Fehler mit dem betroffenen Feldnamen.
+```python
+{"value": float, "allow_none": True}
+```
+
+`value: float` legt fest: Das Feld enthält eine Zahl. `allow_none=True`
+erlaubt zusätzlich `None`, etwa wenn ein Job noch nicht abgeschlossen ist:
+
+```text
+completed_time = 0     → [1, 1, 0, 0, 0]
+completed_time = None  → [1, 0, 0, 0, 0]
+```
+
+Das Zahlenfeld hat weiterhin **fünf Spalten**, nicht noch zwei zusätzliche
+für `allow_none`. Der Schlüssel `completed_time` muss trotzdem vorhanden sein.
+
+`allow_missing=True` erlaubt dagegen, dass der Schlüssel ganz fehlt.
+Beispiel: Bei einer Warteaktion ist der Payload leer (`{}`). Das nicht
+benötigte Feld `release_time` wird dann als `[0, 0, 0, 0, 0]` kodiert.
+Das erlaubt nicht automatisch den Wert `None`. Bei einer Freigabeaktion
+ist `release_time` dagegen vorgeschrieben.
+
+Ohne entsprechende Erlaubnis muss ein Feld vorhanden sein und darf nicht
+`None` sein. Verstöße meldet der Encoder mit dem betroffenen Feldnamen.
+
+**Wie werden mehrere Werte hintereinander geschrieben?**
+
+Die folgenden verkleinerten Beispiele erklären die Regeln; sie sind keine
+weiteren Messwerte aus Example 1. Das Zeichen `|` trennt hier nur die
+Abschnitte eines Zahlenvektors und wird nicht gespeichert.
+
+**1. Ein Datensatz: Die Feldbeschreibung bestimmt die Reihenfolge.**
+
+Angenommen, die Feldbeschreibung nennt zuerst `released`, dann
+`queue_priority`. Die Reihenfolge der Schlüssel in den Eingangsdaten kann
+anders sein:
+
+```text
+Eingabe:  {"queue_priority": 1, "released": True}
+Ergebnis: [1, 1 | 1, 1, 1 | 1, 1, 0.5, 0, 0]
+```
+
+Der erste Abschnitt gehört zum ganzen Dictionary, der zweite zu
+`released=True`, der dritte zu `queue_priority=1`. Die Zahl `1` wird dabei
+wie oben beschrieben zu `0.5` skaliert.
+
+**2. Eine Liste: Die Reihenfolge bleibt erhalten, freie Plätze bleiben null.**
+
+Für `job_queue_priorities` nehmen wir eine Kapazität von drei Einträgen an:
+
+```text
+Eingabe:  [1, 0]
+Ergebnis: [1, 1 | 1, 1, 0.5, 0, 0 | 1, 1, 0, 0, 0 | 0, 0, 0, 0, 0]
+```
+
+Nach den beiden Kennzeichnungen für die Liste folgen drei Eintragsplätze
+mit jeweils fünf Zahlenspalten. Der erste enthält die kodierte `1`, der zweite
+die kodierte `0`. Der dritte ist unbenutzt. **Die vorhandene `0` hat die
+Kennzeichnungen `[1, 1]`; der freie Platz besteht vollständig aus Nullen.**
+
+**3. Ein ID-zu-Wert-Dictionary: Das ID-Verzeichnis bestimmt den Platz.**
+
+Ein Beispiel ist `remaining_life_units_by_tool`: Zu jeder Werkzeug-ID
+gehört eine Restlebensdauer. Nehmen wir drei registrierte Werkzeuge und
+drei vorbereitete Eintragsplätze an:
+
+```text
+Verzeichnis: Werkzeug A → 0.25, Werkzeug B → 0.50, Werkzeug C → 0.75
+Eingabe:     {"Werkzeug B": 3, "Werkzeug A": 1}
+
+Zahlenabschnitte:
+Ganzes Dictionary: [1, 1]
+Platz Werkzeug A:  [1, 1, 0.25 | 1, 1, 0.5, 0, 0]
+Platz Werkzeug B:  [1, 1, 0.50 | 1, 1, 0.75, 0, 0]
+Platz Werkzeug C:  [0, 0, 0, 0, 0, 0, 0, 0]
+```
+
+Obwohl B in der Eingabe zuerst steht, wird A am ersten festen Werkzeugplatz
+eingetragen. Jeder belegte Platz enthält die kodierte ID und den kodierten
+Zahlenwert. Für C gibt es keinen Eintrag; sein Platz bleibt null.
+`{"Werkzeug A": 1, "Werkzeug B": 3}` ergibt deshalb denselben Zahlenvektor.
+
+**4. `members_from`: Es zählt nur, welche IDs enthalten sind.**
+
+Das verwendet beispielsweise `policy_trigger_sender_ids`. Nehmen wir das
+Objektverzeichnis mit den drei Jobs A, B und C und drei Mitgliedschaftsplätzen an:
+
+```text
+Verzeichnis: Job A, Job B, Job C
+Eingabe:     ["Job C", "Job A", "Job A"]
+Ergebnis:    [1, 1 | 1, 0, 1]
+```
+
+Die ersten beiden Zahlen kennzeichnen die vorhandene, bekannte Sammlung.
+Danach steht je ein Platz für A, B und C: A ist enthalten, B nicht, C ist
+enthalten. Dass A zweimal und C zuerst genannt wurde, ändert nichts.
+`["Job A", "Job C"]` ergibt denselben Zahlenvektor. Anders als bei der
+geordneten Liste aus Beispiel 2 gibt es hier nur einen Mitgliedschaftsplatz
+pro ID, nicht die kodierten Werte in ihrer Eingangsreihenfolge.
 
 So bleiben vier Fälle unterscheidbar: **Feld fehlt, Wert ist `None`, Wert
 ist `False` und Zahlenwert ist `0`**. Bei Aktionen sind nur die Payload-Felder

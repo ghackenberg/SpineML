@@ -3179,20 +3179,25 @@ diejenige des Hauptroboters.
 
 #### Kodierregeln
 
-- **[RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py):** Rechnet die Anfrage in Zahlen um.
-- **[ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py):** Enthält die festen Regeln für diese Umrechnung.
+1. **SpineRLEnv empfängt die Anfrage.** Im Training wartet die Methode
+   `_next_transition()` auf den `DecisionRequest` aus der Simulation.
+   Die Variable `value` enthält diese ursprüngliche Anfrage.
 
-Im Training wartet `SpineRLEnv` auf die Anfrage der Simulation.
-Ihre Methode `_next_transition()` empfängt den `DecisionRequest`.
-`encode()` liefert die kodierte Beobachtung als **Rückgabewert**:
+2. **SpineRLEnv ruft seinen Encoder auf.** `self.encoder` ist das
+   [RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)-Objekt
+   der Umgebung. Der Aufruf steht in dieser Codezeile:
 
-```python
-self._observation = self.encoder.encode(value)
-```
+   ```python
+   self._observation = self.encoder.encode(value)
+   ```
 
-- `value` enthält die ursprüngliche Anfrage.
-- `encode()` rechnet sie in Zahlen um und gibt die kodierte Beobachtung zurück.
-- Die kodierte Observation wird in `self._observation` gespeichert und später dem Actor übergeben.
+3. **RLObservationEncoder rechnet die Anfrage in Zahlen um.**
+   [ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py)
+   enthält die festen Regeln für diese Umrechnung. `encode()` gibt die
+   kodierte Observation als Rückgabewert zurück.
+
+4. **SpineRLEnv speichert das Ergebnis.** Der Rückgabewert wird in
+   `self._observation` gespeichert und später dem Actor übergeben.
 
 **Hier wird nichts an die Simulation zurückgeschickt.**
 

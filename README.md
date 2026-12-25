@@ -3239,6 +3239,8 @@ Ablageaktion nach Puffer1 in Bs Kandidaten. Der Wartekandidat bleibt in der
 angebotenen Liste sichtbar, wird bei der Netzauswahl aber durch die
 Wartemaske ausgeschlossen, weil Kandidat `0` eine Nicht-Warteaktion ist.
 
+#### Kodierregeln
+
 Der Actor verarbeitet jedoch Zahlen, keine Namen oder laufenden
 Salabim-Objekte. Deshalb rechnet der
 [RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)
@@ -3717,6 +3719,135 @@ eine zusätzliche, mehrere Tausend Zeilen lange Spaltenliste ist dafür nicht n�
 for index, name in enumerate(encoder.field_names["tools"]):
     print(index, name)
 ```
+
+#### Dasselbe Beispiel nach der Kodierung
+
+Jetzt wenden wir die beschriebenen Regeln auf das Rohdaten-Beispiel mit
+A, B, Puffer1 und Puffer2 an. Es bleiben dieselben Daten; Namen, Aktionstypen,
+Zahlen und Wahrheitswerte erhalten ihre Zahlenkodierung.
+
+**Festgelegte ID-Verzeichnisse für dieses Rechenbeispiel**
+
+Die Kennungszahlen hängen vom vollständigen ID-Verzeichnis ab. Weil im
+Rohdaten-Beispiel Einträge ausgelassen wurden, lassen sie sich daraus allein
+nicht eindeutig bestimmen. Für die folgende Rechnung legen wir deshalb
+diese Verzeichnisse ausdrücklich fest. Die Einträge werden wie im Encoder
+sortiert und nach `(i + 1) / (N + 1)` nummeriert:
+
+| Verzeichnis | Sortierte IDs | Verwendete Zahlenkennungen |
+| --- | --- | --- |
+| Objekte | A, B, JobA, JobB | `A=0.2`, `B=0.4`, `JobA=0.6`, `JobB=0.8` |
+| Stores | Puffer1, Puffer2 | `Puffer1=0.333333`, `Puffer2=0.666667` |
+| Operationen | OperationA, OperationB | `OperationA=0.333333`, `OperationB=0.666667` |
+| Maschinen | MaschineK1Rechts, MaschineK2Links | `MaschineK1Rechts=0.333333`, `MaschineK2Links=0.666667` |
+| Korridore | K1, K2 | `K1=0.333333`, `K2=0.666667` |
+
+Das Objektverzeichnis umfasst hier auch die beiden Jobs, deren vollständige
+Zustandszeilen im Rohbeispiel nicht abgedruckt sind. Für den Kontext rechnen
+wir mit `max_entities=4`, für die Kandidatentabelle mit `max_actions=2`.
+Das sind Einstellungen dieses kleinen Rechenbeispiels, nicht die Größen
+von Example 5. Alle Zahlen unten sind auf höchstens sechs Nachkommastellen
+gerundet; die tatsächlichen Arrays verwenden `float32`.
+
+**Einzelne Felder als Zahlenabschnitte**
+
+Die beiden Kennzeichnungen `present` und `known` bleiben Teil jedes Feldes:
+
+| Feld aus dem Rohbeispiel | Ursprünglicher Wert | Fertig kodierter Feldabschnitt |
+| --- | --- | --- |
+| `time` | `10.0` | `[1, 1, 0.909091, 0, 0]` |
+| `current_object_id` | `"B"` | `[1, 1, 0.4]` |
+| As `current_job_id` | `"JobA"` | `[1, 1, 0.6]` |
+| Bs `current_job_id` | `"JobB"` | `[1, 1, 0.8]` |
+| Puffer1: `store_id` | `"Puffer1"` | `[1, 1, 0.333333]` |
+| Puffer1: `capacity` | `1` | `[1, 1, 0.5, 0, 0]` |
+| Puffer1: `available_capacity` | `0` | `[1, 1, 0, 0, 0]` |
+| Puffer1: `has_capacity` | `False` | `[1, 1, 0]` |
+| Puffer2: `store_id` | `"Puffer2"` | `[1, 1, 0.666667]` |
+| Puffer2: `available_capacity` | `1` | `[1, 1, 0.5, 0, 0]` |
+| Puffer2: `has_capacity` | `True` | `[1, 1, 1]` |
+| Kandidat 0: `payload.storage_in_time` | `1.0` | `[1, 1, 0.5, 0, 0]` |
+| Kandidat 0: `payload.selected_machine_id` | `"MaschineK2Links"` | `[1, 1, 0.666667]` |
+| Vorgemerkte Aktion: `target_id` | `"A"` | `[1, 1, 0.2]` |
+
+Zum Beispiel wird `10.0` zu `10 / 11 ≈ 0.909091`. Die Kennung von B wird
+dagegen nicht mit dieser Formel skaliert: Sie ist bereits `0.4` aus dem
+Objektverzeichnis. Puffer1 behält seine Kapazität `1`, hat wegen As
+Reservierung aber verfügbare Kapazität `0`.
+
+**Zusammengesetzte kodierte Beobachtung**
+
+Der folgende Auszug zeigt den vollständigen Kontextvektor, beide vollständigen
+Kandidatenzeilen mit je 141 Zahlen und die vollständige belegte Zeile der
+vorgemerkten Aktion mit 144 Zahlen. Die übrigen Entitätsmatrizen und drei
+unbelegte Auffüllzeilen sind mit `...` ausgelassen. Diese Zeichen gehören
+nicht zur echten Netzeingabe.
+
+```text
+{
+    "context": array([1, 1, 1, 1, 0.909091, 0, 0, 1, 1, 0.4, 0, 0, 0, 0, 0, 0], dtype=float32),
+    "entities": {
+        "objects": ...,  # weitere Objektfelder und Jobzeilen hier nicht dargestellt
+        "stores": ...,   # unter anderem die oben gezeigten Pufferfelder
+        "selected_actions": array([
+            [1, 1, 1, 1, 0.2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0,
+             0, 0, 1, 1, 0.333333, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0.5,
+             0, 0, 0, 0, 0, 0, 0, 1, 1, 0.333333, 1, 1, 0.333333, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ...  # drei weitere Zeilen, vollständig mit Nullen gefüllt
+        ], dtype=float32),
+        "selected_actions_mask": array([1, 0, 0, 0], dtype=int8),
+        ...  # Konfigurationstabellen, Routen und deren Masken
+    },
+    "candidates": {
+        "features": array([
+            # Zeile 0: place_main_robot nach Puffer2
+            [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+             0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1,
+             1, 0.666667, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0.5, 0, 0, 0,
+             0, 0, 0, 0, 1, 1, 0.666667, 1, 1, 0.666667, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+             1, 0.666667, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            # Zeile 1: wait_main_robot
+            [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+             0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        ], dtype=float32),
+        "mask": array([1, 1], dtype=int8)
+    }
+}
+```
+
+Die ersten zwei Zahlen einer belegten Zeile kennzeichnen die gesamte Zeile
+als vorhanden und bekannt. Danach folgen ihre einzelnen kodierten Felder.
+Im Kontext sind die letzten sechs Stellen null, weil die ursprüngliche
+Anfrage keine `policy_trigger_sender_ids` enthält: zwei Feldkennzeichnungen
+und vier mögliche Mitgliedschaftsplätze bleiben unbelegt.
+
+In `candidates["mask"]` stehen zwei Einsen, weil beide Aktionen angeboten
+wurden. Erst der Actor sperrt später den Wartekandidaten durch seine
+zusätzliche Wartemaske. Der Encoder entfernt ihn nicht aus der Tabelle.
+
+Die gezeigten Zahlen wurden mit dem tatsächlichen `FieldEncoder` und den
+unveränderten Feldbeschreibungen `CONTEXT_FIELDS`, `ACTION_FIELDS` und
+`SELECTED_ACTION_FIELDS` berechnet. Das ist keine vollständige Kodierung
+des gekürzten Dictionaries durch `RLObservationEncoder.encode()`:
+Dafür müssten auch alle ausgelassenen Objekt- und Konfigurationsfelder
+vorliegen. Ihre Werte werden in diesem Auszug nicht ergänzt oder erfunden.
 
 <a id="netz-und-gespeicherte-modelle"></a>
 

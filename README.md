@@ -3243,6 +3243,41 @@ Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind
 angeboten, zwei Plätze sind nur zum Auffüllen vorgesehen. Es wurden alle
 Felder der vollständigen Anfrage kodiert; nur die Darstellung hier ist gekürzt.
 
+**So sieht das gespeicherte Dictionary in SpineRLEnv aus:**
+
+`self._observation` enthält für dasselbe Beispiel die folgenden NumPy-Arrays.
+`array(...)` bezeichnet ein Zahlenarray. Mit `...` ausgelassene Zahlen und
+Tabellen sind im tatsächlichen Dictionary vollständig vorhanden:
+
+```text
+self._observation = {
+    "context": array([1, 1, 1, 1, 0, 0, 0, 1, 1, 0.375,
+                      1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=float32),
+    "entities": {
+        "objects": array([...], dtype=float32),          # 7 Zeilen mit je 775 Zahlen
+        "objects_mask": array([1, 1, 1, 1, 1, 1, 1], dtype=int8),
+        "stores": array([...], dtype=float32),           # 9 Zeilen mit je 255 Zahlen
+        "stores_mask": array([1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=int8),
+        "selected_actions": array([...], dtype=float32), # 7 Zeilen mit je 144 Zahlen
+        "selected_actions_mask": array([1, 1, 1, 1, 1, 0, 0], dtype=int8),
+        ...  # Weitere Fabriktabellen und ihre Masken.
+    },
+    "candidates": {
+        "features": array([
+            [1, 1, 1, 1, 1, 0, ...],  # Kandidat 0: Job freigeben
+            [1, 1, 1, 1, 0, 1, ...],  # Kandidat 1: Warten
+            [0, 0, 0, 0, 0, 0, ...],  # Auffüllplatz: ganze Zeile null
+            [0, 0, 0, 0, 0, 0, ...],  # Auffüllplatz: ganze Zeile null
+        ], dtype=float32),             # 4 Zeilen mit je 141 Zahlen
+        "mask": array([1, 1, 0, 0], dtype=int8),
+    },
+}
+```
+
+Das ist die **aktuelle kodierte Beobachtung im RAM**, nicht eine Datei und
+nicht die Liste aller bisherigen Beobachtungen. Die Zahlen aus der Tabelle
+oben stehen in den passenden Abschnitten dieser Arrays.
+
 #### Zahlen, fehlende Werte und Masken
 
 **Die Umrechnung erfolgt Feld für Feld.** `RLObservationEncoder` lässt

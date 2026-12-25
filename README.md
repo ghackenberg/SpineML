@@ -3037,8 +3037,6 @@ erklärt die einzelnen Aufrufe dieses Kreislaufs.
 Der ActionGenerator liefert gültige Aktionskandidaten. Das Netz wählt
 den **Index eines Kandidaten**; es erfindet keine neue Aktion.
 Die Bridge stellt die gewählten Aktionen den Simulationsobjekten zu.
-Ein **Snapshot** ist die gemeinsame Momentaufnahme der Fabrikdaten
-für diese Auswahl.
 
 1. **Der Index bezeichnet nur einen Listenplatz.**
 

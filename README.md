@@ -3205,6 +3205,12 @@ diejenige des Hauptroboters.
 mit den drei Gruppen **`context`, `entities` und `candidates`**.
 Darin liegen die Zahlenarrays nach der Kodierung.
 
+Die Daten aus dem `DecisionRequest` werden so umgewandelt:
+
+- `request.observation` → wird zu **`context` und den Fabriktabellen in `entities`**.
+- `request.candidates` → wird zu **`candidates`**.
+- `request.selected_actions` → wird zu **`entities["selected_actions"]`**.
+
 Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
 
 | Gruppe der kodierten Beobachtung | Welche Informationen werden darin als Zahlen dargestellt? |

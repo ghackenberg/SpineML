@@ -3188,9 +3188,18 @@ Aktionsscores. Die Regeln stehen in
 [ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
 
 Im Training wartet `SpineRLEnv` auf die Anfrage der Simulation.
-Ihre Methode `_next_transition()` empfängt den `DecisionRequest` und ruft
-`self.encoder.encode(value)` auf. `value` ist dabei die noch nicht kodierte
-Anfrage. Zurück kommt die Beobachtung, die der Actor als Eingabe erhält.
+Ihre Methode `_next_transition()` empfängt den `DecisionRequest`.
+`encode()` liefert die kodierte Beobachtung als **Rückgabewert**:
+
+```python
+self._observation = self.encoder.encode(value)
+```
+
+- `value` enthält die ursprüngliche Anfrage.
+- `encode()` rechnet sie in Zahlen um und gibt die kodierte Beobachtung zurück.
+- Diese wird in `self._observation` gespeichert und später dem Actor übergeben.
+
+**Hier wird nichts an die Simulation zurückgeschickt.**
 
 Diese kodierte Beobachtung ist ein **Dictionary**, also eine Zuordnung von
 Namen zu Werten. Darin werden Zahlenarrays der Bibliothek NumPy in benannten

@@ -3082,9 +3082,12 @@ einen anderen Roboter reserviert. Dann bietet der Generator keine weitere
 Ablageaktion für diesen Platz an. Der Platz zählt also schon als vergeben,
 auch wenn der andere Roboter seinen Job noch nicht dort abgelegt hat.
 
-Netz, Heuristik und Zufallssteuerung wählen unter denselben technischen
-Kapazitätsregeln. Die zusätzliche Wartemaske des heutigen Netzes wird unter
-[Belohnung und Wartemaske](#reward-und-episodenende) erklärt.
+Damit sind zwei Regeln gemeint:
+
+- **Für alle Steuerungen:** Zum Beispiel darf kein Roboter einen Job in einen bereits vollen oder vollständig reservierten Puffer ablegen.
+- **Zusätzlich beim Netz:** Wenn eine andere gültige Aktion als Warten möglich ist, darf das Netz **Warten nicht auswählen**. Nur wenn ausschließlich Warten möglich ist, bleibt es erlaubt.
+
+Diese zweite Regel heißt **Wartemaske**. Sie sperrt Warten direkt — sie ist keine Belohnungsstrafe.
 
 Für die Auswahl braucht das Netz Zahlen. Der
 [Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py) ist

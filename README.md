@@ -3219,6 +3219,30 @@ Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
 | `entities` | Getrennte Tabellen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen. Die Kennung aus `context` verweist auf die passende Objektzeile. |
 | `candidates` | Eine Zahlenzeile je angebotener Aktion. Darin werden Aktionstyp und Payload kodiert. Eine zusätzliche Belegungsmaske markiert die tatsächlich angebotenen Kandidaten. |
 
+#### Dasselbe Beispiel nach der Kodierung
+
+Die vollständige Originalanfrage aus **Example 1** wurde mit
+`RLObservationEncoder.encode()` kodiert. Aus der fertigen Beobachtung sind
+hier nur diese Feldabschnitte abgedruckt:
+
+| Bedeutung | Rohwert | Kodierter Zahlenabschnitt |
+| --- | --- | --- |
+| Simulationszeit | `0` | `[1, 1, 0, 0, 0]` |
+| Kennung des aktuellen Jobs | `"EX1 Auftrag:0"` | `[1, 1, 0.375]` |
+| Jobzustand: `released` | `False` | `[1, 1, 0]` |
+| Kandidat 0: `payload.released` | `True` | `[1, 1, 1]` |
+| Kandidat 0: `payload.release_time` | `0` | `[1, 1, 0, 0, 0]` |
+| Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]` |
+
+Die ersten beiden Zahlen bedeuten **Feld vorhanden** und **Wert bekannt**.
+Deshalb unterscheiden sich ein vorhandener Zahlenwert `0` und ein fehlendes
+Feld. Die Jobkennung `0.375` stammt aus dem echten ID-Verzeichnis:
+`EX1 Auftrag:0` ist dort die dritte von sieben IDs, also `3 / 8 = 0.375`.
+
+Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind
+angeboten, zwei Plätze sind nur zum Auffüllen vorgesehen. Es wurden alle
+Felder der vollständigen Anfrage kodiert; nur die Darstellung hier ist gekürzt.
+
 #### Zahlen, fehlende Werte und Masken
 
 **Die Umrechnung erfolgt Feld für Feld.** `RLObservationEncoder` lässt
@@ -3679,30 +3703,6 @@ eine zusätzliche, mehrere Tausend Zeilen lange Spaltenliste ist dafür nicht n�
 for index, name in enumerate(encoder.field_names["tools"]):
     print(index, name)
 ```
-
-#### Dasselbe Beispiel nach der Kodierung
-
-Die vollständige Originalanfrage aus **Example 1** wurde mit
-`RLObservationEncoder.encode()` kodiert. Aus der fertigen Beobachtung sind
-hier nur diese Feldabschnitte abgedruckt:
-
-| Bedeutung | Rohwert | Kodierter Zahlenabschnitt |
-| --- | --- | --- |
-| Simulationszeit | `0` | `[1, 1, 0, 0, 0]` |
-| Kennung des aktuellen Jobs | `"EX1 Auftrag:0"` | `[1, 1, 0.375]` |
-| Jobzustand: `released` | `False` | `[1, 1, 0]` |
-| Kandidat 0: `payload.released` | `True` | `[1, 1, 1]` |
-| Kandidat 0: `payload.release_time` | `0` | `[1, 1, 0, 0, 0]` |
-| Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]` |
-
-Die ersten beiden Zahlen bedeuten **Feld vorhanden** und **Wert bekannt**.
-Deshalb unterscheiden sich ein vorhandener Zahlenwert `0` und ein fehlendes
-Feld. Die Jobkennung `0.375` stammt aus dem echten ID-Verzeichnis:
-`EX1 Auftrag:0` ist dort die dritte von sieben IDs, also `3 / 8 = 0.375`.
-
-Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind
-angeboten, zwei Plätze sind nur zum Auffüllen vorgesehen. Es wurden alle
-Felder der vollständigen Anfrage kodiert; nur die Darstellung hier ist gekürzt.
 
 <a id="netz-und-gespeicherte-modelle"></a>
 

@@ -3179,13 +3179,8 @@ diejenige des Hauptroboters.
 
 #### Kodierregeln
 
-Der Actor verarbeitet jedoch Zahlen, keine Namen oder laufenden
-Salabim-Objekte. Deshalb rechnet der
-[RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)
-die Anfrage nach festen Regeln in Zahlen um. **Kodierung** bezeichnet diese
-Umrechnung. Der Encoder lernt dabei nichts und berechnet keine heuristischen
-Aktionsscores. Die Regeln stehen in
-[ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
+- **[RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py):** Rechnet die Anfrage in Zahlen um.
+- **[ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py):** Enthält die festen Regeln für diese Umrechnung.
 
 Im Training wartet `SpineRLEnv` auf die Anfrage der Simulation.
 Ihre Methode `_next_transition()` empfängt den `DecisionRequest`.

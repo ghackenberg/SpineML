@@ -3219,22 +3219,175 @@ Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
 | `entities` | Getrennte Tabellen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen. Die Kennung aus `context` verweist auf die passende Objektzeile. |
 | `candidates` | Eine Zahlenzeile je angebotener Aktion. Darin werden Aktionstyp und Payload kodiert. Eine zusätzliche Belegungsmaske markiert die tatsächlich angebotenen Kandidaten. |
 
-Die Tabelle beschreibt die **Bedeutung** der Eingabegruppen. Namen wie
-`"Main robot"` stehen darin bereits als Zahlenkennungen; der Actor erhält
-sie nicht als unverarbeiteten Text. Auch Aktionstyp und Payload liegen
-bereits in Zahlenform vor.
+#### Zahlen, fehlende Werte und Masken
+
+**Die Umrechnung erfolgt Feld für Feld.** `RLObservationEncoder` lässt
+jedes Feld durch `FieldEncoder` in Zahlenspalten umrechnen.
+`ObservationSchema.py` legt für das Feld den Typ fest: etwa Zahl,
+Wahrheitswert, Kategorie, ID, Liste oder Datensatz. Je nach Typ verwendet
+`FieldEncoder` eine andere feste Regel.
+
+Jedes Feld beginnt mit zwei Kennzeichnungen:
+
+- **`present`**: Ist das Feld vorhanden?
+- **`known`**: Hat es einen Wert, der nicht `None` ist?
+
+Danach folgen die Zahlen für den Feldinhalt. Ihre Anzahl und Bedeutung
+hängen vom Feldtyp ab.
+
+Ein einzelnes Zahlenfeld hat diese fünf Spalten:
+
+```text
+[present, known, skalierter_Wert, positiv_unendlich, negativ_unendlich]
+```
+
+**Skalieren** heißt hier, einen Zahlenwert nach einer festen Formel in
+einen kleineren Zahlenbereich umzurechnen. Für jede endliche Zahl gilt
+**`x / (1 + abs(x))`**. `abs(x)` ist der Betrag ohne Vorzeichen.
+Zum Beispiel wird `3` zu `3 / 4 = 0,75`, und `−3` wird zu `−0,75`.
+Auch `1 → 0,5` folgt derselben Regel.
+
+Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
+Mittelwerte oder Standardabweichungen aus Trainingsdaten. Das verwendete
+Zahlenformat `float32` (32 Bit) hat eine begrenzte Genauigkeit.
+
+| Quellwert und Feldtyp | Kodierter Ausschnitt |
+| --- | --- |
+| Zahlenfeld mit `1.0` | `[1, 1, 0.5, 0, 0]` |
+| Zahlenfeld mit `0.0` | `[1, 1, 0, 0, 0]` |
+| Zahlenfeld ausdrücklich `None`, sofern erlaubt | `[1, 0, 0, 0, 0]` |
+| Zahlenfeld fehlt, sofern erlaubt | `[0, 0, 0, 0, 0]` |
+| Zahlenfeld mit `+inf` | `[1, 1, 1, 1, 0]` |
+| Zahlenfeld mit `−inf` | `[1, 1, -1, 0, 1]` |
+| Boolean `False` | `[1, 1, 0]` |
+| Boolean `True` | `[1, 1, 1]` |
+| Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")` | `[1, 1, 0, 1, 0]` |
+
+`+inf` und `−inf` bedeuten positiv und negativ unendlich. Dafür gibt es
+eigene Kennzeichnungen. `NaN` bedeutet keinen gültigen Zahlenwert und wird
+abgelehnt. Es wird nicht wie ein unbekannter Wert behandelt.
+
+Die Beispiele zeigen jeweils **nur ein einzelnes Feld**. Vor der ganzen
+Objektzeile und vor verschachtelten Datensätzen können weitere
+Kennzeichnungen stehen. Ein Boolean braucht drei Spalten, ein Zahlenfeld
+fünf. Die Auswahl aus drei Zuständen braucht ebenfalls fünf Spalten:
+`present`, `known` und drei Kategorieplätze.
+
+Die Kategorie wird **one-hot** dargestellt: Genau ihr Platz enthält `1`,
+die anderen enthalten `0`. Beim Beispiel `"defect"` ist deshalb der mittlere
+der drei Kategorieplätze gesetzt.
+
+Auch ein ganzes Dictionary oder eine Liste mit Unterfeldern beginnt mit
+`present` und `known`. Eine Hülle mit `allow_none` oder `allow_missing`
+fügt keine weiteren Kennzeichnungen hinzu. Sie erlaubt nur den jeweiligen
+Sonderfall.
+
+Für größere Daten gelten feste Regeln:
+
+- Unterfelder eines Datensatzes werden in der Reihenfolge der festen
+  Feldbeschreibung (des Schemas) hintereinander geschrieben.
+- Eine Liste hat feste Plätze bis zu ihrer Kapazität. Ihre Reihenfolge
+  bleibt erhalten. Nicht benutzte Plätze bleiben null.
+- Bei einem ID-zu-Wert-Dictionary bestimmt das ID-Verzeichnis den Platz,
+  nicht die Reihenfolge, in der Einträge eingefügt wurden.
+- Bei `members_from` gibt es einen `0`/`1`-Platz je möglicher ID. Es zählt nur,
+  ob die ID enthalten ist. Reihenfolge und Wiederholungen spielen keine Rolle.
+
+Standardmäßig muss ein Feld vorhanden sein und darf nicht `None` sein.
+`allow_missing=True` erlaubt ein fehlendes Feld. `allow_none=True` erlaubt
+ein vorhandenes Feld mit `None`. Ein noch nicht gesetzter Terminstatus oder
+eine noch nicht gewählte Maschine kann so ausdrücklich `None` sein.
+Fehlt dagegen ein Pflichtfeld oder ist `None` dort verboten, meldet der
+Encoder einen Fehler mit dem betroffenen Feldnamen.
+
+So bleiben vier Fälle unterscheidbar: **Feld fehlt, Wert ist `None`, Wert
+ist `False` und Zahlenwert ist `0`**. Bei Aktionen sind nur die Payload-Felder
+belegt, die zu dieser Aktion gehören. Ein unbenutzter Auffüllplatz ist kein
+fehlendes Pflichtfeld.
+
+Die Tabellen sind für eine feste Höchstzahl von Zeilen vorbereitet.
+**Auffüllen**, auch *Padding* genannt, bedeutet: Nicht benutzte Plätze
+bleiben null. Eine Zeilenmaske sagt dem Netz, welche Zeilen echte Daten
+enthalten. Sie ist etwas anderes als `present` und `known` eines Feldes.
+
+`candidates["features"]` enthält die Zahlenzeilen der angebotenen Aktionen.
+In `candidates["mask"]` bedeutet `1` „angebotener Kandidat“ und `0`
+„Auffüllplatz“. Auch die Entitätstabellen haben solche Masken. Ein leerer
+Store bleibt eine echte Storezeile mit Belegung `0`; er ist kein Auffüllplatz.
+
+Diese Belegungsmaske ist nicht die zusätzliche Wartemaske: Eine Warteaktion
+kann ein echter angebotener Kandidat sein und trotzdem bei der Netzauswahl
+gesperrt werden.
+
+Die Kapazitäten werden aus der Fabrikkonfiguration und dem Produktionsfall
+ermittelt und für das Netz gespeichert. `max_routes` ist die Kapazität der
+gesamten Routentabelle. `max_route_steps` begrenzt die Länge einer einzelnen
+Folge. Unbekannte IDs oder zu viele Einträge werden nicht abgeschnitten,
+sondern als Fehler gemeldet.
+
+Sind in einer Konfiguration keine entsprechenden Objekte oder Routen
+vorhanden, darf ihre Kapazität `0` sein. Es wird kein Ersatzobjekt angelegt,
+nur um eine Zeile zu füllen. Ohne Bearbeitungsfolge kann auch
+`max_route_steps=0` sein. Das Netz kann diese leeren Tabellen verarbeiten.
+
+#### Wie Text-IDs und ihre Verweise kodiert werden
+
+Eine ID benennt ein bestimmtes Objekt. Für das Netz wird aus diesem Namen
+eine Zahlenkennung. Beim **ersten Kodieren** legt der Encoder dafür pro
+ID-Gruppe ein Verzeichnis an, zum Beispiel für Objekte, Stores oder
+Werkzeuge. Er sortiert die tatsächlich vorhandenen IDs nach ihren
+Textschlüsseln mit `sorted`.
+
+Bei `N` IDs erhält die ID an Position `i` die Kennung
+**`(i + 1) / (N + 1)`**. `i` beginnt bei null. Entscheidend ist die Zahl
+registrierter IDs, nicht die maximale Kapazität der Tabelle.
+
+Ein bewusst kleines Verzeichnis mit drei IDs sähe so aus:
+
+```text
+"Job A" → 0.25
+"Job B" → 0.50
+"Job C" → 0.75
+```
+
+Ein normales ID-Feld mit `"Job B"` wird damit zu `[1, 1, 0.50]`.
+Die Kennung bewertet den Job nicht. Sie ist **kein Score und kein Abstand**.
+Sie ist auch kein gelerntes Embedding, also kein vom Netz gelernter
+Merkmalsvektor. Normale IDs werden nicht wie Zustandskategorien one-hot
+kodiert. Null bleibt als nicht belegte Kennung frei.
+
+Einige ID-Felder erlauben außerdem Sondertexte, etwa `"unconfigured"`.
+Diese erhalten eigene `0`/`1`-Spalten statt einer normalen ID-Kennung.
+Welche Sondertexte erlaubt sind, steht im Schema.
+
+Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** erhalten
+denselben Zahlenwert. Der gleiche Text in einem anderen Verzeichnis muss
+dagegen nicht dieselbe Kennung bekommen.
+
+Diese Zuordnung verbindet die Tabellen. Beispielsweise findet das Netz über
+die Beschreibung der ID-Verbindungen (`network_schema`) zu
+`context.current_object_id` die passende Zeile in `entities["objects"]`.
+Die Verzeichnisse werden nicht bei jeder Aktion neu vergeben.
+Eine später unbekannte ID führt zu einem Fehler.
+
+**Zeilen und Spalten werden unterschiedlich geordnet:** Tabellenzeilen
+werden nach ihren ursprünglichen Schlüsseln sortiert. Zahlenspalten folgen
+der Reihenfolge des Schemas. Kandidaten werden dagegen nicht sortiert.
+Sie behalten die Angebotsreihenfolge. Nur so bezeichnet der zurückgegebene
+Index weiterhin genau die angebotene Aktion.
+
+#### Wie daraus die vollständige Netzeingabe entsteht
+
+Damit aus den einzelnen Feldern eine vollständige Beobachtung entsteht,
+legt `RLObservationEncoder` die Arrays und Masken an. Anschließend lässt
+er `FieldEncoder` die Felder kodieren und trägt die Zahlen an den
+festgelegten Stellen ein.
 
 Die Zahlenarrays stellt die Bibliothek NumPy bereit. Ein 1D-Vektor ist
 eine Reihe von Zahlen, eine 2D-Matrix hat Zeilen und Spalten wie eine Tabelle.
 `np.float32` ist das verwendete Zahlenformat mit 32 Bit und begrenzter Genauigkeit.
 
-Eine **Belegungsmaske** enthält pro vorbereitetem Zeilenplatz eine `1`
-oder `0`: `1` markiert eine echte Datenzeile, `0` einen unbenutzten
-Auffüllplatz. Diese Kennzeichnung ist nicht die zusätzliche Wartemaske:
-Eine Warteaktion kann ein echter angebotener Kandidat sein und trotzdem
-bei der Netzauswahl gesperrt werden.
-
-Die folgenden Aufrufe zeigen, wie aus der Anfrage die Zahlen entstehen:
+Der folgende Aufrufbaum zeigt die Reihenfolge im Code:
 
 ```text
 RLObservationEncoder.encode(request)
@@ -3429,149 +3582,6 @@ Ein fehlendes Feld ist nicht dasselbe wie `None` und nicht dasselbe wie eine
 noch am Job gespeicherte Route. Die Konfiguration zeigt grundsätzlich
 vorhandene Möglichkeiten. Sie ersetzt nicht die Prüfung, welche Aktionen
 im aktuellen Zustand tatsächlich möglich sind.
-
-#### Zahlen, fehlende Werte und Masken
-
-Jedes Feld beginnt mit zwei Kennzeichnungen:
-
-- **`present`**: Ist das Feld vorhanden?
-- **`known`**: Hat es einen Wert, der nicht `None` ist?
-
-Danach folgen die Zahlen für den Feldinhalt. Das gilt auch für ein ganzes
-Dictionary oder eine Liste mit Unterfeldern. Eine Hülle mit `allow_none`
-oder `allow_missing` fügt keine weiteren Kennzeichnungen hinzu. Sie erlaubt
-nur den jeweiligen Sonderfall.
-
-Ein einzelnes Zahlenfeld hat diese fünf Spalten:
-
-```text
-[present, known, skalierter_Wert, positiv_unendlich, negativ_unendlich]
-```
-
-**Skalieren** heißt hier, einen Zahlenwert nach einer festen Formel in
-einen kleineren Zahlenbereich umzurechnen. Für jede endliche Zahl gilt
-**`x / (1 + abs(x))`**. `abs(x)` ist der Betrag ohne Vorzeichen.
-Zum Beispiel wird `3` zu `3 / 4 = 0,75`, und `−3` wird zu `−0,75`.
-Auch `1 → 0,5` folgt derselben Regel.
-
-Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
-Mittelwerte oder Standardabweichungen aus Trainingsdaten. Durch `float32`
-bleibt die Genauigkeit der gespeicherten Zahl begrenzt.
-
-| Quellwert und Feldtyp | Kodierter Ausschnitt |
-| --- | --- |
-| Zahlenfeld mit `1.0` | `[1, 1, 0.5, 0, 0]` |
-| Zahlenfeld mit `0.0` | `[1, 1, 0, 0, 0]` |
-| Zahlenfeld ausdrücklich `None`, sofern erlaubt | `[1, 0, 0, 0, 0]` |
-| Zahlenfeld fehlt, sofern erlaubt | `[0, 0, 0, 0, 0]` |
-| Zahlenfeld mit `+inf` | `[1, 1, 1, 1, 0]` |
-| Zahlenfeld mit `−inf` | `[1, 1, -1, 0, 1]` |
-| Boolean `False` | `[1, 1, 0]` |
-| Boolean `True` | `[1, 1, 1]` |
-| Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")` | `[1, 1, 0, 1, 0]` |
-
-`+inf` und `−inf` bedeuten positiv und negativ unendlich. Dafür gibt es
-eigene Kennzeichnungen. `NaN` bedeutet keinen gültigen Zahlenwert und wird
-abgelehnt. Es wird nicht wie ein unbekannter Wert behandelt.
-
-Die Beispiele zeigen jeweils **nur ein einzelnes Feld**. Vor der ganzen
-Objektzeile und vor verschachtelten Datensätzen können weitere
-Kennzeichnungen stehen. Ein Boolean braucht drei Spalten, ein Zahlenfeld
-fünf. Die Auswahl aus drei Zuständen braucht ebenfalls fünf Spalten:
-`present`, `known` und drei Kategorieplätze.
-
-Die Kategorie wird **one-hot** dargestellt: Genau ihr Platz enthält `1`,
-die anderen enthalten `0`. Beim Beispiel `"defect"` ist deshalb der mittlere
-der drei Kategorieplätze gesetzt.
-
-Für größere Daten gelten feste Regeln:
-
-- Unterfelder eines Datensatzes werden in der Reihenfolge des Schemas
-  hintereinander geschrieben.
-- Eine Liste hat feste Plätze bis zu ihrer Kapazität. Ihre Reihenfolge
-  bleibt erhalten. Nicht benutzte Plätze bleiben null.
-- Bei einem ID-zu-Wert-Dictionary bestimmt das ID-Verzeichnis den Platz,
-  nicht die Reihenfolge, in der Einträge eingefügt wurden.
-- Bei `members_from` gibt es einen `0`/`1`-Platz je möglicher ID. Es zählt nur,
-  ob die ID enthalten ist. Reihenfolge und Wiederholungen spielen keine Rolle.
-
-Standardmäßig muss ein Feld vorhanden sein und darf nicht `None` sein.
-`allow_missing=True` erlaubt ein fehlendes Feld. `allow_none=True` erlaubt
-ein vorhandenes Feld mit `None`. Ein noch nicht gesetzter Terminstatus oder
-eine noch nicht gewählte Maschine kann so ausdrücklich `None` sein.
-Fehlt dagegen ein Pflichtfeld oder ist `None` dort verboten, meldet der
-Encoder einen Fehler mit dem betroffenen Feldnamen.
-
-So bleiben vier Fälle unterscheidbar: **Feld fehlt, Wert ist `None`, Wert
-ist `False` und Zahlenwert ist `0`**. Bei Aktionen sind nur die Payload-Felder
-belegt, die zu dieser Aktion gehören. Ein unbenutzter Auffüllplatz ist kein
-fehlendes Pflichtfeld.
-
-Die Tabellen sind für eine feste Höchstzahl von Zeilen vorbereitet.
-**Auffüllen**, auch *Padding* genannt, bedeutet: Nicht benutzte Plätze
-bleiben null. Eine Zeilenmaske sagt dem Netz, welche Zeilen echte Daten
-enthalten. Sie ist etwas anderes als `present` und `known` eines Feldes.
-
-`candidates["features"]` enthält die Zahlenzeilen der angebotenen Aktionen.
-In `candidates["mask"]` bedeutet `1` „angebotener Kandidat“ und `0`
-„Auffüllplatz“. Auch die Entitätstabellen haben solche Masken. Ein leerer
-Store bleibt eine echte Storezeile mit Belegung `0`; er ist kein Auffüllplatz.
-
-Die Kapazitäten werden aus der Fabrikkonfiguration und dem Produktionsfall
-ermittelt und für das Netz gespeichert. `max_routes` ist die Kapazität der
-gesamten Routentabelle. `max_route_steps` begrenzt die Länge einer einzelnen
-Folge. Unbekannte IDs oder zu viele Einträge werden nicht abgeschnitten,
-sondern als Fehler gemeldet.
-
-Sind in einer Konfiguration keine entsprechenden Objekte oder Routen
-vorhanden, darf ihre Kapazität `0` sein. Es wird kein Ersatzobjekt angelegt,
-nur um eine Zeile zu füllen. Ohne Bearbeitungsfolge kann auch
-`max_route_steps=0` sein. Das Netz kann diese leeren Tabellen verarbeiten.
-
-#### Wie Text-IDs und ihre Verweise kodiert werden
-
-Eine ID benennt ein bestimmtes Objekt. Für das Netz wird aus diesem Namen
-eine Zahlenkennung. Beim **ersten Kodieren** legt der Encoder dafür pro
-ID-Gruppe ein Verzeichnis an, zum Beispiel für Objekte, Stores oder
-Werkzeuge. Er sortiert die tatsächlich vorhandenen IDs nach ihren
-Textschlüsseln mit `sorted`.
-
-Bei `N` IDs erhält die ID an Position `i` die Kennung
-**`(i + 1) / (N + 1)`**. `i` beginnt bei null. Entscheidend ist die Zahl
-registrierter IDs, nicht die maximale Kapazität der Tabelle.
-
-Ein bewusst kleines Verzeichnis mit drei IDs sähe so aus:
-
-```text
-"Job A" → 0.25
-"Job B" → 0.50
-"Job C" → 0.75
-```
-
-Ein normales ID-Feld mit `"Job B"` wird damit zu `[1, 1, 0.50]`.
-Die Kennung bewertet den Job nicht. Sie ist **kein Score und kein Abstand**.
-Sie ist auch kein gelerntes Embedding, also kein vom Netz gelernter
-Merkmalsvektor. Normale IDs werden nicht wie Zustandskategorien one-hot
-kodiert. Null bleibt als nicht belegte Kennung frei.
-
-Einige ID-Felder erlauben außerdem Sondertexte, etwa `"unconfigured"`.
-Diese erhalten eigene `0`/`1`-Spalten statt einer normalen ID-Kennung.
-Welche Sondertexte erlaubt sind, steht im Schema.
-
-Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** erhalten
-denselben Zahlenwert. Der gleiche Text in einem anderen Verzeichnis muss
-dagegen nicht dieselbe Kennung bekommen.
-
-Diese Zuordnung verbindet die Tabellen. Beispielsweise findet das Netz über
-`network_schema` zu `context.current_object_id` die passende Zeile in
-`entities["objects"]`. Die Verzeichnisse werden nicht bei jeder Aktion neu
-vergeben. Eine später unbekannte ID führt zu einem Fehler.
-
-**Zeilen und Spalten werden unterschiedlich geordnet:** Tabellenzeilen
-werden nach ihren ursprünglichen Schlüsseln sortiert. Zahlenspalten folgen
-der Reihenfolge des Schemas. Kandidaten werden dagegen nicht sortiert.
-Sie behalten die Angebotsreihenfolge. Nur so bezeichnet der zurückgegebene
-Index weiterhin genau die angebotene Aktion.
 
 #### Konkrete Eingabeformen für Example 5
 

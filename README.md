@@ -3384,6 +3384,11 @@ Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
 Mittelwerte oder Standardabweichungen aus Trainingsdaten. Das verwendete
 Zahlenformat `float32` (32 Bit) hat eine begrenzte Genauigkeit.
 
+Die folgende Tabelle enthält alle acht derzeit unterstützten Kodierformen
+und ihre wichtigsten Sonderfälle. Für die verkleinerten Datensätze, Listen
+und ID-Sammlungen gelten die Kapazitäten und ID-Verzeichnisse aus den
+Beispielen unterhalb der Tabelle.
+
 | Quellwert und Feldtyp | Kodierter Ausschnitt |
 | --- | --- |
 | Zahlenfeld mit `1.0` | `[1, 1, 0.5, 0, 0]` |
@@ -3395,15 +3400,27 @@ Zahlenformat `float32` (32 Bit) hat eine begrenzte Genauigkeit.
 | Boolean `False` | `[1, 1, 0]` |
 | Boolean `True` | `[1, 1, 1]` |
 | Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")` | `[1, 1, 0, 1, 0]` |
+| ID `"EX1 Auftrag:0"` aus dem echten Beispiel oben | `[1, 1, 0.375]` |
+| ID-Sonderwert `"unconfigured"`, erlaubte Sonderwerte `("unconfigured", "defect")` | `[1, 1, 0, 1, 0]` |
+| Datensatz `{"released": True, "queue_priority": 1}`, in dieser Schema-Reihenfolge | `[1, 1, 1, 1, 1, 1, 1, 0.5, 0, 0]` |
+| Geordnete Liste `[1, 0]` mit drei Eintragsplätzen | `[1, 1, 1, 1, 0.5, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| ID-zu-Wert-Dictionary `{"Werkzeug B": 3, "Werkzeug A": 1}` mit drei Werkzeugplätzen | **Ausschnitt:** `[1, 1]` für das ganze Dictionary; `[1, 1, 0.25, 1, 1, 0.5, 0, 0]` für den A-Eintrag. B und der freie C-Platz sind hier ausgelassen; alle Abschnitte stehen im Beispiel unten. |
+| ID-Sammlung (`members_from`) `["Job C", "Job A", "Job A"]`, drei feste Plätze für A, B und C | `[1, 1, 1, 0, 1]` |
+
+`None`, fehlende Felder und `±inf` sind Sonderfälle, keine zusätzlichen
+Feldtypen. Die Erlaubnisse `allow_none` und `allow_missing` werden weiter
+unten erklärt.
 
 `+inf` und `−inf` bedeuten positiv und negativ unendlich. Dafür gibt es
 eigene Kennzeichnungen. `NaN` bedeutet keinen gültigen Zahlenwert und wird
 abgelehnt. Es wird nicht wie ein unbekannter Wert behandelt.
 
-Die Beispiele zeigen jeweils **nur ein einzelnes Feld**. Vor der ganzen
-Objektzeile und vor verschachtelten Datensätzen können weitere
-Kennzeichnungen stehen. Ein Boolean braucht drei Spalten, ein Zahlenfeld
-fünf. Die Auswahl aus drei Zuständen braucht ebenfalls fünf Spalten:
+Die Tabelle zeigt einzelne Felder oder ausdrücklich benannte Ausschnitte.
+Bei Datensätzen und Listen gehören die Kennzeichnungen für den ganzen
+Datensatz beziehungsweise die ganze Liste dazu. Ist ein Feld Teil einer
+größeren Objektzeile, können davor weitere Kennzeichnungen des
+übergeordneten Datensatzes stehen. Ein Boolean braucht drei Spalten, ein
+Zahlenfeld fünf. Die Auswahl aus drei Zuständen braucht ebenfalls fünf Spalten:
 `present`, `known` und drei Kategorieplätze.
 
 Die Kategorie wird **one-hot** dargestellt: Genau ihr Platz enthält `1`,

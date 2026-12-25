@@ -3234,45 +3234,80 @@ hier nur diese Feldabschnitte abgedruckt:
 | Kandidat 0: `payload.release_time` | `0` | `[1, 1, 0, 0, 0]` |
 | Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]` |
 
-Bei diesem Feld sind Schlüssel und Wert:
+**Wie der vollständige `context` aus diesem Beispiel kodiert wird**
+
+**1. `RLObservationEncoder` stellt die Kontextdaten zusammen.** Aus der
+Anfrage entsteht zunächst dieses Dictionary mit noch nicht kodierten Werten:
 
 ```python
-"current_object_id": "EX1 Auftrag:0"
-# Schlüssel           Wert
+context = {
+    "time": 0,
+    "current_object_id": "EX1 Auftrag:0",
+    "policy_trigger_sender_ids": [
+        "SimMachine:EX1 Grundmaschine:left",
+        "CorridorArmRobot:EX1 Seitenkorridor:left",
+        "SimMachine:EX1 Praezisionsmaschine:right",
+        "CorridorArmRobot:EX1 Seitenkorridor:right",
+        "Main robot",
+        "EX1 Auftrag:0",
+        "EX1 Auftrag:1",
+    ],
+}
 ```
 
-An diesem Feld haben die drei Programmteile folgende Aufgaben:
+`current_object_id` ist ein **Schlüssel**, `"EX1 Auftrag:0"` sein **Wert**.
+`policy_trigger_sender_ids` nennt die Objekte, die diese Anfrage ausgelöst
+haben. In dieser ersten Anfrage sind alle sieben Objekte enthalten.
 
-- **`ObservationSchema.py` beschreibt die Regel.** Zum Schlüssel
-  `current_object_id` steht dort: Der Wert ist eine ID aus dem
-  Objektverzeichnis. Diese Datei beschreibt nur die Kodierung; sie rechnet
-  den Wert nicht selbst um.
-- **`RLObservationEncoder` stellt die Daten zusammen.** Er übernimmt
-  `current_object_id` aus der Anfrage in die Gruppe `context`. Anschließend
-  übergibt er die Kontextdaten zusammen mit ihrer Feldbeschreibung an
-  `FieldEncoder`.
-- **`FieldEncoder` führt die Umrechnung aus.** Er liest beim Schlüssel
-  `current_object_id` den Wert `"EX1 Auftrag:0"`, sucht dessen Zahlenkennung
-  im Objektverzeichnis und schreibt sie mit den beiden Kennzeichnungen
-  „Feld vorhanden“ und „Wert bekannt“ in den Kontextvektor.
+**2. `RLObservationEncoder` übergibt das ganze Dictionary einmal an
+`FieldEncoder`.** Der tatsächliche Aufruf im Code lautet:
 
-Der **Wert** `"EX1 Auftrag:0"` wird dabei so kodiert:
+```python
+result["context"] = self.fields.encode(self.context_schema, context, "context")
+```
+
+`self.fields` ist das `FieldEncoder`-Objekt. `self.context_schema` enthält
+die Feldbeschreibung `CONTEXT_FIELDS` aus `ObservationSchema.py`. Sie legt fest:
+
+- `time` wird als Zahl kodiert.
+- `current_object_id` wird als ID aus dem Objektverzeichnis kodiert.
+- `policy_trigger_sender_ids` wird durch einen Mitgliedschaftsplatz pro
+  Objekt dargestellt: `1` bedeutet enthalten, `0` bedeutet nicht enthalten.
+
+**`ObservationSchema.py` beschreibt diese Regeln, führt aber selbst keine
+Umrechnung aus.**
+
+**3. Innerhalb von `FieldEncoder` werden die Felder nacheinander kodiert.**
+`encode()` legt einen Zahlenvektor an. Die interne Methode `_write()`
+bearbeitet zuerst das ganze Dictionary und dann seine Felder in der
+Reihenfolge der Feldbeschreibung. Dafür ruft `RLObservationEncoder` nicht
+noch einmal `encode()` für jedes einzelne Feld auf.
+
+Der zurückgegebene Vektor besteht hier aus diesen Abschnitten:
 
 ```text
-[1, 1, 0.375]
- │  │    └─ Zahlenkennung des Jobs
- │  └────── Wert bekannt
- └───────── Feld vorhanden
+array([
+    1, 1,                       # Ganzes context-Dictionary: vorhanden, bekannt
+    1, 1, 0, 0, 0,              # time: vorhanden, bekannt, Zahlenwert 0, zwei Unendlichkeitskennzeichen
+    1, 1, 0.375,                # current_object_id: vorhanden, bekannt, Zahlenkennung
+    1, 1, 1, 1, 1, 1, 1, 1, 1  # policy_trigger_sender_ids: vorhanden, bekannt, sieben Mitgliedschaftsplätze
+], dtype=float32)
 ```
 
-So unterscheiden sich ein vorhandener Zahlenwert `0` und ein fehlendes Feld.
-Die Jobkennung `0.375` stammt aus dem echten ID-Verzeichnis:
-`EX1 Auftrag:0` ist dort die dritte von sieben IDs, also `3 / 8 = 0.375`.
+Die Jobkennung `0.375` stammt aus dem von `RLObservationEncoder` vorbereiteten
+ID-Verzeichnis: `EX1 Auftrag:0` ist dort die dritte von sieben IDs, also
+`3 / 8 = 0.375`. `FieldEncoder` schlägt diese Kennung nach. Die sieben
+Mitgliedschaftsplätze im letzten Abschnitt enthalten alle `1`, weil alle
+sieben Objekte in `policy_trigger_sender_ids` stehen. Diese Plätze sind
+keine sieben Zahlenkennungen wie `0.375`.
 
-`RLObservationEncoder` erhält von `FieldEncoder` den vollständigen
-Kontextvektor, in dem dieser Zahlenabschnitt steht. Er trägt den Vektor
-unter `context` in das Ergebnis-Dictionary ein. `SpineRLEnv` speichert das
-fertige Dictionary in `self._observation`.
+So entstehen **`2 + 5 + 3 + 9 = 19` Zahlen in einem einzigen Kontextvektor**.
+Die ersten beiden Zahlen jedes Abschnitts bedeuten „vorhanden“ und „bekannt“.
+
+**4. `RLObservationEncoder` übernimmt den fertigen Vektor.** Der Aufruf oben
+trägt ihn unter `context` in das Ergebnis-Dictionary ein. Entitätstabellen
+und Kandidaten werden ebenfalls kodiert und ergänzt. `SpineRLEnv` speichert
+das vollständige Ergebnis in `self._observation`.
 
 Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind
 angeboten, zwei Plätze sind nur zum Auffüllen vorgesehen. Es wurden alle
@@ -3315,11 +3350,12 @@ oben stehen in den passenden Abschnitten dieser Arrays.
 
 #### Zahlen, fehlende Werte und Masken
 
-**Die Umrechnung erfolgt Feld für Feld.** `RLObservationEncoder` lässt
-jedes Feld durch `FieldEncoder` in Zahlenspalten umrechnen.
-`ObservationSchema.py` legt für das Feld den Typ fest: etwa Zahl,
-Wahrheitswert, Kategorie, ID, Liste oder Datensatz. Je nach Typ verwendet
-`FieldEncoder` eine andere feste Regel.
+**„Feld für Feld“ beschreibt die Verarbeitung innerhalb von `FieldEncoder`.**
+`RLObservationEncoder` ruft `FieldEncoder.encode()` einmal für den ganzen
+Kontext, einmal pro Entitätstabellenzeile und einmal pro Kandidat auf.
+`FieldEncoder` geht innerhalb des übergebenen Datensatzes die Felder durch.
+Die Regeln dafür stehen in `ObservationSchema.py`: etwa Zahl, Wahrheitswert,
+Kategorie, ID, Liste oder Datensatz. Je nach Feldtyp gilt eine andere Regel.
 
 Jedes Feld beginnt mit zwei Kennzeichnungen:
 

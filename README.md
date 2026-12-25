@@ -2241,16 +2241,28 @@ So kombiniert das Verfahren gezielte Veränderungen mit der Untersuchung anderer
 #### Der Suchablauf im Überblick
 
 `h` ist der addierte oder abgezogene Betrag, keine prozentuale Änderung.
-Die beiden Zähler zählen Iterationen ohne Verbesserung, nicht einzelne
-schlechte Kandidaten.
+Eine **Iteration** prüft alle erzeugten Gewichtssätze und wählt danach den
+Satz mit dem kleinsten Kostenmittelwert. Erst dann werden die Zähler
+aktualisiert. Sie zählen erfolglose Iterationen, nicht einzelne schlechte Kandidaten.
 
-[![Gewichtssuche mit Nachbarvarianten, Zufallssätzen, angepasster Schrittweite und getrennten Neustart- und Abbruchzählern](docs/diagrams/heuristic-weight-search.svg)](docs/diagrams/heuristic-weight-search.svg)
+| Zähler im Diagramm | Was zählt er? | Was passiert an seiner Grenze? |
+| --- | --- | --- |
+| **Rücksetz-Zähler** | Iterationen ohne Verbesserung seit der letzten Verbesserung oder Schrittweiten-Rücksetzung. | Bei **2** wird nur die Schrittweite auf `0.4` zurückgesetzt. Dieser Zähler wird wieder `0`. |
+| **Abbruch-Zähler** | Iterationen ohne Verbesserung seit der letzten Verbesserung. | Bei **4** wird die Suche beendet und der beste Gewichtssatz aus dem RAM in eine Datei gespeichert. |
+
+Bei einer Verbesserung werden **Rücksetz-Zähler und Abbruch-Zähler auf `0`**
+gesetzt. Ohne Verbesserung werden beide um `1` erhöht. Bei einer reinen
+Schrittweiten-Rücksetzung läuft der Abbruch-Zähler weiter. Die Abbruchgrenze
+wird zuerst geprüft: Ist sie erreicht, gibt es keine weitere Rücksetzung.
+
+[![Gewichtssuche: Varianten simulieren, besten Gewichtssatz im RAM verwalten, Schrittweite nach zwei erfolglosen Iterationen zurücksetzen und Suche nach vier beenden](docs/diagrams/heuristic-weight-search.svg)](docs/diagrams/heuristic-weight-search.svg)
 
 [Suchdiagramm in Originalgröße öffnen](docs/diagrams/heuristic-weight-search.svg)
 
-Der „Neustart“ ist hier **kein zufällig gewählter neuer Mittelpunkt**.
-Er setzt nur die Schrittweite zurück; der bisher beste Satz bleibt
-Ausgangspunkt. Die Zufallssätze werden unabhängig davon in jeder Iteration erzeugt.
+Die **Schrittweiten-Rücksetzung** ist hier **kein vollständiger Neustart**:
+Der bisher beste Satz bleibt im RAM und weiterhin Ausgangspunkt der Suche.
+Nur die Änderungen um diesen Satz werden wieder größer.
+Die drei Zufallssätze werden unabhängig davon in jeder Iteration erzeugt.
 
 **Aktuelles Webprofil:** Mit `ITERATIONS = 2` endet die Suche schon nach zwei
 Iterationen. Die Rücksetzung nach zwei erfolglosen Iterationen kann damit
@@ -2412,16 +2424,16 @@ nicht von deren Größe.
 
 | Ergebnis der Iteration | Was passiert? |
 | --- | --- |
-| Erstes bestes Ergebnis oder spätere Verbesserung | Satz speichern, `h` halbieren, beide Zähler auf `0`. |
-| Keine Verbesserung | Beide Zähler um `1` erhöhen; besten Satz behalten. |
-| Zwei erfolglose Iterationen seit Verbesserung oder Rücksetzung | `h` auf `0.4` setzen; nur Neustart-Zähler auf `0`. |
-| Vier erfolglose Iterationen seit der letzten Verbesserung | Suche beenden; diese Prüfung erfolgt vor der Rücksetzung. |
-| Maximale Iterationszahl erreicht | Suche ebenfalls beenden. |
+| Erster Iterationssieger oder spätere Verbesserung | Sieger als neuen besten Satz im RAM übernehmen und an die Verlaufsliste anhängen. `h` halbieren; Rücksetz-Zähler und Abbruch-Zähler auf `0` setzen. |
+| Keine Verbesserung | Bisher besten Satz im RAM unverändert lassen. Rücksetz-Zähler und Abbruch-Zähler um `1` erhöhen. |
+| Rücksetz-Zähler erreicht `2` und Abbruchgrenze ist noch nicht erreicht | `h` auf `0.4` setzen; Rücksetz-Zähler auf `0` setzen. Abbruch-Zähler und bester Satz bleiben unverändert. |
+| Abbruch-Zähler erreicht `4` | Suche beenden und besten Satz aus dem RAM in eine Datei speichern. Diese Prüfung erfolgt vor der Schrittweiten-Rücksetzung. |
+| Maximale Iterationszahl erreicht | Suche ebenfalls beenden und besten Satz aus dem RAM in eine Datei speichern. |
 
 Beispielsweise wird aus `0.4` nach dem ersten Ergebnis `0.2`,
 nach einer weiteren Verbesserung `0.1`.
 Nach einer Rücksetzung auf `0.4` entstehen die breiteren Kandidaten
-**in der nächsten Iteration**. Der Abbruchzähler läuft dabei weiter,
+**in der nächsten Iteration**. Der Abbruch-Zähler läuft dabei weiter,
 damit erfolglose Rücksetzungen die Suche nicht endlos verlängern.
 
 **Beispielverlauf: Verbesserung, breiteres Weitersuchen und Abbruch**
@@ -2444,18 +2456,18 @@ config:
 flowchart TB
     subgraph Verbesserung["Iteration 3 liefert einen kleineren Mittelwert: 7 statt 8"]
         direction LR
-        A["<b>Iteration 1</b><br/>Besten Mittelwert 8 speichern<br/>Neustart-Zähler: 0<br/>Abbruch-Zähler: 0"]
-        B["<b>Iteration 2</b><br/>Kein Mittelwert unter 8<br/>Neustart-Zähler: 1<br/>Abbruch-Zähler: 1"]
-        C["<b>Iteration 3</b><br/><b>Neuen Mittelwert 7 speichern</b><br/>Neustart-Zähler: 1 → 0<br/>Abbruch-Zähler: 1 → 0<br/>Schrittweite: 0.2 → 0.1"]
+        A["<b>Iteration 1</b><br/>Satz mit Mittelwert 8 im RAM merken<br/>Rücksetz-Zähler: 0<br/>Abbruch-Zähler: 0"]
+        B["<b>Iteration 2</b><br/>Kein Mittelwert unter 8<br/>Rücksetz-Zähler: 1<br/>Abbruch-Zähler: 1"]
+        C["<b>Iteration 3</b><br/><b>Satz mit Mittelwert 7 im RAM übernehmen</b><br/>Rücksetz-Zähler: 1 → 0<br/>Abbruch-Zähler: 1 → 0<br/>Schrittweite: 0.2 → 0.1"]
         A --> B --> C
     end
 
     subgraph Grenze["Abbruchgrenze: 4 Iterationen ohne einen Mittelwert unter 7"]
         direction LR
-        D["<b>Iteration 4</b><br/>Kein Mittelwert unter 7<br/>Neustart-Zähler: 1<br/>Abbruch-Zähler: 1"]
-        E["<b>Iteration 5</b><br/>Kein Mittelwert unter 7<br/><b>NEUSTART nach 2</b><br/>Neustart-Zähler: 2 → 0<br/>Abbruch-Zähler: 2 bleibt 2<br/>Schrittweite: 0.1 → 0.4"]
-        F["<b>Iteration 6</b><br/>Kein Mittelwert unter 7<br/>Neustart-Zähler: 1<br/>Abbruch-Zähler: 3"]
-        G["<b>Iteration 7</b><br/>Kein Mittelwert unter 7<br/><b>ABBRUCH nach 4</b><br/>Neustart-Zähler: 2<br/>Abbruch-Zähler: 4"]
+        D["<b>Iteration 4</b><br/>Kein Mittelwert unter 7<br/>Rücksetz-Zähler: 1<br/>Abbruch-Zähler: 1"]
+        E["<b>Iteration 5</b><br/>Kein Mittelwert unter 7<br/><b>SCHRITTWEITE ZURÜCKSETZEN bei 2</b><br/>Rücksetz-Zähler: 2 → 0<br/>Abbruch-Zähler: 2 bleibt 2<br/>Schrittweite: 0.1 → 0.4"]
+        F["<b>Iteration 6</b><br/>Kein Mittelwert unter 7<br/>Rücksetz-Zähler: 1<br/>Abbruch-Zähler: 3"]
+        G["<b>Iteration 7</b><br/>Kein Mittelwert unter 7<br/><b>SUCHE BEENDEN bei 4</b><br/>Rücksetz-Zähler: 2<br/>Abbruch-Zähler: 4"]
         D --> E --> F --> G
     end
 

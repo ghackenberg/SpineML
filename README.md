@@ -3489,17 +3489,29 @@ Dieses Zeichen gehört nicht zum gespeicherten Zahlenvektor.
 
 **2. Eine Liste: Die Reihenfolge bleibt erhalten, freie Plätze bleiben null.**
 
-Für `job_queue_priorities` nehmen wir eine Kapazität von drei Einträgen an:
+`job_queue_priorities` ist eine **Liste der Prioritäten der Jobs in einem Store**.
+
+Für das Beispiel gilt:
 
 ```text
-Eingabe:  [1, 0]
-Ergebnis: [1, 1 | 1, 1, 0.5, 0, 0 | 1, 1, 0, 0, 0 | 0, 0, 0, 0, 0]
+Eingabe [1, 0]:
+Job 1 hat Priorität 1.
+Job 2 hat Priorität 0.
+
+Kapazität 3:
+Drei Eintragsplätze sind vorbereitet.
+Nur zwei sind belegt; der dritte bleibt frei.
 ```
 
-Nach den beiden Kennzeichnungen für die Liste folgen drei Eintragsplätze
-mit jeweils fünf Zahlenspalten. Der erste enthält die kodierte `1`, der zweite
-die kodierte `0`. Der dritte ist unbenutzt. **Die vorhandene `0` hat die
-Kennzeichnungen `[1, 1]`; der freie Platz besteht vollständig aus Nullen.**
+Der Encoder unterscheidet:
+
+```text
+Vorhandene Priorität 0 → [1, 1, 0, 0, 0]
+Unbenutzter Platz     → [0, 0, 0, 0, 0]
+```
+
+**Die Kapazität 3 ist hier nur ein kleines Erklärbeispiel.** Im Projekt wird
+die Kapazität aus der Fabrikkonfiguration ermittelt.
 
 **3. Ein ID-zu-Wert-Dictionary: Das ID-Verzeichnis bestimmt den Platz.**
 

@@ -3460,32 +3460,32 @@ Ohne entsprechende Erlaubnis muss ein Feld vorhanden sein und darf nicht
 
 **Wie werden mehrere Werte hintereinander geschrieben?**
 
-Die folgenden verkleinerten Beispiele erklären die Regeln; sie sind keine
-weiteren Messwerte aus Example 1. Das Zeichen `|` trennt hier nur die
-Abschnitte eines Zahlenvektors und wird nicht gespeichert.
+`FieldEncoder` macht aus einem Dictionary mit mehreren Feldern einen
+einzigen Zahlenvektor. Dazu schreibt er die kodierten Zahlenabschnitte
+direkt hintereinander. Die folgenden vereinfachten Beispiele zeigen das
+mit wenigen Werten.
 
-**1. Ein Datensatz: Die Feldbeschreibung bestimmt die Reihenfolge.**
+**1. Ein Dictionary mit zwei Feldern**
 
-Die Eingabe wurde in diesem Beispiel **absichtlich umgedreht**, um zu zeigen:
-**Die Ausgabereihenfolge bestimmt das Schema, nicht die Reihenfolge der
-Eingangsschlüssel.**
-
-Im Beispiel sagt das Schema: zuerst `released`, danach `queue_priority`.
-Deshalb entstehen diese Zahlenabschnitte:
+Die Feldbeschreibung gibt in diesem Beispiel die Reihenfolge vor:
+zuerst `released`, danach `queue_priority`.
 
 ```text
-Eingabe:  {"queue_priority": 1, "released": True}
+Eingabe: {"released": True, "queue_priority": 1}
 
+Kodierte Abschnitte:
 [1, 1]             # Ganzes Dictionary: vorhanden, bekannt
 [1, 1, 1]          # released = True
 [1, 1, 0.5, 0, 0]  # queue_priority = 1
 
-Ergebnis: [1, 1 | 1, 1, 1 | 1, 1, 0.5, 0, 0]
+Zusammen: [1, 1, 1, 1, 1, 1, 1, 0.5, 0, 0]
 ```
 
-Die Abschnitte werden zu einem einzigen Zahlenvektor hintereinandergefügt.
-**So bekommt das Netz jedes Merkmal immer an derselben Stelle.** Die Zahl
-`1` wird dabei wie oben beschrieben zu `0.5` skaliert.
+**Die Feldbeschreibung bestimmt also, welches Feld zuerst kommt.**
+So bekommt das Netz jedes Merkmal immer an derselben Stelle.
+
+In den weiteren Beispielen trennt `|` zur Lesbarkeit die Zahlenabschnitte.
+Dieses Zeichen gehört nicht zum gespeicherten Zahlenvektor.
 
 **2. Eine Liste: Die Reihenfolge bleibt erhalten, freie Plätze bleiben null.**
 

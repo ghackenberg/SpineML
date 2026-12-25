@@ -3254,11 +3254,11 @@ self._observation = {
     "context": array([1, 1, 1, 1, 0, 0, 0, 1, 1, 0.375,
                       1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=float32),
     "entities": {
-        "objects": array([...], dtype=float32),          # 7 Zeilen mit je 775 Zahlen
+        "objects": array([[...], ...], dtype=float32),          # 7 Zeilen mit je 775 Zahlen
         "objects_mask": array([1, 1, 1, 1, 1, 1, 1], dtype=int8),
-        "stores": array([...], dtype=float32),           # 9 Zeilen mit je 255 Zahlen
+        "stores": array([[...], ...], dtype=float32),           # 9 Zeilen mit je 255 Zahlen
         "stores_mask": array([1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=int8),
-        "selected_actions": array([...], dtype=float32), # 7 Zeilen mit je 144 Zahlen
+        "selected_actions": array([[...], ...], dtype=float32), # 7 Zeilen mit je 144 Zahlen
         "selected_actions_mask": array([1, 1, 1, 1, 1, 0, 0], dtype=int8),
         ...  # Weitere Fabriktabellen und ihre Masken.
     },

@@ -3008,8 +3008,14 @@ angebotenen Aktionen zuständig. Das Netz lernt, aus diesen Aktionen auszuwähle
 
 ### 1. Grundidee
 
-Das Netz zur Aktionsauswahl heißt **Actor**. Trainiert wird es mit
-**REINFORCE**. Dieses Lernverfahren verändert die Netzgewichte anhand der
+Das Netz zur Aktionsauswahl heißt **Actor**. Bei der Heuristik berechnet
+der Evaluator Teilwerte nach festgelegten Formeln und kombiniert sie mit
+lokalen Gewichten zum Gesamtscore. Der Actor bewertet die angebotenen
+Aktionen dagegen mit seinen neuronalen Netzgewichten. Er erhält dafür
+die Fabrikdaten und Kandidaten, nicht die Gesamtscores der Heuristik.
+
+Diese Netzgewichte werden mit **REINFORCE** trainiert.
+Dieses Lernverfahren verändert sie anhand der
 gewählten Aktionen und der später erhaltenen Belohnungen. So lernt das Netz,
 welche angebotenen Aktionen es häufiger und welche es seltener wählen soll.
 
@@ -3043,106 +3049,135 @@ erklärt die einzelnen Aufrufe dieses Kreislaufs.
 
 ### 2. Beobachtung und Aktionsauswahl
 
-Der ActionGenerator liefert gültige Aktionskandidaten. Das Netz wählt
-den **Index eines Kandidaten**; es erfindet keine neue Aktion.
-Die Bridge stellt die gewählten Aktionen den Simulationsobjekten zu.
+Bevor ein Netz lernen kann, muss feststehen, wie es eine Aktion an die
+Simulation übergibt und welche Daten es für diese Auswahl erhält.
+Die folgenden `step()`-Beispiele beschreiben den Trainingspfad.
+Wie ein fertiges Netz ohne diesen Trainingsablauf eingesetzt wird, steht
+unter [Trainiertes Netz im normalen Runner einsetzen](#trainiertes-netz-im-normalen-runner-einsetzen).
 
-1. **Der Index bezeichnet einen Listenplatz, gezählt ab `0`.**
+#### Von der Aktionsanfrage zur ausgeführten Aktion
 
-   Aktuelle Kandidaten:
+Braucht ein Simulationsobjekt eine Aktion, stellt die Bridge die aktuellen
+Fabrikdaten für die Steuerung bereit. Der gemeinsame
+[ActionGenerator](#actiongenerator) erzeugt daraus die technisch möglichen
+Aktionen für dieses Objekt. Diese angebotenen Aktionen heißen **Kandidaten**.
+Netz, Heuristik und Zufallssteuerung verwenden denselben Generator.
 
-   ```text
-   0: Job A abholen
-   1: Warten
-   ```
+Der Actor erfindet keine neue Aktion, sondern wählt einen Listenplatz aus
+den angebotenen Kandidaten. Dieser **Index** beginnt bei `0`:
 
-   Das Netz wählt `0`. Die RL-Umgebung erhält diesen Index über `step(0)`
-   und merkt damit die erste angebotene Aktion vor.
+```text
+0: Job A abholen
+1: Warten
+```
 
-2. **Gibt es für ein Objekt nur einen Kandidaten, braucht man keine Auswahl.**
+Wählt das Netz im Training `0`, erhält die RL-Umgebung den Index über `step(0)`.
+Die `RLSimulationPolicy` entnimmt damit die erste Aktion aus der ursprünglichen
+Kandidatenliste. Gibt es im normalen Trainings- und Auswertungspfad nur einen
+Kandidaten, übernimmt sie ihn automatisch, ohne das Netz zu fragen.
 
-   Die [`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py)
-   übernimmt diese einzige Aktion automatisch, ohne das Netz zu fragen.
+Sind mehrere Objekte gleichzeitig bereit, werden ihre Aktionen nacheinander
+ausgewählt und zunächst vorgemerkt. Angenommen, **Roboter A und B tragen je
+einen Job und brauchen eine Aktion**. Ein gemeinsamer Puffer hat nur noch
+einen freien Platz:
 
-3. **Warten mehrere Objekte, können mehrere Auswahlen nötig sein.**
+1. Der Generator bietet für **A** unter anderem „Job im Puffer ablegen“ an.
+   Das Netz wählt diese Aktion; `step(index)` gibt die Auswahl an die
+   `RLSimulationPolicy` zurück.
+2. Die Policy merkt die Aktion für A vor und reserviert den letzten freien
+   Pufferplatz in ihrer Arbeitskopie der Fabrikdaten. Die Simulation ist
+   dabei noch nicht weitergelaufen; A hat seinen Job noch nicht abgelegt.
+3. Erst danach erzeugt der Generator die Kandidaten für **B**. Weil der
+   letzte Platz schon für A reserviert ist, bekommt B keine zweite
+   Ablageaktion für diesen Platz angeboten. Die vorgemerkte Aktion von A
+   schränkt damit die verfügbaren Aktionen für B ein.
+4. Sind die Aktionen für alle wartenden Objekte gewählt, gibt die Policy
+   die gesamte Auswahl an die Bridge zurück. Die Bridge stellt jedem
+   Objekt seine Aktion zu; anschließend kann die Simulation sie ausführen.
 
-   Angenommen, **Roboter A und B brauchen gleichzeitig eine Aktion**:
+`step()` übermittelt hier also zunächst eine Auswahl. Als Antwort kann die
+Anfrage für das nächste wartende Objekt zurückkommen, bevor eine Bewegung
+stattgefunden hat. **Der physische Fabrikzustand ist dann noch derselbe,
+aber die bereits gewählten Aktionen und ihre Reservierungen werden für
+die nächste Auswahl berücksichtigt.**
 
-   1. Das Netz wählt eine Aktion für **A**. Mit `step(index)` wird diese Auswahl gespeichert.
-   2. Jetzt soll das Netz auch für **B** auswählen. Die Umgebung liefert dafür dieselben Fabrikdaten, aber **B ist nun das aktuell betrachtete Objekt**.
-   3. Sobald für alle wartenden Objekte eine Aktion gewählt wurde, übergibt die Bridge die Aktionen an die Simulation.
+Diese Kapazitätsprüfungen gelten für alle drei Steuerungsarten. Keine von
+ihnen darf einen Job in einen bereits vollen oder vollständig reservierten
+Puffer ablegen. Ein Lager oder Puffer heißt im Code **Store**.
 
-**`step()` übermittelt hier also zunächst eine Auswahl — es startet nicht zwingend sofort die Roboterbewegung.**
+#### Welche Aktionen das Netz wählen darf
 
-**Alle drei Steuerungen bekommen ihre möglichen Aktionen vom selben
-[ActionGenerator](#actiongenerator).**
+Zusätzlich zu den gemeinsamen technischen Regeln verwendet das heutige Netz
+eine **Wartemaske**: Wenn eine andere gültige Aktion als Warten möglich ist,
+darf das Netz **Warten nicht auswählen**. Nur wenn ausschließlich Warten
+möglich ist, bleibt es erlaubt.
 
-Beispiel: Ein Puffer hat noch einen freien Platz, dieser ist aber schon für
-einen anderen Roboter reserviert. Dann bietet der Generator keine weitere
-Ablageaktion für diesen Platz an. Der Platz zählt also schon als vergeben,
-auch wenn der andere Roboter seinen Job noch nicht dort abgelegt hat.
-
-Damit sind zwei Regeln gemeint:
-
-- **Für alle Steuerungen:** Zum Beispiel darf kein Roboter einen Job in einen bereits vollen oder vollständig reservierten Puffer ablegen.
-- **Zusätzlich beim Netz:** Wenn eine andere gültige Aktion als Warten möglich ist, darf das Netz **Warten nicht auswählen**. Nur wenn ausschließlich Warten möglich ist, bleibt es erlaubt.
-
-Diese zweite Regel heißt **Wartemaske**. Sie sperrt Warten direkt — sie ist keine Belohnungsstrafe.
-
-Für die Auswahl braucht das Netz Zahlen. Der
-[Encoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py) ist
-der Programmteil, der die bereitgestellten Daten in Zahlen umrechnet.
-**Kodierung** bedeutet hier genau diese Umrechnung.
-
-Die Regeln dafür stehen in einer gemeinsamen
-[Feldbeschreibung](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
-Der Encoder berechnet keine zusätzlichen Dringlichkeitswerte, Entfernungen
-oder Produktionsquoten. Er bewertet auch keine Aktion.
-
-Ein **Dictionary** speichert benannte Werte, zum Beispiel `{"released": True}`.
-Eine **ID** ist die Kennung eines bestimmten Objekts, zum Beispiel
-`"Main robot"`. Der **Payload** enthält die Angaben zu einer Aktion:
-Beim Abholen steht dort etwa, welcher Job aus welchem Store geholt werden soll.
-Ein Store ist ein Lager oder Puffer.
-
-Der Actor bekommt die kodierte Beobachtung als `observation`-Dictionary
-mit drei Gruppen:
-
-| Gruppe | Was steht darin? |
-| --- | --- |
-| `context` | Angaben zur aktuellen Auswahl: Simulationszeit, ID des Objekts, das eine Aktion braucht (`current_object_id`), und IDs der Objekte, die ihre Zustandsänderung gemeldet haben. |
-| `entities` | Tabellen mit Objektzuständen, Stores, Konfigurationen, Rest-Routen und bereits vorgemerkten Aktionen. Die ID aus `context` führt zur passenden Objektzeile. |
-| `candidates` | Die angebotenen Aktionen. Jede hat einen Aktionstyp (`action_type`) und ihren Payload. Eine Maske zeigt, welche Plätze wirklich belegt sind. |
-
-Eine **Maske** ist hier eine Folge von `0` und `1`: `1` bedeutet „dieser Platz
-ist belegt“, `0` bedeutet „dieser Platz ist nur zum Auffüllen da“.
-Die Heuristik liest die bereitgestellten Angaben direkt aus Dictionaries.
-Das Netz erhält sie als Zahlen. Es erhält keine laufenden Salabim-Objekte und
-keine unverarbeiteten Textwerte.
+Diese Maske sperrt Warten direkt bei der Auswahl. Sie ist keine
+Belohnungsstrafe und kein vom Netz gelernter Teilwert. Die Einstellung wird
+mit dem Actor gespeichert und bleibt beim späteren Laden dieses Netzes aktiv.
+Wie die Belohnung berechnet wird, folgt getrennt in
+[RL-Umgebung, Belohnung und Seeds](#reward-und-episodenende).
 
 #### Vom DecisionRequest zur numerischen Netzeingabe
 
-**Der Encoder rechnet nach festen Regeln um. Er lernt dabei nichts.** Erst
-danach verarbeitet der Actor die Zahlen mit seinen trainierbaren Netzschichten.
+Für die gerade beschriebene Auswahl benötigt der Actor die Fabrikdaten und
+die angebotenen Aktionen. Im Code werden sie als **`DecisionRequest`**
+zusammengefasst. Diese Anfrage enthält noch die ursprünglichen Daten:
 
-Die Anfrage an den Encoder heißt im Code `DecisionRequest`. Sie enthält:
-
-- `observation`: den Snapshot und die ID des Objekts, das eine Aktion braucht,
+- **`observation`:** Die bereitgestellten Fabrikdaten und die Kennung des
+  Objekts, das gerade eine Aktion braucht. Eine solche Kennung heißt **ID**,
   zum Beispiel `"Main robot"`.
-- `candidates`: die aktuell angebotenen Aktionen mit Aktionstyp und Payload.
-  Eine Aktion kann „Job A abholen“ sein, eine andere „Warten“.
-- `selected_actions`: die schon für **denselben Snapshot** gewählten Aktionen
-  anderer Objekte. Das ist nicht die gesamte Aktionsgeschichte der Episode.
+- **`candidates`:** Die angebotenen Aktionen in ihrer Listenreihenfolge.
+  Jede hat einen Aktionstyp (`action_type`) und die dazugehörigen Angaben,
+  den **Payload**. Bei einer Abholaktion steht dort zum Beispiel, welcher
+  Job aus welchem Store geholt werden soll.
+- **`selected_actions`:** Die bereits in derselben Auswahlrunde vorgemerkten
+  Aktionen. Benötigt B ebenfalls eine Netzauswahl, enthält seine Anfrage
+  im Beispiel die Aktion von A. Das ist nicht die gesamte Aktionsgeschichte
+  der Episode.
 
-Im Training sendet die Simulation diese Anfrage an `SpineRLEnv`, unsere
-RL-Umgebung mit `reset()`, `step()` und `close()`. Deren Methode `_next_transition()` ruft
-`self.encoder.encode(value)` auf. `value` ist dabei die Anfrage mit den
-ursprünglichen Daten. Es ist noch kein Zahlenarray.
+Der Actor verarbeitet jedoch Zahlen, keine Namen oder laufenden
+Salabim-Objekte. Deshalb rechnet der
+[RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)
+die Anfrage nach festen Regeln in Zahlen um. **Kodierung** bezeichnet diese
+Umrechnung. Der Encoder lernt dabei nichts und berechnet keine heuristischen
+Aktionsscores. Die Regeln stehen in
+[ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
 
-Ein **Array** ist ein Speicher für Zahlen. Ein 1D-Vektor ist hier eine Reihe
-von Zahlen. Eine 2D-Matrix hat Zeilen und Spalten wie eine Tabelle.
-Die Python-Bibliothek NumPy stellt diese Arrays bereit. `np.float32` ist ihr
-Zahlenformat mit 32 Bit; es hat eine begrenzte Genauigkeit.
+Im Training wartet `SpineRLEnv` auf die Anfrage der Simulation.
+Ihre Methode `_next_transition()` empfängt den `DecisionRequest` und ruft
+`self.encoder.encode(value)` auf. `value` ist dabei die noch nicht kodierte
+Anfrage. Zurück kommt die Beobachtung, die der Actor als Eingabe erhält.
+
+Diese kodierte Beobachtung ist ein **Dictionary**, also eine Zuordnung von
+Namen zu Werten. Darin werden Zahlenarrays der Bibliothek NumPy in benannten
+Gruppen abgelegt. Ein 1D-Vektor ist eine Reihe von Zahlen, eine 2D-Matrix hat
+Zeilen und Spalten wie eine Tabelle. `np.float32` ist das verwendete
+Zahlenformat mit 32 Bit und begrenzter Genauigkeit.
+
+Die Zahlen sind in drei Gruppen angeordnet:
+
+| Gruppe der kodierten Beobachtung | Welche Informationen werden darin als Zahlen dargestellt? |
+| --- | --- |
+| `context` | Angaben zur aktuellen Auswahl: Simulationszeit, Kennung des gerade betrachteten Objekts (`current_object_id`) und Kennungen der Objekte, die eine Zustandsänderung gemeldet haben. |
+| `entities` | Getrennte Tabellen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen. Die Kennung aus `context` verweist auf die passende Objektzeile. |
+| `candidates` | Eine Zahlenzeile je angebotener Aktion. Darin werden Aktionstyp und Payload kodiert. Eine zusätzliche Belegungsmaske markiert die tatsächlich angebotenen Kandidaten. |
+
+Die Tabelle beschreibt die **Bedeutung** der Eingabegruppen. Namen wie
+`"Main robot"` stehen darin bereits als Zahlenkennungen; der Actor erhält
+sie nicht als unverarbeiteten Text. Auch Aktionstyp und Payload liegen
+bereits in Zahlenform vor.
+
+Eine **Belegungsmaske** enthält pro vorbereitetem Zeilenplatz eine `1`
+oder `0`: `1` markiert eine echte Datenzeile, `0` einen unbenutzten
+Auffüllplatz. Diese Kennzeichnung ist nicht die zusätzliche Wartemaske:
+Eine Warteaktion kann ein echter angebotener Kandidat sein und trotzdem
+bei der Netzauswahl gesperrt werden.
+
+Der Name `observation` kommt im Code vor und nach dieser Umrechnung vor:
+Im `DecisionRequest` bezeichnet er die ursprünglichen Fabrikdaten;
+die an den Actor gelieferte Beobachtung ist das hier beschriebene
+Dictionary mit Zahlenarrays.
 
 Die folgenden Aufrufe zeigen, wie aus der Anfrage die Zahlen entstehen:
 
@@ -3616,7 +3651,7 @@ Daraus berechnet der Actor für jeden Kandidaten einen **Logit**, also einen
 gelernten Auswahlwert. Ein Logit ist noch keine Wahrscheinlichkeit.
 Auffüllplätze erhalten `-inf` und können nicht gewählt werden.
 
-Die zusätzliche [Wartemaske](#reward-und-episodenende) kann auch angebotene
+Die zusätzliche [Wartemaske](#welche-aktionen-das-netz-wählen-darf) kann auch angebotene
 Warteaktionen ausschließen; ihre Logits erhalten dann ebenfalls `-inf`.
 `candidates["mask"]=1` heißt deshalb zunächst nur „dieser Kandidat wurde
 angeboten“, nicht „er bleibt nach der Wartemaske auswählbar“.
@@ -3627,12 +3662,21 @@ Liefert das Netz etwa `2`, verwendet `RLSimulationPolicy` die noch vorhandene
 Aktion `available_actions[2]` mit ihrem vollständigen Payload.
 Das ist die dritte Aktion **dieser Anfrage**, keine dauerhafte Aktionsklasse.
 
-Wie aus den Logits ausgewählte Indizes und später Gewichtsupdates entstehen,
-zeigt der folgende [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
+Damit ist der Weg von den Fabrikdaten bis zum Kandidatenindex beschrieben.
+Der nächste Abschnitt erklärt, wie die RL-Umgebung diese Auswahl mit einer
+laufenden Episode verbindet. Die Berechnung der Auswahlwahrscheinlichkeiten
+und die späteren Gewichtsupdates stehen anschließend im
+[Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
 
 <a id="reward-und-episodenende"></a>
 
 ### 3. RL-Umgebung, Belohnung und Seeds
+
+Der Actor kann nun aus einer Anfrage einen Kandidatenindex auswählen.
+Damit daraus ein vollständiger Simulationslauf wird, muss die Umgebung
+Episoden starten, Indizes entgegennehmen und Ergebnisse zurückmelden.
+Danach lässt sich festlegen, wie lange eine Episode laufen darf, welcher
+Zufall verwendet wird und wie ihr Ergebnis belohnt wird.
 
 #### Die Schnittstelle zur Simulation
 
@@ -3657,8 +3701,10 @@ Eingabe für die nächste Auswahl.
 Dass zunächst auch ein anderes wartendes Objekt an die Reihe kommen kann, ist unter
 [Kandidaten und Aktionsauswahl](#kandidaten-beobachtung-und-aktionsmaske) erklärt.
 
-Jeder Worker enthält eine eigene Umgebung. Von außen nach innen lautet
-ihr Aufbau:
+Für das parallele Sammeln laufen mehrere Python-Prozesse. Ein solcher
+Prozess heißt hier **Worker**. Jeder Worker enthält eine eigene `SpineRLEnv`
+und führt darin eine Episode nach der anderen aus. Die Aufrufe erreichen
+diese Umgebung über zwei Hüllen:
 
 ```text
 _EpisodeInfo → EpisodeSeedWrapper → SpineRLEnv → Salabim-Simulation
@@ -3687,73 +3733,6 @@ Unsere Simulation verwendet unter anderem Zufallsgeneratoren, die innerhalb
 eines Prozesses gemeinsam genutzt werden. Deshalb trennen wir die parallelen
 Simulationen durch Prozesse und führen sie nicht als gleichzeitige
 Simulationsthreads im selben Prozess aus.
-
-#### Belohnung im heutigen Webtraining
-
-Die Simulation erzeugt das Produktionsergebnis; die Belohnungsberechnung
-bewertet es. Solange die Episode läuft, ist der Reward `0`.
-Beim letzten Schritt verwendet das heutige Webtraining:
-
-```text
-training_cost = global_cost + 20 × unfertiger Jobanteil + 30 × Zeitlimit
-reward = 1 / (1 + training_cost)
-```
-
-`global_cost` ist die gemeinsame [Bewertung der Produktionskennzahlen](#globale-bewertungszahl),
-zum Beispiel von Produktionsdauer, Verspätung und Qualität.
-Der unfertige Jobanteil liegt zwischen `0` und `1`. `Zeitlimit` ist `1`,
-wenn die Episode an ihrer Zeitgrenze endet, sonst `0`.
-Sind zum Beispiel 10 von 20 Jobs noch unfertig, beträgt dieser Anteil `0.5`.
-Ein Zeitlimit mit unfertigen Jobs erhöht also die Trainingskosten.
-Die Faktoren `20` und `30` sind fest gewählte Trainingszuschläge,
-nicht die bei der Heuristikoptimierung gesuchten lokalen Gewichte.
-
-Bei vollständig abgeschlossenen Jobs gilt beispielsweise:
-
-```text
-global_cost = 3  →  reward = 0.25
-global_cost = 1  →  reward = 0.50
-```
-
-Kleinere Kosten ergeben eine höhere Endbelohnung.
-**„Regulär beendet“ bedeutet nicht „alle Produkte sind intakt“.**
-Auch ausgeschleuste oder herabgestufte Jobs können ihren Prozess beendet
-haben; ihre Qualität geht zusätzlich in die Produktionskosten ein.
-
-Das Webtraining verwendet eine **feste Wartemaske**:
-Gibt es eine gültige Nicht-Warteaktion, wird Warten bei der Netzauswahl
-ausgeschlossen. Ist nur Warten möglich, bleibt es wählbar.
-Das ist ein Ausschluss bei der Aktionsauswahl, keine gelernte Bestrafung.
-Der Warteanteil in den Trainingskosten hat Gewicht `0`
-(`training_wait_weight=0`); auch der direkte Reward-Abzug ist ausgeschaltet
-(`voluntary_wait_penalty=0`). Die Wartemaske wird mit dem Actor gespeichert
-und bleibt beim späteren Laden dieses Netzes aktiv.
-
-Die Berechnung verwendet die gemeinsamen Produktionskosten aus
-[`GlobalSimulationEvaluation`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py)
-und die Trainingszuschläge aus
-[`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py).
-Die frühere Basisbelohnung von `RLReward` und andere Rewardversuche
-stehen nur im [Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten).
-
-#### Wie eine Episode endet
-
-`terminated` und `truncated` sind Wahrheitswerte, die das Episodenende melden:
-`terminated` bedeutet reguläres Ende der Aufgabe, `truncated` einen Abbruch
-an einer äußeren Grenze, hier der simulierten Zeitgrenze.
-Die Trainingshülle passt die Meldung eines Zeitlimits an:
-
-| Situation | Direkte `SpineRLEnv` | `EpisodeSeedWrapper` beim Training |
-| --- | --- | --- |
-| Alle Jobprozesse beendet | `terminated=True`, `truncated=False` | unverändert |
-| Zeitgrenze erreicht, Jobs noch unfertig | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False` |
-
-Der Reward bleibt unverändert. Für die Return-Berechnung gilt die Zeitgrenze
-als endgültiges Episodenende: Danach wird kein geschätzter Restwert
-hinzugerechnet. In den Abschlussinfos steht weiterhin, dass die Simulation
-wegen der Zeitgrenze endete.
-Ein Simulationsfehler oder technischer Timeout ist dagegen ein Fehler,
-kein reguläres Episodenergebnis.
 
 <a id="kalibrierung-und-seeds"></a>
 
@@ -3819,7 +3798,8 @@ konkreten Ziehungen, aber keine feste Anzahl von A- oder B-Auswahlen.
 dem höchsten Logit und damit der höchsten Wahrscheinlichkeit.
 Diese Auswahl heißt im Code `argmax`; eine Zufallsziehung ist nicht nötig.
 
-Die Trainings-Seeds werden im jeweiligen Worker zyklisch verwendet.
+Die Simulations-Seeds für die Trainingsepisoden werden im jeweiligen
+Worker zyklisch verwendet.
 Bei `train_seeds=(10, 20, 30)` beginnt Worker 0 beispielsweise mit
 `10 → 20 → 30 → 10`, Worker 1 mit `20 → 30 → 10 → 20`.
 Der Episodenzähler steigt am Episodenende; der nächste Seed wird erst
@@ -3831,7 +3811,71 @@ Gleiche Seeds erleichtern Wiederholungen, garantieren aber keine
 bitweise gleichen Ergebnisse auf unterschiedlichen Rechnern.
 Verschiedene Aktionen können außerdem unterschiedliche Abläufe auslösen.
 Abweichende interne CLI-Voreinstellungen stehen bei den
-[Trainingsparametern](#training-starten).
+[internen Trainingsparametern](#interne-trainingsparameter).
+
+#### Wie eine Episode endet
+
+`terminated` und `truncated` sind Wahrheitswerte, die das Episodenende melden:
+`terminated` bedeutet reguläres Ende der Aufgabe, `truncated` einen Abbruch
+an einer äußeren Grenze, hier der simulierten Zeitgrenze.
+Die Trainingshülle passt die Meldung eines Zeitlimits an:
+
+| Situation | Direkte `SpineRLEnv` | `EpisodeSeedWrapper` beim Training |
+| --- | --- | --- |
+| Alle Jobprozesse beendet | `terminated=True`, `truncated=False` | unverändert |
+| Zeitgrenze erreicht, Jobs noch unfertig | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False` |
+
+Der Reward bleibt unverändert. Für die Return-Berechnung gilt die Zeitgrenze
+als endgültiges Episodenende: Danach wird kein geschätzter Restwert
+hinzugerechnet. In den Abschlussinfos steht weiterhin, dass die Simulation
+wegen der Zeitgrenze endete.
+Ein Simulationsfehler oder technischer Timeout ist dagegen ein Fehler,
+kein reguläres Episodenergebnis.
+
+#### Belohnung im heutigen Webtraining
+
+Die Simulation erzeugt das Produktionsergebnis; die Belohnungsberechnung
+bewertet es. Solange die Episode läuft, ist der Reward `0`.
+Beim letzten Schritt verwendet das heutige Webtraining:
+
+```text
+training_cost = global_cost + 20 × unfertiger Jobanteil + 30 × Zeitlimit
+reward = 1 / (1 + training_cost)
+```
+
+`global_cost` ist die gemeinsame [Bewertung der Produktionskennzahlen](#globale-bewertungszahl),
+zum Beispiel von Produktionsdauer, Verspätung und Qualität.
+Der unfertige Jobanteil liegt zwischen `0` und `1`. `Zeitlimit` ist `1`,
+wenn die Episode an ihrer Zeitgrenze endet, sonst `0`.
+Sind zum Beispiel 10 von 20 Jobs noch unfertig, beträgt dieser Anteil `0.5`.
+Ein Zeitlimit mit unfertigen Jobs erhöht also die Trainingskosten.
+Die Faktoren `20` und `30` sind fest gewählte Trainingszuschläge,
+nicht die bei der Heuristikoptimierung gesuchten lokalen Gewichte.
+
+Bei vollständig abgeschlossenen Jobs gilt beispielsweise:
+
+```text
+global_cost = 3  →  reward = 0.25
+global_cost = 1  →  reward = 0.50
+```
+
+Kleinere Kosten ergeben eine höhere Endbelohnung.
+**„Regulär beendet“ bedeutet nicht „alle Produkte sind intakt“.**
+Auch ausgeschleuste oder herabgestufte Jobs können ihren Prozess beendet
+haben; ihre Qualität geht zusätzlich in die Produktionskosten ein.
+
+Die oben beschriebene Wartemaske greift bereits bei der Aktionsauswahl.
+Davon getrennt sind die Reward-Einstellungen: Der Warteanteil in den
+Trainingskosten hat Gewicht `0` (`training_wait_weight=0`), und auch ein
+direkter Reward-Abzug für Warteaktionen ist ausgeschaltet
+(`voluntary_wait_penalty=0`).
+
+Die Berechnung verwendet die gemeinsamen Produktionskosten aus
+[`GlobalSimulationEvaluation`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py)
+und die Trainingszuschläge aus
+[`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py).
+Die frühere Basisbelohnung von `RLReward` und andere Rewardversuche
+stehen nur im [Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten).
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>
@@ -3839,14 +3883,25 @@ Abweichende interne CLI-Voreinstellungen stehen bei den
 
 ### 4. Trainingsablauf
 
+Damit ist beschrieben, wie eine einzelne Umgebung Episoden startet,
+Aktionen entgegennimmt und Belohnungen zurückgibt. Der Trainingsablauf legt
+nun fest, wie viele neue Episoden gesammelt werden und wann der Actor aus
+diesen Daten lernt.
+
 [`MonteCarloModel.learn()`](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloModel.py)
 wiederholt `trainer.execute_epoch()`, bis das gesamte Episodenbudget erreicht ist.
 Eine **Epoche** bedeutet hier: eine Gruppe vollständiger Episoden sammeln
 und anschließend mit diesen Daten lernen.
 
-Tianshou liefert Trainer, Policy-Hülle, REINFORCE und die Verwaltung der
-Worker. Unser Code ergänzt das Actor-Netz, die Fabrikumgebung und den
-mitwachsenden Puffer. Verbunden werden sie in
+Der **Collector** sammelt die Einträge aus den Worker-Umgebungen.
+Der **Trainer** wechselt zwischen dieser Sammlung und dem Lernen.
+**REINFORCE** berechnet aus den gesammelten Daten das Lernsignal;
+**Adam** passt anschließend die Netzgewichte an.
+
+Trainer, Collector, Policy-Hülle, REINFORCE und die Verwaltung der Worker
+stammen aus Tianshou. Die Netzberechnungen, Gradienten und Adam-Schritte
+führt PyTorch aus. Unser Code ergänzt das Actor-Netz, die Fabrikumgebung
+und den mitwachsenden Puffer. Verbunden werden sie in
 [`ReinforceTrainingComponents.py`](sources/SpineML/Control/RLPolicy/MonteCarlo/ReinforceTrainingComponents.py).
 
 Alle Worker verwenden **denselben Actor**. Er rechnet im Trainingsprozess
@@ -4086,83 +4141,8 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Für den nächsten Minibatch werden bereits die aktualisierten Gewichte verwendet.
    Schritte 5 und 6 wiederholen sich, bis die Sammlung einmal verarbeitet ist.
 
-   **Mathematische Details zu Gradienten und Adam**
-
-   Wir betrachten nur einen Netzparameter `w`, also ein Gewicht oder einen Bias.
-   `L` bezeichnet den gemeinsamen Loss des Minibatches.
-
-   **1. Alte Gradienten leeren**
-
-   PyTorch würde neue Gradienten sonst zu vorhandenen addieren.
-   `zero_grad()` leert deshalb diese Angaben vor der neuen Berechnung.
-   Ein leerer Gradient kann technisch `None` sein, nicht nur die Zahl `0`.
-   Weder `w` noch Adams gespeicherte Rechenwerte werden damit gelöscht.
-
-   **2. Die Änderung des Loss berechnen**
-
-   `loss.backward()` berechnet die Ableitung für jeden Parameter:
-
-   ```text
-   g = ∂L / ∂w
-   ```
-
-   `g` beantwortet vereinfacht die Frage:
-   „Wie verändert sich der Loss, wenn ich dieses Gewicht ein wenig verändere?“
-   PyTorch verfolgt dafür die Netzberechnungen rückwärts und verwendet die Kettenregel.
-
-   Für unseren REINFORCE-Loss mit `N` Einträgen ergibt sich:
-
-   ```text
-   g = -(1/N) * Summe_i [(q_i / p_i) * (∂p_i / ∂w)]
-   ```
-
-   `p_i` ist die Wahrscheinlichkeit der gespeicherten Aktion von Eintrag `i`.
-   `q_i` ist sein Lerngewicht, im Webtraining Return minus Lernbaseline.
-   Die Lerngewichte gelten dabei als feste Zahlen.
-   `backward()` ändert noch keine Gewichte.
-
-   **3. Mit Adam das Gewicht anpassen**
-
-   Adam merkt sich pro Parameter zwei geglättete Verläufe:
-   `m` für die bisherigen Gradienten und `v` für ihre Quadrate.
-   „Geglättet“ bedeutet: Der neue Wert berücksichtigt auch vorherige Werte.
-   Ein neuer Optimierer beginnt mit `m_0 = v_0 = 0`.
-
-   Für den Gradienten `g_t` des aktuellen Minibatches rechnet Adam:
-
-   ```text
-   m_t = beta1 * m_(t-1) + (1 - beta1) * g_t
-   v_t = beta2 * v_(t-1) + (1 - beta2) * g_t²
-
-   m_hat = m_t / (1 - beta1^t)
-   v_hat = v_t / (1 - beta2^t)
-
-   w_t = w_(t-1) - alpha * m_hat / (sqrt(v_hat) + epsilon)
-   ```
-
-   - `t` zählt die Adam-Updates, nicht die Episoden.
-   - `alpha` ist die Lernrate.
-   - `beta1=0.9` und `beta2=0.999` legen bei uns fest, wie stark frühere Werte einfließen.
-   - `m_hat` und `v_hat` gleichen aus, dass die Verläufe mit Nullen begonnen haben.
-   - `epsilon=0.00000001` stabilisiert die Division.
-
-   `m` und `v` bleiben nach dem Minibatch erhalten.
-   Adam verwendet beim nächsten Update also auch die bisherige Entwicklung.
-   Hier ist kein zusätzlicher Gewichtszerfall eingeschaltet: `weight_decay=0`.
-   Siehe die [mathematische Adam-Beschreibung von PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html).
-
-   Ein erfundenes Beispiel für das **erste** Update eines Gewichts:
-   `w_0=0.5`, `g_1=0.2`, `alpha=0.0001`.
-   Nach der Startkorrektur gilt `m_hat=0.2` und `v_hat=0.04`.
-   Daraus folgt ungefähr:
-
-   ```text
-   w_1 = 0.5 - 0.0001 * 0.2 / (0.2 + epsilon) ≈ 0.4999
-   ```
-
-   Adam berechnet damit eine Gewichtsänderung mit dem Ziel, den Loss zu verringern.
-   Das garantiert nicht, dass der gemessene Loss nach jedem einzelnen Update
-   sinkt oder jede einzelne zuvor gewählte Aktion wahrscheinlicher wird.
+   Die zugehörigen Formeln werden nach dem vollständigen Ablauf unter
+   [Gradienten und Adam](#gradienten-und-adam-im-detail) erklärt.
 
    <a id="wiederholungen-innerhalb-der-abfolge"></a>
 
@@ -4176,14 +4156,99 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Ist das gesamte Episodenziel noch nicht erreicht, beginnt die nächste
    Epoche mit dem aktualisierten Actor.
 
+<a id="gradienten-und-adam-im-detail"></a>
+
+#### Wie Gradienten und Adam die Gewichte ändern
+
+Der vollständige Sammel- und Lernzyklus ist oben beschrieben. Hier folgen
+die mathematischen Einzelheiten zu Schritt 6; dabei wird keine neue
+Simulation ausgeführt.
+
+Wir betrachten nur einen Netzparameter `w`, also ein Gewicht oder einen Bias.
+`L` bezeichnet den gemeinsamen Loss des Minibatches.
+
+**1. Alte Gradienten leeren**
+
+PyTorch würde neue Gradienten sonst zu vorhandenen addieren.
+`zero_grad()` leert deshalb diese Angaben vor der neuen Berechnung.
+Ein leerer Gradient kann technisch `None` sein, nicht nur die Zahl `0`.
+Weder `w` noch Adams gespeicherte Rechenwerte werden damit gelöscht.
+
+**2. Die Änderung des Loss berechnen**
+
+`loss.backward()` berechnet die Ableitung für jeden Parameter:
+
+```text
+g = ∂L / ∂w
+```
+
+`g` beantwortet vereinfacht die Frage:
+„Wie verändert sich der Loss, wenn ich dieses Gewicht ein wenig verändere?“
+PyTorch verfolgt dafür die Netzberechnungen rückwärts und verwendet die Kettenregel.
+
+Für unseren REINFORCE-Loss mit `N` Einträgen ergibt sich:
+
+```text
+g = -(1/N) * Summe_i [(q_i / p_i) * (∂p_i / ∂w)]
+```
+
+`p_i` ist die Wahrscheinlichkeit der gespeicherten Aktion von Eintrag `i`.
+`q_i` ist sein Lerngewicht, im Webtraining Return minus Lernbaseline.
+Die Lerngewichte gelten dabei als feste Zahlen.
+`backward()` ändert noch keine Gewichte.
+
+**3. Mit Adam das Gewicht anpassen**
+
+Adam merkt sich pro Parameter zwei geglättete Verläufe:
+`m` für die bisherigen Gradienten und `v` für ihre Quadrate.
+„Geglättet“ bedeutet: Der neue Wert berücksichtigt auch vorherige Werte.
+Ein neuer Optimierer beginnt mit `m_0 = v_0 = 0`.
+
+Für den Gradienten `g_t` des aktuellen Minibatches rechnet Adam:
+
+```text
+m_t = beta1 * m_(t-1) + (1 - beta1) * g_t
+v_t = beta2 * v_(t-1) + (1 - beta2) * g_t²
+
+m_hat = m_t / (1 - beta1^t)
+v_hat = v_t / (1 - beta2^t)
+
+w_t = w_(t-1) - alpha * m_hat / (sqrt(v_hat) + epsilon)
+```
+
+- `t` zählt die Adam-Updates, nicht die Episoden.
+- `alpha` ist die Lernrate.
+- `beta1=0.9` und `beta2=0.999` legen bei uns fest, wie stark frühere Werte einfließen.
+- `m_hat` und `v_hat` gleichen aus, dass die Verläufe mit Nullen begonnen haben.
+- `epsilon=0.00000001` stabilisiert die Division.
+
+`m` und `v` bleiben nach dem Minibatch erhalten.
+Adam verwendet beim nächsten Update also auch die bisherige Entwicklung.
+Hier ist kein zusätzlicher Gewichtszerfall eingeschaltet: `weight_decay=0`.
+Siehe die [mathematische Adam-Beschreibung von PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html).
+
+Ein erfundenes Beispiel für das **erste** Update eines Gewichts:
+`w_0=0.5`, `g_1=0.2`, `alpha=0.0001`.
+Nach der Startkorrektur gilt `m_hat=0.2` und `v_hat=0.04`.
+Daraus folgt ungefähr:
+
+```text
+w_1 = 0.5 - 0.0001 * 0.2 / (0.2 + epsilon) ≈ 0.4999
+```
+
+Adam berechnet damit eine Gewichtsänderung mit dem Ziel, den Loss zu verringern.
+Das garantiert nicht, dass der gemessene Loss nach jedem einzelnen Update
+sinkt oder jede einzelne zuvor gewählte Aktion wahrscheinlicher wird.
+
 <a id="vergleichsergebnisse-im-browser-ansehen"></a>
 
 ### 5. Trainieren, speichern und vergleichen
 
-Die [Weboberfläche](sources/apps/web_app.py) ist der normale Einstieg.
-Installation und Startbefehl stehen unter
+Die zuvor beschriebenen Trainingsschritte werden im normalen Betrieb von
+der gemeinsamen [Weboberfläche](sources/apps/web_app.py) gestartet und
+überwacht. Installation und Startbefehl stehen unter
 [Installation und Start](#installation-und-start).
-Nach der Fabrikauswahl werden drei Aufgaben angezeigt:
+Nach der Fabrikauswahl führt die Oberfläche zu diesen drei Aufgaben:
 
 1. **Heuristikgewichte optimieren.** Der Prozesspool prüft Gewichtssätze
    und speichert `heuristic_weights.json` und `optimization_report.json`.
@@ -4213,7 +4278,8 @@ Voraussetzung ist funktionsfähiges CUDA. Die Simulation läuft auf der CPU,
 das Netz auf der GPU; es gibt keinen automatischen CPU-Ersatz für das Netz.
 Der Webstart verwendet 1.000 Episoden, höchstens zwei Worker,
 Lernrate `0.0001` und Minibatchgröße `64`.
-Belohnung, Wartemaske und Seeds sind unter
+Die [Wartemaske](#welche-aktionen-das-netz-wählen-darf) gehört zur
+Aktionsauswahl. Belohnung und Seeds sind unter
 [RL-Umgebung, Belohnung und Seeds](#reward-und-episodenende) beschrieben;
 Gamma und Lernbaseline unter [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
 
@@ -4242,50 +4308,6 @@ Der letzte vollständige Checkpoint bleibt erhalten.
 Das übrige Port- und Sitzungsverhalten erklärt
 [Optimierung mit Webinterface](#optimierung-mit-webinterface).
 
-**Interne Trainingsbefehle und Parameter für eigene Versuche**
-
-Diese Befehle sind für eigene Versuche gedacht. Sie sind keine weiteren
-öffentlichen Startprogramme. Ihre Standardwerte unterscheiden sich vom Webprofil.
-Die Paketinstallation steht ausschließlich unter [Installation und Start](#installation-und-start).
-
-Ein neuer Lauf mit 100 Episoden wird beispielsweise so gestartet:
-
-```console
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
-```
-
-Ohne `--model` wird `example_5.py` verwendet. Der Ausgabeordner muss neu
-oder leer sein; vorhandene Modelle werden nicht überschrieben.
-`--help` zeigt die vollständigen Optionen, ohne Simulationen zu starten.
-
-| Einstellung | CLI-Standard | Bedeutung |
-| --- | --- | --- |
-| `--episodes` | `100` | Episoden insgesamt, einschließlich Limitabbrüchen; nicht pro Worker. |
-| `--workers` | kleinere Zahl aus `4` und CPU-Anzahl | Höchstens so viele Simulationsprozesse anfordern. |
-| `--episodes-per-update` | `min(workers, episodes)` | Neue Episoden insgesamt vor einer Lernphase. |
-| `--batch-size` | `64` | Gewünschte Anzahl gespeicherter Einträge aus den gesammelten Episoden pro Lern-Minibatch. Jeder Minibatch führt zu einem Adam-Gewichtsupdate. Ein letzter Rest kann den vorigen Minibatch vergrößern. |
-| `--learning-rate` | `0.0001` | Skaliert Adams Änderungen an den Netzgewichten. |
-| `--gamma` | `1.0` | `1` gewichtet spätere Belohnungen unverändert; kleinere positive Werte schwächen sie pro Entscheidung ab. |
-| `--baseline-mode` | `none` | `past-episode-mean` nutzt den Mittelwert früherer Endbelohnungen; `past-total-return` den Mittelwert früherer Episodenreturns, also je Episode die Summe aller Rewards einschließlich Zwischenrewards. Beide benötigen Gamma 1 und sind unabhängig von den Heuristik-Zeitreferenzen. |
-| `--mask-wait` | aus | Schließt Warten bei gültigen Nicht-Wartealternativen in Training und Anwendung aus. |
-| `--voluntary-wait-penalty` | `0.0` | Optionaler Reward-Abzug für gewähltes Warten trotz gültiger Nicht-Wartealternative; nicht mit Wartemaske oder `past-episode-mean` kombinierbar. |
-| `--voluntary-wait-penalty-mode` | `constant` | `constant`: gleicher Abzug bei jeder freiwilligen Wartewahl; `progressive`: Faktor wächst mit jeder Wiederholung desselben Objekts; `logarithmic`: Faktor wächst langsamer nach einer Logarithmusformel. |
-| `--voluntary-wait-penalty-cap` | `10` | Obergrenze des Faktors für den Warteabzug, nicht die erlaubte Anzahl Warteaktionen. |
-| `--seed` | `0` | Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten; kein Simulations-Seed. |
-| `--train-seeds` | `1–10` | Simulations-Seeds der Trainingsepisoden. |
-| `--baseline-seeds` | `31–40` | Separate Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze. |
-| `--evaluation-seeds` | `TEST_SEEDS` der Anwendung | Reservierte Simulations-Seeds für die spätere Auswertung. |
-| `--max-simulation-time` | automatisch | Zeitgrenze in simulierten Stunden. Ein positiver Wert ersetzt nur die automatische Bestimmung dieser Grenze; die Heuristik-Zeitreferenzen werden weiterhin benötigt. |
-| `--limit-safety-factor` | `2.0` | Reservefaktor der automatisch kalibrierten Zeitgrenze; größer als 1. |
-| `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. |
-| `--checkpoint-every` | `1` | Abstand der Sicherungen in vollständig gelernten Sammlungen. |
-
-Es laufen höchstens `min(workers, episodes, episodes_per_update)` Worker.
-Viele Worker oder lange Episoden können viel RAM benötigen. Der Puffer wächst
-bei Bedarf, aber nicht unbegrenzt. Vor einem langen Lauf Speicher, Kühlung und
-Energiespareinstellungen prüfen. Laufende Trainings nicht durch Paketänderungen
-oder einen zweiten Lauf im selben Ausgabeordner stören.
-
 <a id="abschluss-und-gespeicherte-dateien"></a>
 
 #### Gespeicherte Dateien
@@ -4309,7 +4331,7 @@ Zuerst wird eine Hilfsdatei geschrieben, dann die vollständige Sicherung übern
 während des Trainings kann diese Datei noch fehlen.
 
 Beim Laden prüft das Programm Fabrikprüfsumme, Eingabeformat und passende
-Ein-/Ausgabegrößen. Für Vorhersagen ist eine identische Fabrikdatei an einem
+Ein-/Ausgabegrößen. Für die Aktionsauswahl ist eine identische Fabrikdatei an einem
 anderen Ort zulässig. Das Netz wird mit dem gespeicherten Aufbau und den
 gespeicherten Gewichten wiederhergestellt, nicht neu trainiert.
 Nur eigene oder vertrauenswürdige Netzdateien laden.
@@ -4354,7 +4376,7 @@ Pro Laufordner darf nur ein Trainingsprozess schreiben. Eine Betriebssystem-
 Sperre verhindert gleichzeitige Starts. Ältere Läufe ohne vollständigen
 Checkpoint lassen sich nicht zuverlässig fortsetzen.
 
-`Strg+C` versucht zusätzlich, einen Vorhersageexport zu speichern. Für Resume
+`Strg+C` versucht zusätzlich, den Actor für die spätere Aktionsauswahl zu exportieren. Für Resume
 zählt trotzdem der vollständige Trainingscheckpoint. Nach einem Neustart
 muss der Befehl erneut ausgeführt werden. Ein zunächst noch vorhandener alter
 Bericht gehört zum vorherigen Aufruf; der neue Abschlussbericht ersetzt ihn.
@@ -4428,7 +4450,7 @@ Nach beendetem Training lässt sich die interne Auswertung auch direkt starten:
 Der Evaluator lädt `model.pt` und `manifest.json`. Ohne weitere Optionen
 vergleicht er das Netz deterministisch mit Random und Standardheuristik.
 Eine im Actor gespeicherte Wartemaske bleibt auch bei diesem Aufruf aktiv.
-Nur die Netzvorhersagen benötigen CUDA. Anders als der Webvergleich kann
+Nur die Aktionsauswahl des Netzes benötigt CUDA. Anders als der Webvergleich kann
 dieser interne Befehl eine vorhandene JSON-Berichtsdatei überschreiben.
 Zum Aufbewahren mehrerer Auswertungen jeweils einen anderen `--output`-Pfad wählen.
 
@@ -4462,6 +4484,8 @@ Teilberichte und technische Fehler bleiben im Bericht nachvollziehbar.
 Ein fertiges Netz kann auch über die normale Simulationsschnittstelle
 eingesetzt werden. `TrainedCandidatePolicy` bietet dafür `make_decision()`;
 die Bridge fragt die Policy wie jede andere Steuerung nach Aktionen.
+Intern liefert `predict()` hier einen Kandidatenindex. Die Methode sagt
+keinen zukünftigen Fabrikzustand voraus.
 
 **Python-Beispiel für die direkte Verwendung**
 
@@ -4493,6 +4517,52 @@ neuen Simulationslauf und führt kein zweites Netztraining durch.
 Die Policy überwacht die gespeicherte
 Simulationszeitgrenze. Ein Lauf mit unfertigen Jobs ist kein vollständiges
 Optimierungsergebnis.
+
+<a id="interne-trainingsparameter"></a>
+
+#### Interne Trainingsbefehle und Parameter für eigene Versuche
+
+Diese Befehle sind für eigene Versuche gedacht. Sie sind keine weiteren
+öffentlichen Startprogramme. Ihre Standardwerte unterscheiden sich vom Webprofil.
+Die Paketinstallation steht ausschließlich unter [Installation und Start](#installation-und-start).
+
+Ein neuer Lauf mit 100 Episoden wird beispielsweise so gestartet:
+
+```console
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
+```
+
+Ohne `--model` wird `example_5.py` verwendet. Der Ausgabeordner muss neu
+oder leer sein; vorhandene Modelle werden nicht überschrieben.
+`--help` zeigt die vollständigen Optionen, ohne Simulationen zu starten.
+
+| Einstellung | CLI-Standard | Bedeutung |
+| --- | --- | --- |
+| `--episodes` | `100` | Episoden insgesamt, einschließlich Limitabbrüchen; nicht pro Worker. |
+| `--workers` | kleinere Zahl aus `4` und CPU-Anzahl | Höchstens so viele Simulationsprozesse anfordern. |
+| `--episodes-per-update` | `min(workers, episodes)` | Neue Episoden insgesamt vor einer Lernphase. |
+| `--batch-size` | `64` | Gewünschte Anzahl gespeicherter Einträge aus den gesammelten Episoden pro Lern-Minibatch. Jeder Minibatch führt zu einem Adam-Gewichtsupdate. Ein letzter Rest kann den vorigen Minibatch vergrößern. |
+| `--learning-rate` | `0.0001` | Skaliert Adams Änderungen an den Netzgewichten. |
+| `--gamma` | `1.0` | `1` gewichtet spätere Belohnungen unverändert; kleinere positive Werte schwächen sie pro Entscheidung ab. |
+| `--baseline-mode` | `none` | `past-episode-mean` nutzt den Mittelwert früherer Endbelohnungen; `past-total-return` den Mittelwert früherer Episodenreturns, also je Episode die Summe aller Rewards einschließlich Zwischenrewards. Beide benötigen Gamma 1 und sind unabhängig von den Heuristik-Zeitreferenzen. |
+| `--mask-wait` | aus | Schließt Warten bei gültigen Nicht-Wartealternativen in Training und Anwendung aus. |
+| `--voluntary-wait-penalty` | `0.0` | Optionaler Reward-Abzug für gewähltes Warten trotz gültiger Nicht-Wartealternative; nicht mit Wartemaske oder `past-episode-mean` kombinierbar. |
+| `--voluntary-wait-penalty-mode` | `constant` | `constant`: gleicher Abzug bei jeder freiwilligen Wartewahl; `progressive`: Faktor wächst mit jeder Wiederholung desselben Objekts; `logarithmic`: Faktor wächst langsamer nach einer Logarithmusformel. |
+| `--voluntary-wait-penalty-cap` | `10` | Obergrenze des Faktors für den Warteabzug, nicht die erlaubte Anzahl Warteaktionen. |
+| `--seed` | `0` | Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten; kein Simulations-Seed. |
+| `--train-seeds` | `1–10` | Simulations-Seeds der Trainingsepisoden. |
+| `--baseline-seeds` | `31–40` | Separate Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze. |
+| `--evaluation-seeds` | `TEST_SEEDS` der Anwendung | Reservierte Simulations-Seeds für die spätere Auswertung. |
+| `--max-simulation-time` | automatisch | Zeitgrenze in simulierten Stunden. Ein positiver Wert ersetzt nur die automatische Bestimmung dieser Grenze; die Heuristik-Zeitreferenzen werden weiterhin benötigt. |
+| `--limit-safety-factor` | `2.0` | Reservefaktor der automatisch kalibrierten Zeitgrenze; größer als 1. |
+| `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. |
+| `--checkpoint-every` | `1` | Abstand der Sicherungen in vollständig gelernten Sammlungen. |
+
+Es laufen höchstens `min(workers, episodes, episodes_per_update)` Worker.
+Viele Worker oder lange Episoden können viel RAM benötigen. Der Puffer wächst
+bei Bedarf, aber nicht unbegrenzt. Vor einem langen Lauf Speicher, Kühlung und
+Energiespareinstellungen prüfen. Laufende Trainings nicht durch Paketänderungen
+oder einen zweiten Lauf im selben Ausgabeordner stören.
 
 <a id="mitgelieferte-modelle"></a>
 <a id="mitgelieferte-modelle-und-entwicklungsstände"></a>
@@ -4613,7 +4683,7 @@ Pufferwachstum und andere Kopien benötigen weiterhin RAM.
   Fälle. Sie verhindert günstige Mittelwerte nur aus den erfolgreichen
   Restläufen; siehe die heutige
   [Ergebnisbewertung](#auf-getrennten-test-seeds-vergleichen).
-- Für Vorhersagen kann eine identische Fabrikdatei an einem anderen Ort
+- Für die Aktionsauswahl kann eine identische Fabrikdatei an einem anderen Ort
   liegen. Die Inhaltsprüfung bleibt aktiv.
   [Damals verwendete Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_training_context_paths.py).
 

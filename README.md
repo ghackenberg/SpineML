@@ -3371,11 +3371,14 @@ Ein einzelnes Zahlenfeld hat diese fünf Spalten:
 [present, known, skalierter_Wert, positiv_unendlich, negativ_unendlich]
 ```
 
-**Skalieren** heißt hier, einen Zahlenwert nach einer festen Formel in
-einen kleineren Zahlenbereich umzurechnen. Für jede endliche Zahl gilt
-**`x / (1 + abs(x))`**. `abs(x)` ist der Betrag ohne Vorzeichen.
-Zum Beispiel wird `3` zu `3 / 4 = 0,75`, und `−3` wird zu `−0,75`.
-Auch `1 → 0,5` folgt derselben Regel.
+**Skalieren** dient hier dazu, den Zahlenbereich für die Netzeingabe zu
+begrenzen. Die Formel **`x / (1 + abs(x))`** bildet jede endliche Zahl
+mathematisch auf einen Wert zwischen `−1` und `1` ab. Große Beträge werden
+zusammengedrückt, nicht einfach abgeschnitten. Das Vorzeichen bleibt erhalten.
+
+`abs(x)` ist der Betrag ohne Vorzeichen und steht nur im Nenner. Im Zähler
+bleibt `x` unverändert: `3 → 3 / (1 + 3) = 0,75` und
+`−3 → −3 / (1 + 3) = −0,75`. Auch `1 → 0,5` folgt derselben Regel.
 
 Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
 Mittelwerte oder Standardabweichungen aus Trainingsdaten. Das verwendete

@@ -3202,9 +3202,8 @@ diejenige des Hauptroboters.
 **Hier wird nichts an die Simulation zurückgeschickt.**
 
 `self._observation` enthält jetzt die **kodierte Observation**: ein Dictionary
-mit den drei Gruppen **`context`, `entities` und `candidates`**. Darin liegen
-die Zahlenarrays für den Actor. Gemeint sind hier nicht mehr die ursprünglichen
-Fabrikdaten aus `request.observation`, sondern das Ergebnis ihrer Umrechnung.
+mit den drei Gruppen **`context`, `entities` und `candidates`**.
+Darin liegen die Zahlenarrays nach der Kodierung.
 
 Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
 

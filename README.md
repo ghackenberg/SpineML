@@ -3192,17 +3192,16 @@ self._observation = self.encoder.encode(value)
 
 - `value` enthält die ursprüngliche Anfrage.
 - `encode()` rechnet sie in Zahlen um und gibt die kodierte Beobachtung zurück.
-- Diese wird in `self._observation` gespeichert und später dem Actor übergeben.
+- Die kodierte Observation wird in `self._observation` gespeichert und später dem Actor übergeben.
 
 **Hier wird nichts an die Simulation zurückgeschickt.**
 
-Diese kodierte Beobachtung ist ein **Dictionary**, also eine Zuordnung von
-Namen zu Werten. Darin werden Zahlenarrays der Bibliothek NumPy in benannten
-Gruppen abgelegt. Ein 1D-Vektor ist eine Reihe von Zahlen, eine 2D-Matrix hat
-Zeilen und Spalten wie eine Tabelle. `np.float32` ist das verwendete
-Zahlenformat mit 32 Bit und begrenzter Genauigkeit.
+`self._observation` enthält jetzt die **kodierte Observation**: ein Dictionary
+mit den drei Gruppen **`context`, `entities` und `candidates`**. Darin liegen
+die Zahlenarrays für den Actor. Gemeint sind hier nicht mehr die ursprünglichen
+Fabrikdaten aus `request.observation`, sondern das Ergebnis ihrer Umrechnung.
 
-Die Zahlen sind in drei Gruppen angeordnet:
+Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
 
 | Gruppe der kodierten Beobachtung | Welche Informationen werden darin als Zahlen dargestellt? |
 | --- | --- |
@@ -3215,16 +3214,15 @@ Die Tabelle beschreibt die **Bedeutung** der Eingabegruppen. Namen wie
 sie nicht als unverarbeiteten Text. Auch Aktionstyp und Payload liegen
 bereits in Zahlenform vor.
 
+Die Zahlenarrays stellt die Bibliothek NumPy bereit. Ein 1D-Vektor ist
+eine Reihe von Zahlen, eine 2D-Matrix hat Zeilen und Spalten wie eine Tabelle.
+`np.float32` ist das verwendete Zahlenformat mit 32 Bit und begrenzter Genauigkeit.
+
 Eine **Belegungsmaske** enthält pro vorbereitetem Zeilenplatz eine `1`
 oder `0`: `1` markiert eine echte Datenzeile, `0` einen unbenutzten
 Auffüllplatz. Diese Kennzeichnung ist nicht die zusätzliche Wartemaske:
 Eine Warteaktion kann ein echter angebotener Kandidat sein und trotzdem
 bei der Netzauswahl gesperrt werden.
-
-Der Name `observation` kommt im Code vor und nach dieser Umrechnung vor:
-Im `DecisionRequest` bezeichnet er die ursprünglichen Fabrikdaten;
-die an den Actor gelieferte Beobachtung ist das hier beschriebene
-Dictionary mit Zahlenarrays.
 
 Die folgenden Aufrufe zeigen, wie aus der Anfrage die Zahlen entstehen:
 

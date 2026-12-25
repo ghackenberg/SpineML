@@ -2677,8 +2677,11 @@ Reihenfolge fertig werden; der Vergleich wartet auf alle benötigten Ergebnisse.
 Weitere Laufzeitmessungen stehen unter
 [Parallele Optimierung](#parallele-optimierung-mit-mehreren-cpu-prozessen).
 
-`optimize_iteratively().evaluations` enthält nur die erste beste Bewertung
-und spätere Verbesserungen. Die Oberfläche zeigt dagegen alle geprüften Sätze.
+Im RAM enthält `best_evaluation` den aktuell besten Gewichtssatz mit seiner
+Bewertung. Die Verlaufsliste `best_solution_memory` enthält den ersten
+Iterationssieger und jede spätere Verbesserung, nicht alle Kandidaten.
+Am Ende wird dieser Verlauf unter `evaluations` zurückgegeben.
+Die Oberfläche zeigt dagegen alle geprüften Sätze.
 
 **Historisch: separater Vergleich nur zwischen Heuristik und Zufall**
 

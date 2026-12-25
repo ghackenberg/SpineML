@@ -3241,11 +3241,22 @@ Bei diesem Feld sind Schlüssel und Wert:
 # Schlüssel           Wert
 ```
 
-Der **Schlüssel** `current_object_id` sagt dem Encoder, welche Kodierregel
-gilt und an welche Stelle die Zahlen gehören. Die Regel steht in
-`ObservationSchema.py`; `FieldEncoder` wendet sie an.
+An diesem Feld haben die drei Programmteile folgende Aufgaben:
 
-Der **Wert** `"EX1 Auftrag:0"` wird kodiert:
+- **`ObservationSchema.py` beschreibt die Regel.** Zum Schlüssel
+  `current_object_id` steht dort: Der Wert ist eine ID aus dem
+  Objektverzeichnis. Diese Datei beschreibt nur die Kodierung; sie rechnet
+  den Wert nicht selbst um.
+- **`RLObservationEncoder` stellt die Daten zusammen.** Er übernimmt
+  `current_object_id` aus der Anfrage in die Gruppe `context`. Anschließend
+  übergibt er die Kontextdaten zusammen mit ihrer Feldbeschreibung an
+  `FieldEncoder`.
+- **`FieldEncoder` führt die Umrechnung aus.** Er liest beim Schlüssel
+  `current_object_id` den Wert `"EX1 Auftrag:0"`, sucht dessen Zahlenkennung
+  im Objektverzeichnis und schreibt sie mit den beiden Kennzeichnungen
+  „Feld vorhanden“ und „Wert bekannt“ in den Kontextvektor.
+
+Der **Wert** `"EX1 Auftrag:0"` wird dabei so kodiert:
 
 ```text
 [1, 1, 0.375]
@@ -3257,6 +3268,11 @@ Der **Wert** `"EX1 Auftrag:0"` wird kodiert:
 So unterscheiden sich ein vorhandener Zahlenwert `0` und ein fehlendes Feld.
 Die Jobkennung `0.375` stammt aus dem echten ID-Verzeichnis:
 `EX1 Auftrag:0` ist dort die dritte von sieben IDs, also `3 / 8 = 0.375`.
+
+`RLObservationEncoder` erhält von `FieldEncoder` den vollständigen
+Kontextvektor, in dem dieser Zahlenabschnitt steht. Er trägt den Vektor
+unter `context` in das Ergebnis-Dictionary ein. `SpineRLEnv` speichert das
+fertige Dictionary in `self._observation`.
 
 Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind
 angeboten, zwei Plätze sind nur zum Auffüllen vorgesehen. Es wurden alle

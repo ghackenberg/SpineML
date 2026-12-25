@@ -3466,18 +3466,26 @@ Abschnitte eines Zahlenvektors und wird nicht gespeichert.
 
 **1. Ein Datensatz: Die Feldbeschreibung bestimmt die Reihenfolge.**
 
-Angenommen, die Feldbeschreibung nennt zuerst `released`, dann
-`queue_priority`. Die Reihenfolge der Schlüssel in den Eingangsdaten kann
-anders sein:
+Die Eingabe wurde in diesem Beispiel **absichtlich umgedreht**, um zu zeigen:
+**Die Ausgabereihenfolge bestimmt das Schema, nicht die Reihenfolge der
+Eingangsschlüssel.**
+
+Im Beispiel sagt das Schema: zuerst `released`, danach `queue_priority`.
+Deshalb entstehen diese Zahlenabschnitte:
 
 ```text
 Eingabe:  {"queue_priority": 1, "released": True}
+
+[1, 1]             # Ganzes Dictionary: vorhanden, bekannt
+[1, 1, 1]          # released = True
+[1, 1, 0.5, 0, 0]  # queue_priority = 1
+
 Ergebnis: [1, 1 | 1, 1, 1 | 1, 1, 0.5, 0, 0]
 ```
 
-Der erste Abschnitt gehört zum ganzen Dictionary, der zweite zu
-`released=True`, der dritte zu `queue_priority=1`. Die Zahl `1` wird dabei
-wie oben beschrieben zu `0.5` skaliert.
+Die Abschnitte werden zu einem einzigen Zahlenvektor hintereinandergefügt.
+**So bekommt das Netz jedes Merkmal immer an derselben Stelle.** Die Zahl
+`1` wird dabei wie oben beschrieben zu `0.5` skaliert.
 
 **2. Eine Liste: Die Reihenfolge bleibt erhalten, freie Plätze bleiben null.**
 

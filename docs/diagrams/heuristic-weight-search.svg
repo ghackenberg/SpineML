@@ -8,7 +8,7 @@
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
     <dc:title>Gewichtssuche mit adaptiver Schrittweite</dc:title>
-    <dc:date>2026-12-25T12:10:10.318069</dc:date>
+    <dc:date>2026-12-25T12:23:28.206597</dc:date>
     <dc:description>Actual LocalHeuristicWeightOptimizer flow: candidate generation, fixed seeds, strict improvement, two counters and stopping.</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
@@ -239,15 +239,15 @@ z
 " clip-path="url(#p7e3ecbd032)" style="fill: #f7f8fa; stroke: #526278; stroke-width: 1.3; stroke-linejoin: miter"/>
    </g>
    <g id="patch_21">
-    <path d="M 745.223607 629.378455
-L 941.287869 629.378455
-Q 946.493115 629.378455 946.493115 623.440091
-L 946.493115 571.314455
-Q 946.493115 565.376091 941.287869 565.376091
-L 745.223607 565.376091
-Q 740.018361 565.376091 740.018361 571.314455
-L 740.018361 623.440091
-Q 740.018361 629.378455 745.223607 629.378455
+    <path d="M 745.223607 635.976636
+L 941.287869 635.976636
+Q 946.493115 635.976636 946.493115 630.038273
+L 946.493115 564.716273
+Q 946.493115 558.777909 941.287869 558.777909
+L 745.223607 558.777909
+Q 740.018361 558.777909 740.018361 564.716273
+L 740.018361 630.038273
+Q 740.018361 635.976636 745.223607 635.976636
 z
 " clip-path="url(#p7e3ecbd032)" style="fill: #fff0f2; stroke: #a32939; stroke-width: 1.35; stroke-linejoin: miter"/>
    </g>
@@ -462,7 +462,9 @@ z
     <text style="font-size: 12.8px; font-family: 'DejaVu Sans'; fill: #172b4d" transform="translate(473.878951 610.789273)">erreicht?</text>
    </g>
    <g id="text_19">
-    <text style="font-size: 12.6px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #172b4d" x="843.255738" y="600.854085" transform="rotate(-0 843.255738 600.854085)">Beste Gewichte speichern</text>
+    <text style="font-size: 12.6px; font-family: 'DejaVu Sans'; fill: #172b4d" transform="translate(777.64616 583.80471)">Besten Gewichtssatz</text>
+    <text style="font-size: 12.6px; font-family: 'DejaVu Sans'; fill: #172b4d" transform="translate(800.235597 602.07471)">aus dem RAM</text>
+    <text style="font-size: 12.6px; font-family: 'DejaVu Sans'; fill: #172b4d" transform="translate(785.986769 619.124085)">in Datei speichern</text>
    </g>
    <g id="text_20">
     <g id="patch_32">

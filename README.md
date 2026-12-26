@@ -3844,22 +3844,56 @@ Daraus berechnet der Actor für jeden Kandidaten einen **Logit**, also einen
 gelernten Auswahlwert. Ein Logit ist noch keine Wahrscheinlichkeit.
 Auffüllplätze erhalten `-inf` und können nicht gewählt werden.
 
-Die zusätzliche [Wartemaske](#welche-aktionen-das-netz-wählen-darf) kann auch angebotene
-Warteaktionen ausschließen; ihre Logits erhalten dann ebenfalls `-inf`.
-`candidates["mask"]=1` heißt deshalb zunächst nur „dieser Kandidat wurde
-angeboten“, nicht „er bleibt nach der Wartemaske auswählbar“.
+**Welche Aktionen bleiben auswählbar?**
 
-Der gewählte Index reicht aus, um die ursprüngliche Aktion wiederzufinden.
-Es muss kein Zahlenvektor zurück in einen Payload übersetzt werden.
-Liefert das Netz etwa `2`, verwendet `RLSimulationPolicy` die noch vorhandene
-Aktion `available_actions[2]` mit ihrem vollständigen Payload.
-Das ist die dritte Aktion **dieser Anfrage**, keine dauerhafte Aktionsklasse.
+`candidates["mask"]` unterscheidet echte angebotene Aktionen (`1`) von
+Auffüllplätzen (`0`). Die zusätzliche [Wartemaske](#welche-aktionen-das-netz-wählen-darf)
+sperrt Warten, sobald eine gültige Nicht-Warteaktion möglich ist.
+Bei den beiden Kandidaten unseres Beispiels bedeutet das:
 
-Damit ist der Weg von den Fabrikdaten bis zum Kandidatenindex beschrieben.
-Der nächste Abschnitt erklärt, wie die RL-Umgebung diese Auswahl mit einer
-laufenden Episode verbindet. Die Berechnung der Auswahlwahrscheinlichkeiten
-und die späteren Gewichtsupdates stehen anschließend im
-[Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
+```text
+Platz 0: Job freigeben → Kandidatenmaske 1 → bleibt auswählbar
+Platz 1: Warten        → Kandidatenmaske 1 → durch Wartemaske gesperrt
+Weitere Plätze: leer  → Kandidatenmaske 0 → als Auffüllplätze gesperrt
+```
+
+Beide Aktionen wurden angeboten, aber das Netz darf hier nur „Job freigeben“
+wählen. Gesperrte Plätze erhalten den Logit `-inf` und damit
+Auswahlwahrscheinlichkeit `0`. **Ist ausschließlich Warten möglich, bleibt
+Warten erlaubt.**
+
+**Wie wird aus dem Index wieder die ursprüngliche Aktion?**
+
+Die ursprüngliche Kandidatenliste bleibt in `RLSimulationPolicy` erhalten.
+Sie enthält weiterhin die Aktionsnamen und ihre vollständigen Payloads:
+
+```python
+available_actions = [
+    {  # Platz 0: Job freigeben
+        "action_type": "release_job",
+        "payload": {
+            "processing_state": "Blank A",
+            "release_time": 0,
+            "target_store_id": "start",
+            "released": True,
+        },
+    },
+    {"action_type": "wait_job", "payload": {}},  # Platz 1: Warten
+]
+```
+
+Das Netz bekommt die kodierten Zahlen dieser Anfrage und liefert hier
+den **Index `0`**. `RLSimulationPolicy` übernimmt deshalb
+`available_actions[0]`: die Aktion `release_job` mit genau dem oben gezeigten
+Payload. **Es wird nichts zurückdekodiert.** Die ursprünglichen Daten
+sind noch vorhanden; der Index wählt nur den passenden Listeneintrag aus.
+`0` bezeichnet hier den ersten Eintrag dieser aktuellen Liste, nicht eine
+fest im Netz hinterlegte Aktionsart.
+
+Der nächste Abschnitt zeigt, wie `SpineRLEnv` Episoden startet und mit
+`step(index)` die Auswahl an die Simulation weitergibt. Wie der Actor aus
+Logits einen Index auswählt und beim Lernen seine Gewichte verändert,
+steht im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
 
 <a id="reward-und-episodenende"></a>
 

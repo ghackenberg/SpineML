@@ -3377,16 +3377,20 @@ Innerhalb dieses Aufrufs geht `_write()` die Felder in Schema-Reihenfolge durch.
 
 Die unterstützten Feldformen begegnen uns dabei an folgenden Stellen:
 
-| Feldtyp               | Angabe im Schema                             | Beispiel aus Example 5                |
-| --------------------- | -------------------------------------------- | ------------------------------------- |
-| Zahlenfeld            | `float`                                    | `time`, `queue_priority`          |
-| Wahrheitswert         | `bool`                                     | `released`                          |
-| Kategorie             | Tupel erlaubter Werte                        | `general_state`, `action_type`    |
-| ID                    | `id_from`                                  | `current_object_id`                 |
-| Datensatz             | Dictionary mit beschriebenen Unterfeldern    | `context`, Objektzeile, `payload` |
-| Geordnete Liste       | `items` und `max_length`                 | `tool_type_names`                   |
-| ID-zu-Wert-Dictionary | `keys_from`, `values` und `max_length` | `remaining_life_units_by_tool`      |
-| ID-Sammlung           | `members_from` und `max_length`          | `policy_trigger_sender_ids`         |
+| Feldtyp | Angabe im Schema | Bedeutung der Angabe | Beispiel aus Example 5 |
+| --- | --- | --- | --- |
+| Zahlenfeld | `float` | Das Feld enthält eine Zahl. Sie wird nach der festen Zahlenregel skaliert. Auch ganze Zahlen sind erlaubt. | `time`, `queue_priority` |
+| Wahrheitswert | `bool` | Das Feld enthält `True` oder `False`. Diese Werte werden als `1` beziehungsweise `0` kodiert. | `released` |
+| Kategorie | Tupel erlaubter Werte | Nennt die zulässigen Kategorien. Der ausgewählte Wert erhält seinen eigenen One-hot-Platz. | `general_state`, `action_type` |
+| ID | `id_from` | Nennt das ID-Verzeichnis, aus dem die Zahlenkennung nachgeschlagen wird, z. B. `"objects"`. | `current_object_id` |
+| Datensatz | Dictionary mit beschriebenen Unterfeldern | Legt für jedes Unterfeld den Namen und seine Kodierregel fest. Die Reihenfolge bestimmt, wie die Zahlenabschnitte hintereinander stehen. | `context`, Objektzeile, `payload` |
+| Geordnete Liste | `items` und `max_length` | **`items`** beschreibt, wie ein einzelner Listeneintrag kodiert wird. **`max_length`** nennt den Kapazitätsschlüssel, hier `"max_tools"` für fünf Plätze. | `tool_type_names` |
+| ID-zu-Wert-Dictionary | `keys_from`, `values` und `max_length` | **`keys_from`** nennt das ID-Verzeichnis der Schlüssel, hier `"tools"`. **`values`** beschreibt die zugeordneten Werte, hier `float`. **`max_length`** nennt den Kapazitätsschlüssel, hier `"max_tools"`. | `remaining_life_units_by_tool` |
+| ID-Sammlung | `members_from` und `max_length` | **`members_from`** nennt das Verzeichnis der möglichen IDs, hier `"objects"`. Pro ID wird nur die Mitgliedschaft mit `1` oder `0` markiert. **`max_length`** nennt den Kapazitätsschlüssel, hier `"max_entities"` für 43 Plätze. | `policy_trigger_sender_ids` |
+
+Diese Schema-Angaben sind **Anweisungen für `FieldEncoder`**, keine
+zusätzlichen Zustandsdaten der Fabrik. Bei `max_length` steht der Name eines
+Kapazitätswerts, nicht direkt die Anzahl der Plätze.
 
 **Zuerst die beiden Kennzeichnungen**
 

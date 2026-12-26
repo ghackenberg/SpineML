@@ -3773,24 +3773,27 @@ ID "A" als Store  → 0.50
 Der Text `"A"` ist gleich, bezeichnet hier aber Einträge in verschiedenen
 Verzeichnissen.
 
-Diese Zuordnung verbindet die Tabellen. Beispielsweise findet das Netz über
-die Beschreibung der ID-Verbindungen (`network_schema`) zu
-`context.current_object_id` die passende Zeile in `entities["objects"]`.
-Die Verzeichnisse werden nicht bei jeder Aktion neu vergeben.
-Eine später unbekannte ID führt zu einem Fehler.
-
-Im Drei-Job-Beispiel von oben:
+Gemeint ist eine **feste Zuordnung im Actor-Code**:
 
 ```text
-Aktuelles Objekt im context: Job B → Zahlenkennung 0.50
+Im Kontext steht:
+Aktuelles Objekt hat die Kennung 0.50.
 
-Objekttabelle:
-Zeile 0: Job A → ID-Kennung 0.25
-Zeile 1: Job B → ID-Kennung 0.50  ← passt zum aktuellen Objekt
-Zeile 2: Job C → ID-Kennung 0.75
+In der Objekttabelle steht:
+Zeile 1 gehört zum Objekt mit Kennung 0.50.
 
-Spätere Anfrage mit "Job D": Fehler, weil diese ID nicht registriert ist.
+→ Zeile 1 enthält die Zustandsdaten des aktuellen Objekts.
 ```
+
+**`network_schema` beschreibt nur, an welchen Stellen diese beiden
+Kennungen stehen.** Die Zuordnung muss nicht gelernt werden.
+
+Die anderen beiden Aussagen bedeuten:
+
+- **Kennungen bleiben gleich:** Job B behält seine Kennung `0.50`.
+  Seine Zustandsdaten können sich während der Simulation trotzdem ändern.
+- **Unbekannte Kennung:** Taucht später eine nicht registrierte ID auf,
+  meldet der Encoder einen Fehler.
 
 **Zeilen und Spalten werden unterschiedlich geordnet:** Tabellenzeilen
 werden nach ihren ursprünglichen Schlüsseln sortiert. Zahlenspalten folgen

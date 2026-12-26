@@ -3571,19 +3571,33 @@ remaining_life_units_by_tool = {
 }
 ```
 
-Die beiden Felder werden unterschiedlich angeordnet:
+Beide werden zu **1D-Zahlenabschnitten der Maschinenzeile**. Gerundet:
 
-- **Liste (`items`):** Die Reihenfolge bleibt Roughing → Milling → Drill.
-  Jeder Eintrag wird als ID kodiert. `max_tools=5` bereitet fünf Plätze vor;
-  die beiden freien Plätze bleiben null.
-- **ID-zu-Wert-Dictionary (`keys_from` und `values`):** Die Werkzeugplätze
-  folgen dem ID-Verzeichnis: Drill → Milling → Polishing → Precision → Roughing.
-  Jeder belegte Platz enthält die kodierte Werkzeug-ID und die kodierte
-  Restlebensdauer. Die nicht gelieferten Einträge bleiben null.
+**`tool_type_names` → 17 Zahlen**
 
-`max_length="max_tools"` verweist in beiden Fällen auf die Kapazität `5`.
-Die erlaubten Werkzeuge sind nicht mit dem gerade montierten Werkzeug
-gleichzusetzen; bei dieser Maschine ist `mounted_tool_type_id=None`.
+```python
+tool_type_names_encoded = np.array([
+    1, 1,                    # Liste vorhanden und bekannt
+    1, 1, 0.83333331,         # Roughing tool
+    1, 1, 0.33333334,         # Milling tool
+    1, 1, 0.16666667,         # Drill tool
+    0, 0, 0,                 # Freier Platz
+    0, 0, 0,                 # Freier Platz
+], dtype=np.float32)
+```
+
+**`remaining_life_units_by_tool` → 42 Zahlen**
+
+```python
+remaining_life_units_by_tool_encoded = np.array([
+    1, 1,                                    # Dictionary vorhanden und bekannt
+    1, 1, 0.16666667, 1, 1, 0.96551722, 0, 0, # Drill tool: 28
+    1, 1, 0.33333334, 1, 1, 0.96969700, 0, 0, # Milling tool: 32
+    0, 0, 0, 0, 0, 0, 0, 0,                  # Kein Eintrag für Polishing tool
+    0, 0, 0, 0, 0, 0, 0, 0,                  # Kein Eintrag für Precision tool
+    1, 1, 0.83333331, 1, 1, 0.97959185, 0, 0, # Roughing tool: 48
+], dtype=np.float32)
+```
 
 **Routen**
 

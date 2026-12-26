@@ -3653,27 +3653,48 @@ verarbeiten.
 
 #### Wie Text-IDs und ihre Verweise kodiert werden
 
-Eine ID benennt ein bestimmtes Objekt. Für das Netz wird aus diesem Namen
-eine Zahlenkennung. Beim **ersten Kodieren** legt der Encoder dafür pro
-ID-Gruppe ein Verzeichnis an, zum Beispiel für Objekte, Stores oder
-Werkzeuge. Er sortiert die tatsächlich vorhandenen IDs nach ihren
-Textschlüsseln mit `sorted`.
+Hier geht es darum, **Namen durch feste Zahlenkennungen zu ersetzen**.
+
+Bei drei registrierten IDs entsteht beispielsweise:
+
+```text
+Job A → 1 / 4 = 0.25
+Job B → 2 / 4 = 0.50
+Job C → 3 / 4 = 0.75
+```
+
+**Wozu dient das?** Dieselbe ID kann an mehreren Stellen vorkommen:
+
+```text
+Aktuelles Objekt im context:     Job B → Zahlenkennung 0.50
+ID in der Objektzeile von Job B: Job B → Zahlenkennung 0.50
+```
+
+Dadurch können die Angaben im `context` mit der richtigen Objektzeile
+verbunden werden.
+
+Ein einzelnes ID-Feld für Job B ergibt:
+
+```text
+[1, 1, 0.50]
+ │  │    └─ Zahlenkennung
+ │  └────── Wert bekannt
+ └───────── Feld vorhanden
+```
+
+**`0.50` ist nur eine Kennung. Sie sagt nicht, dass Job B besser, wichtiger
+oder näher als Job A ist.**
+
+Beim **ersten Kodieren** legt `RLObservationEncoder` dafür pro ID-Gruppe
+ein Verzeichnis an, zum Beispiel für Objekte, Stores oder Werkzeuge.
+Er sortiert die tatsächlich vorhandenen IDs nach ihren Textschlüsseln mit
+`sorted`.
 
 Bei `N` IDs erhält die ID an Position `i` die Kennung
 **`(i + 1) / (N + 1)`**. `i` beginnt bei null. Entscheidend ist die Zahl
 registrierter IDs, nicht die maximale Kapazität der Tabelle.
 
-Ein bewusst kleines Verzeichnis mit drei IDs sähe so aus:
-
-```text
-"Job A" → 0.25
-"Job B" → 0.50
-"Job C" → 0.75
-```
-
-Ein normales ID-Feld mit `"Job B"` wird damit zu `[1, 1, 0.50]`.
-Die Kennung bewertet den Job nicht. Sie ist **kein Score und kein Abstand**.
-Sie ist auch kein gelerntes Embedding, also kein vom Netz gelernter
+Die Kennung ist kein gelerntes Embedding, also kein vom Netz gelernter
 Merkmalsvektor. Normale IDs werden nicht wie Zustandskategorien one-hot
 kodiert. Null bleibt als nicht belegte Kennung frei.
 

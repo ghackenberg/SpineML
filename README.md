@@ -3574,11 +3574,24 @@ Vergleiche:
 {"released": False}       # Wir wissen: Der Job ist nicht freigegeben.
 ```
 
-Der Unterschied:
+**Diese Fälle werden unterschiedlich behandelt beziehungsweise kodiert.**
 
-- **Fehlender Schlüssel:** Die Angabe wurde nicht mitgeliefert.
-- **`None`:** Die Angabe wurde mitgeliefert, aber ohne gesetzten Wert.
-- **`0` oder `False`:** Eine konkrete Information wurde mitgeliefert.
+```text
+Zahlenfeld fehlt → [0, 0, 0, 0, 0]  # sofern allow_missing=True
+Wert ist None   → [1, 0, 0, 0, 0]  # sofern allow_none=True
+Zahlenwert 0    → [1, 1, 0, 0, 0]
+Boolean False   → [1, 1, 0]
+```
+
+Die ersten beiden Zahlen zeigen:
+
+- Ist das Feld vorhanden?
+- Ist sein Wert bekannt beziehungsweise gesetzt?
+
+**Wichtig:** Fehlen oder `None` müssen erlaubt sein. Sonst entsteht eine
+Fehlermeldung. Konkret darf `completed_time` im Schema `None` sein, aber
+nicht fehlen – das leere Dictionary im Beispiel würde dafür also einen
+Fehler auslösen.
 
 **2. Eine ganze Tabellenzeile**
 

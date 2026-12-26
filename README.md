@@ -3560,10 +3560,25 @@ Hier geht es um **zwei unterschiedliche Ebenen**:
 
 **1. Ein einzelnes Feld**
 
-- Schlüssel fehlt → Feld nicht vorhanden.
-- Wert ist `None` → Feld vorhanden, Wert nicht gesetzt.
-- Wert ist `False` oder `0` → Feld vorhanden und Wert bekannt.
-  **Das sind gültige Werte, keine fehlenden Daten.**
+**`False` bedeutet „Nein“, nicht „keine Information“. Auch `0` ist ein gültiger Wert.**
+
+Vergleiche:
+
+```python
+{}                        # Der Schlüssel completed_time fehlt.
+
+{"completed_time": None}  # Schlüssel vorhanden, aber noch keine Abschlusszeit gesetzt.
+
+{"release_time": 0}       # Wir wissen: Freigabezeitpunkt ist 0.
+
+{"released": False}       # Wir wissen: Der Job ist nicht freigegeben.
+```
+
+Der Unterschied:
+
+- **Fehlender Schlüssel:** Die Angabe wurde nicht mitgeliefert.
+- **`None`:** Die Angabe wurde mitgeliefert, aber ohne gesetzten Wert.
+- **`0` oder `False`:** Eine konkrete Information wurde mitgeliefert.
 
 **2. Eine ganze Tabellenzeile**
 

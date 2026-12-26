@@ -3324,15 +3324,26 @@ result["candidates"]  → Null-Matrix und Maske ← Kommt danach.
 
 Für `result["context"]` braucht `FieldEncoder` drei Angaben zusammen:
 die Zeit, die ID des aktuellen Objekts und die IDs der auslösenden Objekte.
-Diese Angaben sind bereits in `snapshot` beziehungsweise `request`
-vorhanden. `RLObservationEncoder` sammelt sie deshalb in einem kleinen
-zusätzlichen Dictionary und gibt ihm den Namen `context`:
+
+**Ein Rohdaten-Dictionary namens `context` gibt es bisher noch nicht.**
+Es wurde nicht von `_source_rows()` zurückgegeben und liegt auch nicht
+fertig in `snapshot`.
+
+**`RLObservationEncoder` erstellt es jetzt selbst in seiner Methode
+`_encode()`.** Die Zeit und die Absender-IDs liest er aus `snapshot`;
+die aktuelle Objekt-ID aus `request.observation`. Diese drei vorhandenen
+Angaben fasst er unter dem neuen Variablennamen `context` zusammen:
 
 ```python
-# snapshot wurde bereits von _source_rows() zurückgegeben.
+# Weiter in RLObservationEncoder._encode():
+# Dieses Dictionary wird erst mit dieser Zuweisung neu angelegt.
 context = {
-    "time": snapshot["time"],
+    "time": snapshot["time"],  # aus snapshot
+
+    # aus request.observation:
     "current_object_id": request.observation.current_object_id,
+
+    # aus snapshot:
     "policy_trigger_sender_ids": snapshot["policy_trigger_sender_ids"],
 }
 ```

@@ -3756,11 +3756,35 @@ Normale ID 0.50 → [1, 1, 0.50, 0, 0]
 **Kurz: Namen → feste Zahlenkennung. Sonderzustände → zusätzliche
 Ja/Nein-Kennzeichnungen.**
 
-Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** erhalten
-denselben Zahlenwert. Der gleiche Text in einem anderen Verzeichnis muss
-dagegen nicht dieselbe Kennung bekommen.
+**Wie wird das aktuelle Objekt seiner Tabellenzeile zugeordnet?**
 
-Ein kleines Beispiel mit zwei getrennten Verzeichnissen:
+Im `context` steht die Kennung des Objekts, das gerade eine Aktion braucht.
+Die Objekttabelle enthält dagegen die Zustandsdaten aller Objekte:
+
+```text
+Im context:
+Aktuelle Objekt-ID = 0.50
+
+In der Objekttabelle:
+Zeile 0: Job A, ID 0.25, Zustandsdaten von A
+Zeile 1: Job B, ID 0.50, Zustandsdaten von B  ← aktuelles Objekt
+Zeile 2: Job C, ID 0.75, Zustandsdaten von C
+```
+
+Der Actor-Code ordnet die Kontextkennung `0.50` der Objektzeile mit
+derselben Kennung zu. **So stehen ihm die Zustandsdaten von Job B zur
+Verfügung.** Welche ID-Stellen dafür zusammengehören, beschreibt
+`network_schema`. Beide Kennungen stammen dabei aus demselben
+Objektverzeichnis.
+
+Job B behält seine Kennung, auch wenn sich seine Zustandsdaten ändern.
+Taucht später eine nicht registrierte Objekt-ID wie `"Job D"` auf, meldet
+der Encoder einen Fehler.
+
+**Objekte und Stores haben getrennte ID-Verzeichnisse**
+
+Das folgende Beispiel betrachtet zwei verschiedene Verzeichnisse. Eine
+Kennung gilt nur innerhalb ihres jeweiligen Verzeichnisses:
 
 ```text
 Objektverzeichnis: {"A": 0.25, "B": 0.50, "C": 0.75}
@@ -3770,36 +3794,18 @@ ID "A" als Objekt → 0.25
 ID "A" als Store  → 0.50
 ```
 
-Der Text `"A"` ist gleich, bezeichnet hier aber Einträge in verschiedenen
-Verzeichnissen.
+Der Text `"A"` ist gleich, bezeichnet hier aber zwei unterschiedliche
+Einträge. Die Feldbeschreibung legt fest, welches Verzeichnis zu einem
+ID-Feld gehört. Objekt-IDs werden deshalb mit dem Objektverzeichnis
+aufgelöst, Store-IDs mit dem Storeverzeichnis.
 
-Gemeint ist eine **feste Zuordnung im Actor-Code**:
+**Wie Zeilen, Spalten und Kandidaten geordnet werden**
 
-```text
-Im Kontext steht:
-Aktuelles Objekt hat die Kennung 0.50.
-
-In der Objekttabelle steht:
-Zeile 1 gehört zum Objekt mit Kennung 0.50.
-
-→ Zeile 1 enthält die Zustandsdaten des aktuellen Objekts.
-```
-
-**`network_schema` beschreibt nur, an welchen Stellen diese beiden
-Kennungen stehen.** Die Zuordnung muss nicht gelernt werden.
-
-Die anderen beiden Aussagen bedeuten:
-
-- **Kennungen bleiben gleich:** Job B behält seine Kennung `0.50`.
-  Seine Zustandsdaten können sich während der Simulation trotzdem ändern.
-- **Unbekannte Kennung:** Taucht später eine nicht registrierte ID auf,
-  meldet der Encoder einen Fehler.
-
-**Zeilen und Spalten werden unterschiedlich geordnet:** Tabellenzeilen
-werden nach ihren ursprünglichen Schlüsseln sortiert. Zahlenspalten folgen
-der Reihenfolge des Schemas. Kandidaten werden dagegen nicht sortiert.
-Sie behalten die Angebotsreihenfolge. Nur so bezeichnet der zurückgegebene
-Index weiterhin genau die angebotene Aktion.
+- **Tabellenzeilen:** nach ihren ursprünglichen Schlüsseln sortiert.
+- **Zahlenspalten:** in der Reihenfolge der Feldbeschreibung.
+- **Kandidaten:** in der ursprünglichen Angebotsreihenfolge, nicht sortiert.
+  Dadurch bezeichnet der vom Netz gewählte Index weiterhin dieselbe Aktion
+  aus der angebotenen Kandidatenliste.
 
 ```text
 Objektdaten in der Anfrage: Job C, Job A, Job B

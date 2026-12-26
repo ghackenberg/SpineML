@@ -3537,51 +3537,119 @@ Zahlenwert. Für C gibt es keinen Eintrag; sein Platz bleibt null.
 
 **4. `members_from`: Es zählt nur, welche IDs enthalten sind.**
 
-Das verwendet beispielsweise `policy_trigger_sender_ids`. Nehmen wir das
-Objektverzeichnis mit den drei Jobs A, B und C und drei Mitgliedschaftsplätzen an:
+**`members_from` ist eine Einstellung in `ObservationSchema.py`.** Sie sagt
+dem `FieldEncoder`: „Hier sollst du nur markieren, welche IDs enthalten sind.“
+
+Zum Beispiel bedeutet **`"members_from": "objects"`**: Verwende dafür das
+Objektverzeichnis.
 
 ```text
-Verzeichnis: Job A, Job B, Job C
-Eingabe:     ["Job C", "Job A", "Job A"]
-Ergebnis:    [1, 1 | 1, 0, 1]
+Objektverzeichnis: Job A, Job B, Job C
+Gelieferte IDs:    Job A, Job C
+
+Mitgliedschaftsplätze:
+Job A → 1  (enthalten)
+Job B → 0  (nicht enthalten)
+Job C → 1  (enthalten)
 ```
 
-Die ersten beiden Zahlen kennzeichnen die vorhandene, bekannte Sammlung.
-Danach steht je ein Platz für A, B und C: A ist enthalten, B nicht, C ist
-enthalten. Dass A zweimal und C zuerst genannt wurde, ändert nichts.
-`["Job A", "Job C"]` ergibt denselben Zahlenvektor. Anders als bei der
-geordneten Liste aus Beispiel 2 gibt es hier nur einen Mitgliedschaftsplatz
-pro ID, nicht die kodierten Werte in ihrer Eingangsreihenfolge.
+Es entstehen also die Mitgliedschaftskennzeichen **`[1, 0, 1]`**. Die beiden
+Kennzeichnungen `present` und `known` kommen davor.
 
-So bleiben vier Fälle unterscheidbar: **Feld fehlt, Wert ist `None`, Wert
-ist `False` und Zahlenwert ist `0`**. Bei Aktionen sind nur die Payload-Felder
-belegt, die zu dieser Aktion gehören. Ein unbenutzter Auffüllplatz ist kein
-fehlendes Pflichtfeld.
+Hier geht es um **zwei unterschiedliche Ebenen**:
 
-Die Tabellen sind für eine feste Höchstzahl von Zeilen vorbereitet.
-**Auffüllen**, auch *Padding* genannt, bedeutet: Nicht benutzte Plätze
-bleiben null. Eine Zeilenmaske sagt dem Netz, welche Zeilen echte Daten
-enthalten. Sie ist etwas anderes als `present` und `known` eines Feldes.
+**1. Ein einzelnes Feld**
 
-`candidates["features"]` enthält die Zahlenzeilen der angebotenen Aktionen.
-In `candidates["mask"]` bedeutet `1` „angebotener Kandidat“ und `0`
-„Auffüllplatz“. Auch die Entitätstabellen haben solche Masken. Ein leerer
-Store bleibt eine echte Storezeile mit Belegung `0`; er ist kein Auffüllplatz.
+- Schlüssel fehlt → Feld nicht vorhanden.
+- Wert ist `None` → Feld vorhanden, Wert nicht gesetzt.
+- Wert ist `False` oder `0` → Feld vorhanden und Wert bekannt.
+  **Das sind gültige Werte, keine fehlenden Daten.**
 
-Diese Belegungsmaske ist nicht die zusätzliche Wartemaske: Eine Warteaktion
-kann ein echter angebotener Kandidat sein und trotzdem bei der Netzauswahl
-gesperrt werden.
+**2. Eine ganze Tabellenzeile**
 
-Die Kapazitäten werden aus der Fabrikkonfiguration und dem Produktionsfall
-ermittelt und für das Netz gespeichert. `max_routes` ist die Kapazität der
-gesamten Routentabelle. `max_route_steps` begrenzt die Länge einer einzelnen
-Folge. Unbekannte IDs oder zu viele Einträge werden nicht abgeschnitten,
-sondern als Fehler gemeldet.
+Angenommen, drei Store-Zeilen sind vorbereitet, aber es gibt nur zwei Stores:
 
-Sind in einer Konfiguration keine entsprechenden Objekte oder Routen
-vorhanden, darf ihre Kapazität `0` sein. Es wird kein Ersatzobjekt angelegt,
-nur um eine Zeile zu füllen. Ohne Bearbeitungsfolge kann auch
-`max_route_steps=0` sein. Das Netz kann diese leeren Tabellen verarbeiten.
+```text
+Zeile 1: Store A, leer        → Zeilenmaske 1
+Zeile 2: Store B, zwei Jobs   → Zeilenmaske 1
+Zeile 3: kein weiterer Store → Zeilenmaske 0
+```
+
+Die dritte Zeile bleibt mit Nullen gefüllt. Das heißt **Padding**.
+
+**Die Zeilenmaske sagt also: „Existiert dieser Eintrag?“**
+
+**`present` und `known` sagen: „Ist dieses einzelne Feld vorhanden und sein
+Wert gesetzt?“**
+
+Die unbenutzte dritte Zeile wird nicht auf fehlende Pflichtfelder geprüft.
+
+Hier werden drei Dinge beschrieben:
+
+**1. Welche vorbereiteten Zeilen sind tatsächlich belegt?**
+
+Angenommen, zwei Aktionen werden angeboten, aber vier Plätze sind vorbereitet:
+
+```text
+Platz 0: Job freigeben → Maske 1
+Platz 1: Warten        → Maske 1
+Platz 2: unbenutzt     → Maske 0
+Platz 3: unbenutzt     → Maske 0
+```
+
+`candidates["features"]` enthält die kodierten Zahlenzeilen.
+`candidates["mask"]` enthält dazu `[1, 1, 0, 0]`.
+
+Bei Stores gilt dasselbe: **Ein vorhandener Store mit null Jobs bekommt
+Maskenwert `1`.** Er existiert, obwohl er leer ist.
+
+**2. Darf das Netz Warten auswählen?**
+
+Das prüft die **zusätzliche Wartemaske**. Im Beispiel ist Warten zwar
+angeboten, wird aber gesperrt, weil auch „Job freigeben“ möglich ist.
+
+**Angeboten bedeutet deshalb nicht automatisch auswählbar.**
+
+**3. Wie viele Plätze werden vorbereitet?**
+
+Beispielsweise:
+
+```text
+max_routes = 4       → Platz für insgesamt vier Routen
+max_route_steps = 3  → Platz für höchstens drei Schritte je Route
+```
+
+Diese Größen werden aus der Fabrikkonfiguration ermittelt. Reichen sie
+nicht aus, meldet der Encoder einen Fehler, statt Daten wegzulassen.
+
+Gemeint ist: **Wenn für diesen Produktionsfall keine Routen benötigt werden,
+muss die Kodierung dafür keine Plätze vorbereiten.**
+
+```text
+Keine Routen benötigt
+→ max_routes = 0
+→ Die Routentabelle hat null Zeilen.
+```
+
+Man erfindet also keine zusätzliche Route, nur damit eine Tabellenzeile
+vorhanden ist.
+
+Ebenso gilt:
+
+```text
+Keine Bearbeitungsschritte vorgesehen
+→ max_route_steps = 0
+→ Keine Plätze für Bearbeitungsschritte nötig.
+```
+
+**Wichtig ist der Unterschied:**
+
+- **Unbenutzter vorbereiteter Platz:** Eine Zeile existiert und wird mit
+  Nullen gefüllt.
+- **Kapazität `0`:** Es wird überhaupt keine Zeile vorbereitet.
+
+Das Netz ist darauf ausgelegt, auch solche Tabellen mit null Zeilen zu
+verarbeiten.
 
 #### Wie Text-IDs und ihre Verweise kodiert werden
 

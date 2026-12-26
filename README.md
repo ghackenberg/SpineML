@@ -3101,44 +3101,54 @@ Wie die Belohnung berechnet wird, folgt getrennt in
 
 #### Vom DecisionRequest zur numerischen Netzeingabe
 
-Für die gerade beschriebene Auswahl benötigt der Actor die Fabrikdaten und
-die angebotenen Aktionen. Im Code werden sie als **`DecisionRequest`**
-zusammengefasst. Diese Anfrage enthält noch die ursprünglichen Daten:
+**Encoding bedeutet hier: Die bereitgestellten Daten werden nach festen Regeln
+in Zahlenarrays umgerechnet.** Dabei wird weder eine Aktion ausgewählt noch
+ein Netz trainiert.
 
-- **`observation`:** Die bereitgestellten Fabrikdaten und die Kennung des
-  Objekts, das gerade eine Aktion braucht. Eine solche Kennung heißt **ID**,
-  zum Beispiel `"Main robot"`.
-- **`candidates`:** Die angebotenen Aktionen in ihrer Listenreihenfolge.
-  Jede hat einen Aktionstyp (`action_type`) und die dazugehörigen Angaben,
-  den **Payload**. Bei einer Abholaktion steht dort zum Beispiel, welcher
-  Job aus welchem Store geholt werden soll.
-- **`selected_actions`:** Die bereits in derselben Auswahlrunde vorgemerkten
-  Aktionen anderer Objekte. Das ist nicht die gesamte Aktionsgeschichte
-  der Episode, sondern nur die bisherige Auswahl dieses Policy-Aufrufs.
+Wir verfolgen durchgehend die **erste Entscheidungsanfrage aus Example 5
+mit Simulations-Seed `1`**. Sie wurde mit dem tatsächlichen Encoder geprüft.
+Die Simulation wurde nur bis zu dieser Anfrage ausgeführt und danach
+geschlossen. Die folgenden Ausschnitte sind zur Lesbarkeit gekürzt; kodiert
+wurde die vollständige Anfrage.
 
-**Echtes Beispiel aus Example 1**
+**Was kommt an?**
 
-Dies ist die erste Entscheidungsanfrage aus `example_1.py` mit
-Simulations-Seed `1`. Die Werte wurden während der Simulation erfasst;
-zur Lesbarkeit ist die Anfrage hier als gekürztes Dictionary dargestellt:
+Ein `DecisionRequest` enthält drei Teile:
+
+- `observation`: die Fabrikdaten und die ID des Objekts, das eine Aktion braucht.
+- `candidates`: die angebotenen Aktionen in ihrer Listenreihenfolge.
+- `selected_actions`: bereits in derselben Auswahlrunde vorgemerkte Aktionen.
+
+Eine **ID** ist eine Kennung, etwa `"Housing batch A:0"`. Der **Payload**
+enthält die Angaben zu einer Aktion, beispielsweise Freigabezeit und Zielstore.
+Ein **Store** ist ein Lager oder Puffer.
+
+Die ursprüngliche Anfrage sieht als gekürztes Dictionary so aus:
 
 ```python
 request_als_dict = {
     "observation": {
-        "current_object_id": "EX1 Auftrag:0",
+        "current_object_id": "Housing batch A:0",
         "simulation_configuration_snapshot": {
             "time": 0,
             "simulation_object_states_by_id": {
-                "EX1 Auftrag:0": {"released": False},
+                "Housing batch A:0": {
+                    "released": False,
+                    "completed_time": None,
+                    "queue_priority": 0,
+                    "general_state": "intact",
+                    "processing_state": "unconfigured",
+                },
+                # 42 weitere Objektzustände sind hier ausgelassen.
             },
-            # Weitere Fabrikdaten sind hier ausgelassen.
+            # Weitere Fabrikdaten und die 43 auslösenden Objekt-IDs.
         },
     },
     "candidates": (
         {
             "action_type": "release_job",
             "payload": {
-                "processing_state": "EX1 Rohteil",
+                "processing_state": "Blank A",
                 "release_time": 0,
                 "target_store_id": "start",
                 "released": True,
@@ -3147,983 +3157,777 @@ request_als_dict = {
         {"action_type": "wait_job", "payload": {}},
     ),
     "selected_actions": (
-        # Vier weitere vorgemerkte Warteaktionen sind hier ausgelassen.
+        # 18 weitere vorgemerkte Aktionen sind hier ausgelassen.
         {"target_id": "Main robot", "action_type": "wait_main_robot", "payload": {}},
     ),
 }
 ```
 
-Der Job ist noch nicht freigegeben (`released=False`). Kandidat `0` würde
-ihn freigeben, Kandidat `1` bedeutet Warten. `selected_actions` enthält
-bereits fünf automatisch übernommene Warteaktionen; der Auszug zeigt nur
-diejenige des Hauptroboters.
+Der aktuelle Job ist noch nicht freigegeben. Kandidat `0` würde ihn freigeben;
+Kandidat `1` bedeutet Warten. Die 19 vorgemerkten Aktionen wurden in dieser
+ersten Auswahlrunde bereits automatisch übernommen.
+
+**Wichtig:** `encode()` erhält den vollständigen `DecisionRequest`,
+nicht das gekürzte Dictionary aus der Darstellung.
 
 #### Kodierregeln
 
-1. **SpineRLEnv empfängt die Anfrage.** Im Training wartet die Methode
-   `_next_transition()` auf den `DecisionRequest` aus der Simulation.
-   Die Variable `value` enthält diese ursprüngliche Anfrage.
-2. **SpineRLEnv ruft seinen Encoder auf.** `self.encoder` ist das
-   [RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)-Objekt
-   der Umgebung. Der Aufruf steht in dieser Codezeile:
+Die Umrechnung erfolgt in den folgenden sechs Schritten. Die jeweilige
+Feldregel wird direkt dort erklärt, wo sie angewendet wird.
 
-   ```python
-   self._observation = self.encoder.encode(value)
-   ```
-3. **RLObservationEncoder rechnet die Anfrage in Zahlen um.**
-   [ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py)
-   enthält die festen Regeln für diese Umrechnung. `encode()` gibt die
-   kodierte Observation als Rückgabewert zurück.
-4. **SpineRLEnv speichert das Ergebnis.** Der Rückgabewert wird in
-   `self._observation` gespeichert und später dem Actor übergeben.
+##### 1. SpineRLEnv empfängt die Anfrage
 
-**Hier wird nichts an die Simulation zurückgeschickt.**
-
-`self._observation` enthält jetzt die **kodierte Observation**: ein Dictionary
-mit den drei Gruppen **`context`, `entities` und `candidates`**.
-Darin liegen die Zahlenarrays nach der Kodierung.
-
-Die Daten aus dem `DecisionRequest` werden so umgewandelt:
-
-- `request.observation` → wird zu **`context` und den Fabriktabellen in `entities`**.
-- `request.candidates` → wird zu **`candidates`**.
-- `request.selected_actions` → wird zu **`entities["selected_actions"]`**.
-
-Die folgende Tabelle zeigt, welche Informationen diese drei Gruppen enthalten:
-
-| Gruppe der kodierten Beobachtung | Welche Informationen werden darin als Zahlen dargestellt?                                                                                                                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `context`                      | Angaben zur aktuellen Auswahl: Simulationszeit, Kennung des gerade betrachteten Objekts (`current_object_id`) und Kennungen der Objekte, die eine Zustandsänderung gemeldet haben. |
-| `entities`                     | Getrennte Tabellen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen. Die Kennung aus `context` verweist auf die passende Objektzeile.            |
-| `candidates`                   | Eine Zahlenzeile je angebotener Aktion. Darin werden Aktionstyp und Payload kodiert. Eine zusätzliche Belegungsmaske markiert die tatsächlich angebotenen Kandidaten.               |
-
-#### Dasselbe Beispiel nach der Kodierung
-
-Die vollständige Originalanfrage aus **Example 1** wurde mit
-`RLObservationEncoder.encode()` kodiert. Aus der fertigen Beobachtung sind
-hier nur diese Feldabschnitte abgedruckt:
-
-| Bedeutung                            | Rohwert              | Kodierter Zahlenabschnitt |
-| ------------------------------------ | -------------------- | ------------------------- |
-| Simulationszeit                      | `0`                | `[1, 1, 0, 0, 0]`       |
-| Kennung des aktuellen Jobs           | `"EX1 Auftrag:0"`  | `[1, 1, 0.375]`         |
-| Jobzustand: `released`             | `False`            | `[1, 1, 0]`             |
-| Kandidat 0: `payload.released`     | `True`             | `[1, 1, 1]`             |
-| Kandidat 0: `payload.release_time` | `0`                | `[1, 1, 0, 0, 0]`       |
-| Kandidat 1: `payload.release_time` | Feld nicht vorhanden | `[0, 0, 0, 0, 0]`       |
-
-**Wie der vollständige `context` aus diesem Beispiel kodiert wird**
-
-**1. `RLObservationEncoder` stellt die Kontextdaten zusammen.** Aus der
-Anfrage entsteht zunächst dieses Dictionary mit noch nicht kodierten Werten:
+`SpineRLEnv._next_transition()` empfängt die Anfrage aus der Simulation.
+Die Variable `value` enthält diesen `DecisionRequest`. Dann wird aufgerufen:
 
 ```python
+self._observation = self.encoder.encode(value)
+```
+
+`self.encoder` ist das
+[RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)-Objekt
+der Umgebung. Zuerst wird die rechte Seite ausgeführt. Erst wenn `encode()`
+fertig ist, wird sein Ergebnis in `self._observation` gespeichert.
+
+##### 2. RLObservationEncoder ordnet die Rohdaten zu
+
+`RLObservationEncoder` bereitet die Daten vor. **Er kodiert nicht selbst
+jeden einzelnen Wert**, sondern verwendet dafür später `FieldEncoder`.
+
+Zuerst liefert `_source_rows(request)` die Fabrikdaten und die Rohdatenzeilen
+für die Entitätstabellen:
+
+```text
+Objektzustände       → objects
+Stores               → stores
+Konfigurationen      → products, operations, machines, tools usw.
+Rest-Routen          → routes
+Vorgemerkte Aktionen → selected_actions
+```
+
+Diese Zeilen sind zunächst **Dictionaries mit ursprünglichen Werten**,
+keine Zahlenmatrizen. Derselbe Store kann in mehreren Objektbeschreibungen
+vorkommen. Über seine ID wird er trotzdem nur einmal in `stores` aufgenommen.
+Widersprüchliche Angaben zum selben Store führen zu einem Fehler.
+
+Anschließend legt `empty_observation()` die vorbereiteten Zahlenarrays
+mit Nullen an. Ihre Größen stammen aus der Fabrikkonfiguration und dem
+Produktionsfall, nicht aus einer frei gewählten Anzahl:
+
+```text
+context:              55 Zahlen
+objects:              43 Zeilen mit je 1597 Zahlen
+stores:               35 Zeilen mit je 2609 Zahlen
+candidates.features:  37 Zeilen mit je 141 Zahlen
+```
+
+Die Bibliothek NumPy stellt diese Arrays bereit. Werte verwenden `float32`
+(32-Bit-Zahlen), Zeilenmasken `int8` mit den Werten `0` oder `1`.
+
+Die benannten technischen Verwaltungsfelder `state_version` und
+`policy_trigger_event_ids` werden nicht als fachliche Eingabewerte kodiert.
+Die auslösenden Objekt-IDs werden dagegen im Kontext beibehalten.
+
+Den **Kontext stellt RLObservationEncoder separat zusammen**:
+
+```python
+snapshot = request.observation.simulation_configuration_snapshot
+
 context = {
-    "time": 0,
-    "current_object_id": "EX1 Auftrag:0",
-    "policy_trigger_sender_ids": [
-        "SimMachine:EX1 Grundmaschine:left",
-        "CorridorArmRobot:EX1 Seitenkorridor:left",
-        "SimMachine:EX1 Praezisionsmaschine:right",
-        "CorridorArmRobot:EX1 Seitenkorridor:right",
-        "Main robot",
-        "EX1 Auftrag:0",
-        "EX1 Auftrag:1",
-    ],
+    "time": snapshot["time"],
+    "current_object_id": request.observation.current_object_id,
+    "policy_trigger_sender_ids": snapshot["policy_trigger_sender_ids"],
 }
 ```
 
-`current_object_id` ist ein **Schlüssel**, `"EX1 Auftrag:0"` sein **Wert**.
-`policy_trigger_sender_ids` nennt die Objekte, die diese Anfrage ausgelöst
-haben. In dieser ersten Anfrage sind alle sieben Objekte enthalten.
+Im Beispiel sind das die Zeit `0`, die ID `"Housing batch A:0"` und die
+43 Objekt-IDs, die diese erste Anfrage ausgelöst haben.
 
-**2. `RLObservationEncoder` übergibt das ganze Dictionary einmal an
-`FieldEncoder`.** Der tatsächliche Aufruf im Code lautet:
+Noch sind die vorbereiteten Arrays leer. **Jetzt werden die Rohdaten kodiert
+und in diese Arrays eingetragen.**
+
+##### 3. FieldEncoder kodiert den gesamten Kontext
+
+Der Aufruf im `RLObservationEncoder` lautet:
 
 ```python
 result["context"] = self.fields.encode(self.context_schema, context, "context")
 ```
 
-`self.fields` ist das `FieldEncoder`-Objekt. `self.context_schema` enthält
-die Feldbeschreibung `CONTEXT_FIELDS` aus `ObservationSchema.py`. Sie legt fest:
+- `self.fields` ist das `FieldEncoder`-Objekt.
+- `context` ist das gesamte Dictionary aus Schritt 2.
+- `self.context_schema` enthält seine Feldbeschreibung aus
+  [ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
 
-- `time` wird als Zahl kodiert.
-- `current_object_id` wird als ID aus dem Objektverzeichnis kodiert.
-- `policy_trigger_sender_ids` wird durch einen Mitgliedschaftsplatz pro
-  Objekt dargestellt: `1` bedeutet enthalten, `0` bedeutet nicht enthalten.
+**ObservationSchema beschreibt die Regeln. FieldEncoder führt die Umrechnung aus.**
+Für den ganzen Kontext gibt es **einen** Aufruf von `FieldEncoder.encode()`.
+Innerhalb dieses Aufrufs geht `_write()` die Felder in Schema-Reihenfolge durch.
 
-**`ObservationSchema.py` beschreibt diese Regeln, führt aber selbst keine
-Umrechnung aus.**
+<a id="gemeinsame-feldbeschreibung-statt-ausgewählter-merkmale"></a>
 
-**3. Innerhalb von `FieldEncoder` werden die Felder nacheinander kodiert.**
-`encode()` legt einen Zahlenvektor an. Die interne Methode `_write()`
-bearbeitet zuerst das ganze Dictionary und dann seine Felder in der
-Reihenfolge der Feldbeschreibung. Dafür ruft `RLObservationEncoder` nicht
-noch einmal `encode()` für jedes einzelne Feld auf.
+Die unterstützten Feldformen begegnen uns dabei an folgenden Stellen:
 
-Der zurückgegebene Vektor besteht hier aus diesen Abschnitten:
+| Feldtyp | Angabe im Schema | Beispiel aus Example 5 |
+| --- | --- | --- |
+| Zahlenfeld | `float` | `time`, `queue_priority` |
+| Wahrheitswert | `bool` | `released` |
+| Kategorie | Tupel erlaubter Werte | `general_state`, `action_type` |
+| ID | `id_from` | `current_object_id` |
+| Datensatz | Dictionary mit beschriebenen Unterfeldern | `context`, Objektzeile, `payload` |
+| Geordnete Liste | `items` und `max_length` | `tool_type_names` |
+| ID-zu-Wert-Dictionary | `keys_from`, `values` und `max_length` | `remaining_life_units_by_tool` |
+| ID-Sammlung | `members_from` und `max_length` | `policy_trigger_sender_ids` |
+
+**Zuerst die beiden Kennzeichnungen**
+
+Jedes beschriebene Feld beginnt mit zwei Zahlen:
 
 ```text
-array([
-    1, 1,                       # Ganzes context-Dictionary: vorhanden, bekannt
-    1, 1, 0, 0, 0,              # time: vorhanden, bekannt, Zahlenwert 0, zwei Unendlichkeitskennzeichen
-    1, 1, 0.375,                # current_object_id: vorhanden, bekannt, Zahlenkennung
-    1, 1, 1, 1, 1, 1, 1, 1, 1  # policy_trigger_sender_ids: vorhanden, bekannt, sieben Mitgliedschaftsplätze
-], dtype=float32)
+present → Ist das Feld vorhanden?
+known   → Ist sein Wert gesetzt, also nicht None?
 ```
 
-Die Jobkennung `0.375` stammt aus dem von `RLObservationEncoder` vorbereiteten
-ID-Verzeichnis: `EX1 Auftrag:0` ist dort die dritte von sieben IDs, also
-`3 / 8 = 0.375`. `FieldEncoder` schlägt diese Kennung nach. Die sieben
-Mitgliedschaftsplätze im letzten Abschnitt enthalten alle `1`, weil alle
-sieben Objekte in `policy_trigger_sender_ids` stehen. Diese Plätze sind
-keine sieben Zahlenkennungen wie `0.375`.
+Auch der ganze Kontext ist ein Datensatz und beginnt deshalb mit `[1, 1]`.
+Danach folgen die Zahlenabschnitte seiner drei Felder.
 
-So entstehen **`2 + 5 + 3 + 9 = 19` Zahlen in einem einzigen Kontextvektor**.
-Die ersten beiden Zahlen jedes Abschnitts bedeuten „vorhanden“ und „bekannt“.
+<a id="zahlen-fehlende-werte-und-masken"></a>
 
-**4. `RLObservationEncoder` übernimmt den fertigen Vektor.** Der Aufruf oben
-trägt ihn unter `context` in das Ergebnis-Dictionary ein. Entitätstabellen
-und Kandidaten werden ebenfalls kodiert und ergänzt. `SpineRLEnv` speichert
-das vollständige Ergebnis in `self._observation`.
+**Das Zahlenfeld time**
 
-Die Kandidatenmaske lautet `[1, 1, 0, 0]`: Zwei Aktionen sind
-angeboten, zwei Plätze sind nur zum Auffüllen vorgesehen. Es wurden alle
-Felder der vollständigen Anfrage kodiert; nur die Darstellung hier ist gekürzt.
-
-**So sieht das gespeicherte Dictionary in SpineRLEnv aus:**
-
-`self._observation` enthält für dasselbe Beispiel die folgenden NumPy-Arrays.
-`array(...)` bezeichnet ein Zahlenarray. Mit `...` ausgelassene Zahlen und
-Tabellen sind im tatsächlichen Dictionary vollständig vorhanden:
+Im Schema steht für `time` der Typ `float`. Auch ganze Zahlen wie `0`
+sind als Eingabewert erlaubt. Ein Zahlenfeld hat fünf Spalten:
 
 ```text
-self._observation = {
-    "context": array([1, 1, 1, 1, 0, 0, 0, 1, 1, 0.375,
-                      1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=float32),
-    "entities": {
-        "objects": array([[...], ...], dtype=float32),          # 7 Zeilen mit je 775 Zahlen
-        "objects_mask": array([1, 1, 1, 1, 1, 1, 1], dtype=int8),
-        "stores": array([[...], ...], dtype=float32),           # 9 Zeilen mit je 255 Zahlen
-        "stores_mask": array([1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=int8),
-        "selected_actions": array([[...], ...], dtype=float32), # 7 Zeilen mit je 144 Zahlen
-        "selected_actions_mask": array([1, 1, 1, 1, 1, 0, 0], dtype=int8),
-        ...  # Weitere Fabriktabellen und ihre Masken.
-    },
-    "candidates": {
-        "features": array([
-            [1, 1, 1, 1, 1, 0, ...],  # Kandidat 0: Job freigeben
-            [1, 1, 1, 1, 0, 1, ...],  # Kandidat 1: Warten
-            [0, 0, 0, 0, 0, 0, ...],  # Auffüllplatz: ganze Zeile null
-            [0, 0, 0, 0, 0, 0, ...],  # Auffüllplatz: ganze Zeile null
-        ], dtype=float32),             # 4 Zeilen mit je 141 Zahlen
-        "mask": array([1, 1, 0, 0], dtype=int8),
-    },
+[vorhanden, bekannt, skalierter Wert, positiv unendlich, negativ unendlich]
+```
+
+Die Formel `x / (1 + abs(x))` begrenzt den Zahlenbereich mathematisch auf
+Werte zwischen `−1` und `1`. Große Beträge werden zusammengedrückt,
+nicht abgeschnitten. `abs(x)` steht nur im Nenner; das Vorzeichen von `x`
+bleibt erhalten:
+
+```text
+0  →  0 / (1 + 0) = 0       → [1, 1, 0,    0, 0]
+1  →  1 / (1 + 1) = 0.5     → [1, 1, 0.5,  0, 0]
+−3 → −3 / (1 + 3) = −0.75   → [1, 1, −0.75, 0, 0]
+```
+
+Für unsere Anfrage ist `time=0`, also wird `[1, 1, 0, 0, 0]` eingetragen.
+Diese Umrechnung wird nicht gelernt; es werden keine Mittelwerte oder
+Standardabweichungen aus Trainingsdaten berechnet.
+
+Sonderfälle werden ausdrücklich behandelt:
+
+```text
++inf → [1, 1,  1, 1, 0]  # positiv unendlich
+−inf → [1, 1, −1, 0, 1]  # negativ unendlich
+NaN  → Fehlermeldung
+```
+
+Echtes Unendlich und `NaN` werden damit nicht als Zahlen an das Netz
+weitergegeben. `1` und `−1` sind normale endliche Eingabewerte.
+
+<a id="wie-text-ids-und-ihre-verweise-kodiert-werden"></a>
+
+**Die ID current_object_id**
+
+Im Schema verweist `id_from="objects"` auf das Objektverzeichnis.
+`RLObservationEncoder` legt dieses Verzeichnis beim ersten Kodieren an:
+Er sortiert die vorhandenen Objekt-IDs mit `sorted` und vergibt ihre Kennungen
+nach `(i + 1) / (N + 1)`. `i` beginnt bei null, `N` zählt die registrierten IDs.
+
+In Example 5 gibt es 43 Objekt-IDs. `"Housing batch A:0"` ist der
+16. Eintrag, also an Position `i=15`:
+
+```text
+Kennung = (15 + 1) / (43 + 1)
+        = 16 / 44
+        ≈ 0.36363637
+
+Kodierter Feldabschnitt:
+[1, 1, 0.36363637]
+```
+
+Der Nenner `44` bedeutet nicht, dass es 44 Objekte gibt. Die Regel verwendet
+`N+1`, damit die Kennungen zwischen `0` und `1` liegen. Die Kennung bewertet
+den Job nicht und wird nicht trainiert. Gezählt werden die tatsächlich
+registrierten IDs, nicht die maximal vorbereiteten Zeilen.
+
+`FieldEncoder` schlägt diese vorbereitete Kennung nach. Alle Objektverweise
+auf `"Housing batch A:0"` verwenden dieselbe Kennung. Objektzustände können
+sich ändern, ohne dass die Kennung neu vergeben wird. Stores und Werkzeuge
+haben eigene Verzeichnisse; IDs aus verschiedenen Verzeichnissen werden
+nicht miteinander gleichgesetzt. Eine unbekannte ID führt zu einem Fehler.
+
+Der Kontext enthält nicht noch einmal den ganzen Jobzustand. Seine ID
+verweist auf die passende Zeile der Objekttabelle:
+
+```text
+ID im Kontext:                  0.36363637
+ID in Objektzeile 15:           0.36363637
+Zustandsdaten in dieser Zeile:  Housing batch A:0
+```
+
+**Die ID-Sammlung policy_trigger_sender_ids**
+
+Hier steht im Schema `members_from="objects"`. Das heißt:
+**Für jede Objekt-ID wird nur markiert, ob sie in der gelieferten Sammlung
+enthalten ist.** `max_length="max_entities"` verweist auf die Kapazität `43`.
+
+In dieser ersten Anfrage sind alle 43 Objekte enthalten:
+
+```text
+[1, 1]        # Sammlung vorhanden und bekannt
+43-mal die 1  # Jedes der 43 Objekte ist enthalten.
+```
+
+Wäre eine ID nicht enthalten, stünde an ihrem festen Mitgliedschaftsplatz
+`0`. Reihenfolge und Wiederholungen in der gelieferten Sammlung ändern
+diese Kennzeichnung nicht. Das sind keine 43 skalaren ID-Kennungen,
+sondern 43 Ja/Nein-Angaben.
+
+**Der fertige Kontextvektor**
+
+Die vier Abschnitte werden direkt hintereinander geschrieben. Dasselbe
+Ergebnis lässt sich mit NumPy so darstellen:
+
+```python
+import numpy as np
+
+context_vector = np.array(
+    [1, 1]                    # Ganzes Kontext-Dictionary
+    + [1, 1, 0, 0, 0]         # time
+    + [1, 1, 16 / 44]         # current_object_id
+    + [1, 1] + [1] * 43,      # policy_trigger_sender_ids
+    dtype=np.float32,
+)
+```
+
+Das sind **`2 + 5 + 3 + 2 + 43 = 55` Zahlen in einem 1D-Vektor**.
+NumPy zeigt dafür die Form `(55,)` an. Die gezeigten Dezimalwerte sind
+teilweise gerundet; gespeichert wird mit `float32`.
+
+<a id="entitäten-aktuelles-objekt-und-aktionen"></a>
+
+##### 4. FieldEncoder kodiert die Entitätstabellen zeilenweise
+
+Jetzt werden die Rohdatenzeilen aus `_source_rows()` verarbeitet. Die
+Schleife im `RLObservationEncoder` sieht gekürzt so aus:
+
+```python
+for name, table in self.tables.items():
+    for index, key in enumerate(sorted(rows[name])):
+        source = rows[name][key]
+        result["entities"][name][index] = self.fields.encode(
+            table["fields"], source, name,
+        )
+        result["entities"][name + "_mask"][index] = 1
+```
+
+**Ein Aufruf verarbeitet eine ganze Tabellenzeile, nicht nur ein einzelnes Feld.**
+`FieldEncoder` geht innerhalb dieser Zeile wiederum die beschriebenen Felder
+durch. Die Objekt-IDs werden für die Zeilenreihenfolge sortiert.
+`"Housing batch A:0"` steht deshalb in Zeile `15` der Objekttabelle.
+
+**Wahrheitswerte und Zahlen im aktuellen Job**
+
+Diese Ausschnitte stammen aus derselben Anfrage:
+
+```text
+released = False    → [1, 1, 0]
+queue_priority = 0  → [1, 1, 0, 0, 0]
+```
+
+Für `released` steht im Schema `bool`. Hinter `present` und `known` folgt
+ein Wert: `False → 0`, `True → 1`. Ein Boolean braucht damit drei Spalten.
+
+`queue_priority` ist ein Zahlenfeld und braucht die bereits erklärten fünf
+Spalten. **`False` und `0` sind gültige bekannte Werte, keine fehlenden Daten.**
+
+**Ein vorhandenes Feld mit None**
+
+Der aktuelle Job ist noch nicht abgeschlossen. Deshalb ist
+`completed_time=None`. Die Feldbeschreibung erlaubt diesen Fall:
+
+```python
+{"value": float, "allow_none": True}
+```
+
+Diese Einstellung sagt `FieldEncoder`: **Der Schlüssel ist vorhanden,
+sein Wert darf aber `None` sein.** Der Vergleich zeigt die unterschiedliche
+Behandlung dieses Zahlenfeldes:
+
+```text
+{"completed_time": None} → [1, 0, 0, 0, 0]
+{"completed_time": 0}    → [1, 1, 0, 0, 0]
+{}                      → Fehler: completed_time fehlt beim Job.
+```
+
+In unserer Anfrage gilt die erste Zeile. `None` ist hier erlaubt, das
+vollständige Fehlen des Schlüssels dagegen nicht. `allow_none` erzeugt
+keine zusätzlichen Spalten: Es bleiben fünf.
+
+**Eine Kategorie im selben Job**
+
+Für `general_state` nennt das Schema die Kategorien
+`("intact", "defect", "scrap")`. Der aktuelle Wert ist `"intact"`:
+
+```text
+Kategorieplätze: intact, defect, scrap
+"intact"     → [1, 0, 0]
+
+Mit present und known:
+[1, 1, 1, 0, 0]
+```
+
+Genau der Platz der gewählten Kategorie ist `1`. Das heißt **one-hot**.
+Ein nicht erlaubter Kategorienwert wird als Fehler gemeldet.
+
+**Ein Sonderwert in einem ID-Feld**
+
+`processing_state` hat im aktuellen Job den Wert `"unconfigured"`.
+Dieses Feld verweist normalerweise auf das Produktverzeichnis, erlaubt
+aber zusätzlich `"unconfigured"` und `"defect"`:
+
+```text
+Spalten:
+[vorhanden, bekannt, Produkt-ID-Kennung, unconfigured, defect]
+
+processing_state = "unconfigured"
+→ [1, 1, 0, 1, 0]
+```
+
+Es wird also keine normale Produkt-ID erfunden. Stattdessen kennzeichnet
+die zusätzliche `1` den erlaubten Sonderzustand.
+
+**Eine geordnete Liste in einer Maschinenzeile**
+
+Zur gleichen Anfrage gehört die Maschine `"SimMachine:Near basic:left"`.
+Ihre Liste `tool_type_names` enthält die erlaubten Werkzeuge:
+
+```python
+["Roughing tool", "Milling tool", "Drill tool"]
+```
+
+Im Schema steht dafür `items={"id_from": "tools"}` und
+`max_length="max_tools"`. `max_length` nennt also einen Kapazitätsschlüssel.
+In Example 5 ist `max_tools=5`: Fünf Eintragsplätze sind vorbereitet,
+drei sind belegt.
+
+Das Werkzeugverzeichnis enthält unter anderem:
+
+```text
+Drill tool    → 1/6
+Milling tool  → 2/6
+Roughing tool → 5/6
+```
+
+**Die Liste behält ihre Eingangsreihenfolge.** Ihr vollständiger
+Zahlenvektor lässt sich so darstellen:
+
+```python
+tool_list_vector = np.array(
+    [1, 1]             # Liste vorhanden und bekannt
+    + [1, 1, 5 / 6]    # Erst Roughing tool
+    + [1, 1, 2 / 6]    # Dann Milling tool
+    + [1, 1, 1 / 6]    # Dann Drill tool
+    + [0, 0, 0]        # Vierter Platz unbenutzt
+    + [0, 0, 0],       # Fünfter Platz unbenutzt
+    dtype=np.float32,
+)
+```
+
+Das sind `2 + 5 × 3 = 17` Zahlen. Ein freier Platz besteht vollständig
+aus Nullen. Ein tatsächlich vorhandener Eintrag hätte dagegen seine eigenen
+Kennzeichnungen `[1, 1]`.
+
+**Ein ID-zu-Wert-Dictionary derselben Maschine**
+
+`remaining_life_units_by_tool` enthält nicht nur Werkzeugnamen, sondern
+zu jedem Namen einen Zahlenwert:
+
+```python
+{
+    "Roughing tool": 48,
+    "Milling tool": 32,
+    "Drill tool": 28,
 }
 ```
 
-Das ist die **aktuelle kodierte Beobachtung im RAM**, nicht eine Datei und
-nicht die Liste aller bisherigen Beobachtungen. Die Zahlen aus der Tabelle
-oben stehen in den passenden Abschnitten dieser Arrays.
+Hier beschreibt das Schema `keys_from="tools"`, `values=float` und
+`max_length="max_tools"`. Anders als bei der Liste bestimmt jetzt das
+**Werkzeugverzeichnis den festen Platz**, nicht die Reihenfolge der Eingabe:
 
-#### Zahlen, fehlende Werte und Masken
+| Eintragsplatz | Werkzeug | Gelieferter Wert | Behandlung |
+| --- | --- | --- | --- |
+| 0 | `Drill tool` | `28` | ID und Zahlenwert kodieren |
+| 1 | `Milling tool` | `32` | ID und Zahlenwert kodieren |
+| 2 | `Polishing tool` | kein Eintrag | acht Nullen |
+| 3 | `Precision tool` | kein Eintrag | acht Nullen |
+| 4 | `Roughing tool` | `48` | ID und Zahlenwert kodieren |
 
-**„Feld für Feld“ beschreibt die Verarbeitung innerhalb von `FieldEncoder`.**
-`RLObservationEncoder` ruft `FieldEncoder.encode()` einmal für den ganzen
-Kontext, einmal pro Entitätstabellenzeile und einmal pro Kandidat auf.
-`FieldEncoder` geht innerhalb des übergebenen Datensatzes die Felder durch.
-Die Regeln dafür stehen in `ObservationSchema.py`: etwa Zahl, Wahrheitswert,
-Kategorie, ID, Liste oder Datensatz. Je nach Feldtyp gilt eine andere Regel.
-
-Jedes Feld beginnt mit zwei Kennzeichnungen:
-
-- **`present`**: Ist das Feld vorhanden?
-- **`known`**: Hat es einen Wert, der nicht `None` ist?
-
-Danach folgen die Zahlen für den Feldinhalt. Ihre Anzahl und Bedeutung
-hängen vom Feldtyp ab.
-
-Ein einzelnes Zahlenfeld hat diese fünf Spalten:
+Jeder belegte Werkzeugplatz enthält drei Zahlen für die ID und fünf für
+den zugehörigen Zahlenwert. Für `Drill tool` ist das beispielsweise:
 
 ```text
-[present, known, skalierter_Wert, positiv_unendlich, negativ_unendlich]
+ID-Abschnitt:    [1, 1, 1/6]
+Wert-Abschnitt:  [1, 1, 28/29, 0, 0]
 ```
 
-**Skalieren** dient hier dazu, den Zahlenbereich für die Netzeingabe zu
-begrenzen. Die Formel **`x / (1 + abs(x))`** bildet jede endliche Zahl
-mathematisch auf einen Wert zwischen `−1` und `1` ab. Große Beträge werden
-zusammengedrückt, nicht einfach abgeschnitten. Das Vorzeichen bleibt erhalten.
+`28/29` entsteht aus `28 / (1 + 28)`. Vor allen Werkzeugplätzen stehen
+die zwei Kennzeichnungen für das ganze Dictionary. Insgesamt entstehen
+`2 + 5 × (3 + 5) = 42` Zahlen.
 
-`abs(x)` ist der Betrag ohne Vorzeichen und steht nur im Nenner. Im Zähler
-bleibt `x` unverändert: `3 → 3 / (1 + 3) = 0,75` und
-`−3 → −3 / (1 + 3) = −0,75`. Auch `1 → 0,5` folgt derselben Regel.
+Dass `Roughing tool` in der Eingabe zuerst steht, verschiebt es also
+nicht auf den ersten Werkzeugplatz. Diese Regel unterscheidet ein
+ID-zu-Wert-Dictionary von einer geordneten Liste.
 
-Diese Umrechnung wird nicht gelernt. Der Encoder berechnet dafür keine
-Mittelwerte oder Standardabweichungen aus Trainingsdaten. Das verwendete
-Zahlenformat `float32` (32 Bit) hat eine begrenzte Genauigkeit.
+**Routen werden ebenfalls als eigene Zeilen kodiert**
 
-**Welche Feldtypen gibt es?**
-
-Hier steht jeder der acht Feldtypen des Encoders einmal:
-
-| Feldtyp                                           | Angabe in der Feldbeschreibung                                          | Beispielwert                                |
-| ------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
-| **Zahlenfeld**                              | `float`                                                               | `3`, `0` oder `-3.5`                  |
-| **Wahrheitswert**                           | `bool`                                                                | `True` oder `False`                     |
-| **Kategorie / Auswahlwert**                 | Erlaubte Werte, z. B. `("intact", "defect", "scrap")`                 | `"defect"`                                |
-| **ID / Kennung**                            | `id_from` nennt das passende ID-Verzeichnis                           | `"EX1 Auftrag:0"`                         |
-| **Datensatz / Dictionary mit Unterfeldern** | Jedes Unterfeld hat seine eigene Feldbeschreibung                       | `{"released": True, "queue_priority": 1}` |
-| **Geordnete Liste**                         | `items` beschreibt einen Eintrag; `max_length` nennt die Kapazität | `[1, 0]`                                  |
-| **ID-zu-Wert-Dictionary**                   | `keys_from`, `values` und `max_length`                            | `{"Werkzeug A": 1, "Werkzeug B": 3}`      |
-| **ID-Sammlung / Mitgliedschaft**            | `members_from` und `max_length`                                     | `["Job A", "Job C"]`                      |
-
-Auch Ganzzahlen wie `3` werden über die Feldbeschreibung `float` kodiert.
-Freier Text hat keinen eigenen Feldtyp: Namen werden als bekannte ID oder
-als erlaubter Kategorienwert behandelt. Bei `max_length` steht der Name
-eines Kapazitätswerts, zum Beispiel `"max_jobs"`, nicht direkt die Anzahl.
-
-**Wie sehen kodierte Einzelwerte und Sonderfälle aus?**
-
-| Quellwert und Feldtyp                                                                 | Kodierter Ausschnitt  |
-| ------------------------------------------------------------------------------------- | --------------------- |
-| Zahlenfeld mit `1.0`                                                                | `[1, 1, 0.5, 0, 0]` |
-| Zahlenfeld mit `0.0`                                                                | `[1, 1, 0, 0, 0]`   |
-| Zahlenfeld ausdrücklich `None`, sofern erlaubt                                     | `[1, 0, 0, 0, 0]`   |
-| Zahlenfeld fehlt, sofern erlaubt                                                      | `[0, 0, 0, 0, 0]`   |
-| Zahlenfeld mit `+inf`                                                               | `[1, 1, 1, 1, 0]`   |
-| Zahlenfeld mit `−inf`                                                              | `[1, 1, -1, 0, 1]`  |
-| Boolean `False`                                                                     | `[1, 1, 0]`         |
-| Boolean `True`                                                                      | `[1, 1, 1]`         |
-| Zustand `"defect"` bei Kategorien `("intact", "defect", "scrap")`                 | `[1, 1, 0, 1, 0]`   |
-| ID `"EX1 Auftrag:0"` aus dem echten Beispiel oben                                   | `[1, 1, 0.375]`     |
-| ID-Sonderwert `"unconfigured"`, erlaubte Sonderwerte `("unconfigured", "defect")` | `[1, 1, 0, 1, 0]`   |
-
-
-- +inf und −inf: positiv beziehungsweise negativ unendlich. Der Encoder ersetzt sie durch begrenzte Zahlen und kennzeichnet sie zusätzlich. Echtes Unendlich gelangt nicht ins Netz.
-- NaN: ungültiger Zahlenwert. Der Encoder meldet einen Fehler, statt ihn ans Netz weiterzugeben.
-- None: Der Schlüssel ist vorhanden, aber sein Wert ist noch nicht gesetzt. Nur mit allow_none=True erlaubt. Ein Zahlenfeld ergibt dann [1, 0, 0, 0, 0].
-- Fehlender Schlüssel: Das Feld steht überhaupt nicht im Dictionary. Nur mit allow_missing=True erlaubt. Ein Zahlenfeld ergibt dann [0, 0, 0, 0, 0].
-
-Listen und ID-Sammlungen wird weiter unten an Beispielen erklärt.
-Ein Boolean braucht drei Spalten, ein Zahlenfeld fünf. Die Auswahl aus
-drei Zuständen braucht ebenfalls fünf Spalten:
-`present`, `known` und drei Kategorieplätze.
-
-Die Kategorie wird **one-hot** dargestellt: Genau ihr Platz enthält `1`,
-die anderen enthalten `0`. Beim Beispiel `"defect"` ist deshalb der mittlere
-der drei Kategorieplätze gesetzt.
-
-Auch ein ganzes Dictionary oder eine Liste mit Unterfeldern beginnt mit
-`present` und `known`, wie oben beim vollständigen `context`.
-
-**Was erlauben `allow_none` und `allow_missing`?**
-
-Das sind Einstellungen in der Feldbeschreibung, keine zusätzlichen
-Eingabewerte für das Netz. Beispiel für die Beschreibung von `completed_time`:
+Eine Route des aktuellen Jobs steht in derselben Anfrage so bereit:
 
 ```python
-{"value": float, "wallow_none": True}
+{
+    "job_id": "Housing batch A:0",
+    "operation_sequence": [
+        "Rough blank A",
+        "Basic housing milling",
+        "Housing finishing",
+    ],
+    "machine_sequence": [
+        "Near basic",
+        "Near basic",
+        "Near finishing",
+    ],
+    "remaining_operation_count": 3,
+    "remaining_machine_count": 3,
+}
 ```
 
-`value: float` legt fest: Das Feld enthält eine Zahl. `allow_none=True`
-erlaubt zusätzlich `None`, etwa wenn ein Job noch nicht abgeschlossen ist:
+Die beiden Folgen sind geordnete ID-Listen. Ihre Reihenfolge muss erhalten
+bleiben, weil sie den Bearbeitungsweg beschreibt. Drei Maschineneinsätze
+bleiben drei Einträge, auch wenn `"Near basic"` zweimal vorkommt.
+Der Encoder prüft, dass die beiden Folgen und ihre Restanzahlen zusammenpassen.
+
+Für Example 5 ist `max_route_steps=3`. Die Routenzeile benötigt deshalb:
 
 ```text
-completed_time = 0     → [1, 1, 0, 0, 0]
-completed_time = None  → [1, 0, 0, 0, 0]
+2                  Kennzeichnungen des ganzen Datensatzes
++ 3                Job-ID
++ (2 + 3 × 3)      Operationsfolge
++ (2 + 3 × 3)      Maschinenfolge
++ 5                verbleibende Operationsanzahl
++ 5                verbleibende Maschineneinsätze
+= 37               Zahlenspalten
 ```
 
-Das Zahlenfeld hat weiterhin **fünf Spalten**, nicht noch zwei zusätzliche
-für `allow_none`. Der Schlüssel `completed_time` muss trotzdem vorhanden sein.
+Der Encoder übernimmt alle bereitgestellten Alternativen aus
+`remaining_routes_by_job_id` nach `entities["routes"]`; er wählt keine beste
+Route aus. Die Restanzahlen gehören zur jeweiligen Route und werden nicht
+als gemeinsamer Restwert in Jobs oder Stores vervielfacht.
 
-`allow_missing` und `allow_none` betreffen zwei unterschiedliche Fälle:
+Die Wege werden vor der Kodierung vom ActionGenerator aufbereitet. Eine
+laufende Bearbeitung bleibt bis zu ihrem Abschluss in der Folge; bereits
+gewählte nächste Operationen und Maschinen werden berücksichtigt.
+Passende Produkte, Maschinen und Werkzeuge bedeuten noch nicht, dass die
+Puffer gerade frei sind. Die technische Aktionsprüfung bleibt beim
+ActionGenerator, nicht beim Encoder.
+
+Die Routen gehören zum jeweiligen aktuellen Snapshot, nicht nur zum
+Simulationsanfang. Routensuche und Ablagekandidaten nutzen innerhalb eines
+Snapshots dieselben vorbereiteten Ergebnisse. Die normale Suche vermeidet
+wiederholte Produktzustände; eine ausdrücklich gewählte Nacharbeit beginnt
+beim Eingangsprodukt der fehlerhaften Operation. Das sind Regeln der
+Routenplanung vor der Kodierung. Der Encoder ändert weder diese Regeln
+noch die Bewertungsformeln der Heuristik.
+
+**Was geschieht mit den übrigen Entitätstabellen?**
+
+Für Produkte, Operationen, Maschinenkonfigurationen, Werkzeuge, Korridore,
+Layouts, Aufträge, Szenarien und Konfigurationsmaxima läuft dieselbe
+Zeilenschleife. Ihre Felder haben eigene Beschreibungen und deshalb
+unterschiedliche Spaltenzahlen.
+
+- `entities["machines"]` enthält Maschinenkonfigurationen.
+  Der laufende Maschinenzustand steht zusätzlich in `entities["objects"]`.
+  Dessen Feld `machine_name` wird über die Verbindungsbeschreibung mit
+  `machine_id` der Maschinenkonfiguration verknüpft.
+- Die Liste erlaubter Werkzeuge ist nicht das gerade montierte Werkzeug.
+  Bei der gezeigten Maschine ist `mounted_tool_type_id=None`.
+- Produktzustand und Qualität bleiben getrennt. Auch ein bearbeitetes
+  Produkt kann defekt sein. Defekt-, Nacharbeits- und Ausschusszähler werden
+  aus den tatsächlichen Jobdaten übernommen.
+- `selected_actions` erhält eigene Zeilen mit Ziel-ID, Aktionstyp und
+  Payload. Das sind die vorgemerkten Aktionen dieser Auswahlrunde,
+  nicht die gesamte Aktionsgeschichte.
+
+Die gemeinsame Objektbeschreibung enthält Felder für Jobs, Roboter und
+Maschinen. Nicht anwendbare Felder dürfen entsprechend ihrer Beschreibung
+fehlen und erhalten Nullen. Die tatsächlich vorgeschriebenen Felder des
+jeweiligen Objekttyps werden vorher geprüft.
+
+Ein leerer Store ist dabei kein fehlender Eintrag. In unserer Anfrage
+existiert beispielsweise der Store `"start"` mit `count=0`. Seine Zeile
+wird kodiert und seine Zeilenmaske ist `1`. Nur vorbereitete, aber nicht
+belegte Zeilen bleiben vollständig null und bekommen die Maske `0`.
+Solche Auffüllzeilen werden nicht auf fehlende Pflichtfelder geprüft.
+
+##### 5. FieldEncoder kodiert die angebotenen Aktionen
+
+Die Kandidaten bleiben in der vom Generator gelieferten Reihenfolge:
+
+```text
+Index 0 → release_job: Job freigeben
+Index 1 → wait_job:    Warten
+```
+
+`RLObservationEncoder` ruft `FieldEncoder` für jeden ganzen Kandidaten auf:
 
 ```python
-{"release_time": 0}     # Schlüssel vorhanden, Wert ist 0
-
-{}                      # Schlüssel fehlt vollständig
-
-{"release_time": None}  # Schlüssel vorhanden, Wert ist None
+for index, action in enumerate(request.candidates):
+    result["candidates"]["features"][index] = self.fields.encode(
+        self.candidate_schema, action, "candidate",
+    )
+    result["candidates"]["mask"][index] = 1
 ```
 
-- **`allow_missing=True` erlaubt den zweiten Fall:** Der Schlüssel fehlt
-  vollständig, wie bei `{}`.
-- **`allow_none=True` erlaubt den dritten Fall:** Der Schlüssel ist
-  vorhanden, sein Wert ist aber `None`.
+Ein Kandidat besteht aus `action_type` und `payload`.
 
-Fehlt der Schlüssel, schreibt der Encoder für dieses Zahlenfeld
-`[0, 0, 0, 0, 0]`. Ein vorhandenes Feld mit `None` wird dagegen als
-`[1, 0, 0, 0, 0]` kodiert, sofern `None` erlaubt ist.
+**Der Aktionstyp ist eine Kategorie**
 
-Ohne entsprechende Erlaubnis muss ein Feld vorhanden sein und darf nicht
-`None` sein. Verstöße meldet der Encoder mit dem betroffenen Feldnamen.
-
-**Wie werden mehrere Werte hintereinander geschrieben?**
-
-`FieldEncoder` macht aus einem Dictionary mit mehreren Feldern einen
-einzigen Zahlenvektor. Dazu schreibt er die kodierten Zahlenabschnitte
-direkt hintereinander. Die folgenden vereinfachten Beispiele zeigen das
-mit wenigen Werten.
-
-**1. Ein Dictionary mit zwei Feldern**
-
-Die Feldbeschreibung gibt in diesem Beispiel die Reihenfolge vor:
-zuerst `released`, danach `queue_priority`.
+Das Schema kennt 16 Aktionstypen. `FieldEncoder` setzt nach den beiden
+Kennzeichnungen den passenden Kategorieplatz auf `1`:
 
 ```text
-Eingabe: {"released": True, "queue_priority": 1}
+Kategorie-Reihenfolge beginnt mit: release_job, wait_job, ...
 
-Kodierte Abschnitte:
-[1, 1]             # Ganzes Dictionary: vorhanden, bekannt
-[1, 1, 1]          # released = True
-[1, 1, 0.5, 0, 0]  # queue_priority = 1
-
-Zusammen: [1, 1, 1, 1, 1, 1, 1, 0.5, 0, 0]
+Kandidat 0: [1, 1, 1, 0, ...]  # release_job gewählt
+Kandidat 1: [1, 1, 0, 1, ...]  # wait_job gewählt
 ```
 
-**Die Feldbeschreibung bestimmt also, welches Feld zuerst kommt.**
-So bekommt das Netz jedes Merkmal immer an derselben Stelle.
+`...` kürzt hier nur die übrigen Kategorieplätze ab. Dieser Feldabschnitt
+hat insgesamt `2 + 16 = 18` Zahlen.
 
-In den weiteren Beispielen trennt `|` zur Lesbarkeit die Zahlenabschnitte.
-Dieses Zeichen gehört nicht zum gespeicherten Zahlenvektor.
+**Der Payload ist wieder ein Dictionary mit Unterfeldern**
 
-**2. Eine Liste: Die Reihenfolge bleibt erhalten, freie Plätze bleiben null.**
-
-`job_queue_priorities` ist eine **Liste der Prioritäten der Jobs in einem Store**.
-
-Für das Beispiel gilt:
-
-```text
-Eingabe [1, 0]:
-Job 1 hat Priorität 1.
-Job 2 hat Priorität 0.
-
-Kapazität 3:
-Drei Eintragsplätze sind vorbereitet.
-Nur zwei sind belegt; der dritte bleibt frei.
-```
-
-Der Encoder unterscheidet:
-
-```text
-Vorhandene Priorität 0 → [1, 1, 0, 0, 0]
-Unbenutzter Platz     → [0, 0, 0, 0, 0]
-```
-
-**Die Kapazität 3 ist hier nur ein kleines Erklärbeispiel.** Im Projekt wird
-die Kapazität aus der Fabrikkonfiguration ermittelt.
-
-**3. Ein ID-zu-Wert-Dictionary: Das ID-Verzeichnis bestimmt den Platz.**
-
-Ein Beispiel ist `remaining_life_units_by_tool`: Zu jeder Werkzeug-ID
-gehört eine Restlebensdauer. Nehmen wir drei registrierte Werkzeuge und
-drei vorbereitete Eintragsplätze an:
-
-```text
-Verzeichnis: Werkzeug A → 0.25, Werkzeug B → 0.50, Werkzeug C → 0.75
-Eingabe:     {"Werkzeug B": 3, "Werkzeug A": 1}
-
-Zahlenabschnitte:
-Ganzes Dictionary: [1, 1]
-Platz Werkzeug A:  [1, 1, 0.25 | 1, 1, 0.5, 0, 0]
-Platz Werkzeug B:  [1, 1, 0.50 | 1, 1, 0.75, 0, 0]
-Platz Werkzeug C:  [0, 0, 0, 0, 0, 0, 0, 0]
-```
-
-Obwohl B in der Eingabe zuerst steht, wird A am ersten festen Werkzeugplatz
-eingetragen. Jeder belegte Platz enthält die kodierte ID und den kodierten
-Zahlenwert. Für C gibt es keinen Eintrag; sein Platz bleibt null.
-`{"Werkzeug A": 1, "Werkzeug B": 3}` ergibt deshalb denselben Zahlenvektor.
-
-**4. `members_from`: Es zählt nur, welche IDs enthalten sind.**
-
-**`members_from` ist eine Einstellung in `ObservationSchema.py`.** Sie sagt
-dem `FieldEncoder`: „Hier sollst du nur markieren, welche IDs enthalten sind.“
-
-Zum Beispiel bedeutet **`"members_from": "objects"`**: Verwende dafür das
-Objektverzeichnis.
-
-```text
-Objektverzeichnis: Job A, Job B, Job C
-Gelieferte IDs:    Job A, Job C
-
-Mitgliedschaftsplätze:
-Job A → 1  (enthalten)
-Job B → 0  (nicht enthalten)
-Job C → 1  (enthalten)
-```
-
-Es entstehen also die Mitgliedschaftskennzeichen **`[1, 0, 1]`**. Die beiden
-Kennzeichnungen `present` und `known` kommen davor.
-
-Hier geht es um **zwei unterschiedliche Ebenen**:
-
-**1. Ein einzelnes Feld**
-
-**`False` bedeutet „Nein“, nicht „keine Information“. Auch `0` ist ein gültiger Wert.**
-
-Vergleiche:
+Der Freigabekandidat enthält `released=True` und `release_time=0`.
+Die Warteaktion enthält einen leeren Payload:
 
 ```python
-{}                        # Der Schlüssel completed_time fehlt.
+# Kandidat 0:
+{"processing_state": "Blank A", "release_time": 0,
+ "target_store_id": "start", "released": True}
 
-{"completed_time": None}  # Schlüssel vorhanden, aber noch keine Abschlusszeit gesetzt.
-
-{"release_time": 0}       # Wir wissen: Freigabezeitpunkt ist 0.
-
-{"released": False}       # Wir wissen: Der Job ist nicht freigegeben.
+# Kandidat 1:
+{}
 ```
 
-**Diese Fälle werden unterschiedlich behandelt beziehungsweise kodiert.**
+Die Werte werden nach denselben Feldregeln wie vorher kodiert:
 
 ```text
-Zahlenfeld fehlt → [0, 0, 0, 0, 0]  # sofern allow_missing=True
-Wert ist None   → [1, 0, 0, 0, 0]  # sofern allow_none=True
-Zahlenwert 0    → [1, 1, 0, 0, 0]
-Boolean False   → [1, 1, 0]
+Kandidat 0, payload.released = True   → [1, 1, 1]
+Kandidat 0, payload.release_time = 0  → [1, 1, 0, 0, 0]
+
+Kandidat 1, payload.released fehlt   → [0, 0, 0]
+Kandidat 1, payload.release_time fehlt → [0, 0, 0, 0, 0]
 ```
 
-Die ersten beiden Zahlen zeigen:
+**Hier wird allow_missing angewendet.** Die gemeinsame Payload-Beschreibung
+enthält Felder für verschiedene Aktionstypen. Mit `allow_missing=True`
+darf ein nicht benötigter Schlüssel fehlen.
 
-- Ist das Feld vorhanden?
-- Ist sein Wert bekannt beziehungsweise gesetzt?
+Das ist etwas anderes als `None`:
 
-**Wichtig:** Fehlen oder `None` müssen erlaubt sein. Sonst entsteht eine
-Fehlermeldung. Konkret darf `completed_time` im Schema `None` sein, aber
-nicht fehlen – das leere Dictionary im Beispiel würde dafür also einen
-Fehler auslösen.
+```python
+{"release_time": 0}     # Schlüssel vorhanden, Wert gesetzt
+{}                      # Schlüssel fehlt: braucht allow_missing=True
+{"release_time": None}  # Schlüssel vorhanden, Wert None: braucht allow_none=True
+```
 
-**2. Eine ganze Tabellenzeile**
+`allow_missing` und `allow_none` sind nur Erlaubnisse im Schema und erzeugen
+keine zusätzlichen Spalten. Für `release_time` ist `None` nicht erlaubt.
+Zusätzlich prüft `RLObservationEncoder` die Pflichtfelder je Aktion:
+Bei `release_job` muss eine Freigabezeit vorhanden sein; bei `wait_job`
+wird keine benötigt.
 
-Angenommen, drei Store-Zeilen sind vorbereitet, aber es gibt nur zwei Stores:
+**Ein leerer Payload macht die Warteaktion nicht zur Auffüllzeile.**
+Die Aktion selbst ist vorhanden, ihr Payload-Dictionary ebenfalls.
+Nur die nicht verwendeten Unterfelder bleiben null.
+
+Jede Kandidatenzeile besteht in Example 5 aus:
 
 ```text
-Zeile 1: Store A, leer        → Zeilenmaske 1
-Zeile 2: Store B, zwei Jobs   → Zeilenmaske 1
-Zeile 3: kein weiterer Store → Zeilenmaske 0
+2      Kennzeichnungen des ganzen Kandidaten
++ 18   action_type
++ 121  payload einschließlich seiner Unterfelder
+= 141  Zahlenspalten
 ```
 
-Die dritte Zeile bleibt mit Nullen gefüllt. Das heißt **Padding**.
+Für vorgemerkte Aktionen in `entities["selected_actions"]` kommen noch drei
+Zahlen für `target_id` hinzu: `141 + 3 = 144`.
 
-**Die Zeilenmaske sagt also: „Existiert dieser Eintrag?“**
-
-**`present` und `known` sagen: „Ist dieses einzelne Feld vorhanden und sein
-Wert gesetzt?“**
-
-Die unbenutzte dritte Zeile wird nicht auf fehlende Pflichtfelder geprüft.
-
-Hier werden drei Dinge beschrieben:
-
-**1. Welche vorbereiteten Zeilen sind tatsächlich belegt?**
-
-Angenommen, zwei Aktionen werden angeboten, aber vier Plätze sind vorbereitet:
+**Die Belegungsmaske gehört zu den ganzen Kandidatenzeilen**
 
 ```text
 Platz 0: Job freigeben → Maske 1
 Platz 1: Warten        → Maske 1
-Platz 2: unbenutzt     → Maske 0
-Platz 3: unbenutzt     → Maske 0
+Platz 2 bis 36: frei   → Maske 0
 ```
 
-`candidates["features"]` enthält die kodierten Zahlenzeilen.
-`candidates["mask"]` enthält dazu `[1, 1, 0, 0]`.
-
-Bei Stores gilt dasselbe: **Ein vorhandener Store mit null Jobs bekommt
-Maskenwert `1`.** Er existiert, obwohl er leer ist.
-
-**2. Darf das Netz Warten auswählen?**
-
-Das prüft die **zusätzliche Wartemaske**. Im Beispiel ist Warten zwar
-angeboten, wird aber gesperrt, weil auch „Job freigeben“ möglich ist.
-
-**Angeboten bedeutet deshalb nicht automatisch auswählbar.**
-
-**3. Wie viele Plätze werden vorbereitet?**
-
-Beispielsweise:
-
-```text
-max_routes = 4       → Platz für insgesamt vier Routen
-max_route_steps = 3  → Platz für höchstens drei Schritte je Route
-```
-
-Diese Größen werden aus der Fabrikkonfiguration ermittelt. Reichen sie
-nicht aus, meldet der Encoder einen Fehler, statt Daten wegzulassen.
-
-Gemeint ist: **Wenn für diesen Produktionsfall keine Routen benötigt werden,
-muss die Kodierung dafür keine Plätze vorbereiten.**
-
-```text
-Keine Routen benötigt
-→ max_routes = 0
-→ Die Routentabelle hat null Zeilen.
-```
-
-Man erfindet also keine zusätzliche Route, nur damit eine Tabellenzeile
-vorhanden ist.
-
-Ebenso gilt:
-
-```text
-Keine Bearbeitungsschritte vorgesehen
-→ max_route_steps = 0
-→ Keine Plätze für Bearbeitungsschritte nötig.
-```
-
-**Wichtig ist der Unterschied:**
-
-- **Unbenutzter vorbereiteter Platz:** Eine Zeile existiert und wird mit
-  Nullen gefüllt.
-- **Kapazität `0`:** Es wird überhaupt keine Zeile vorbereitet.
-
-Das Netz ist darauf ausgelegt, auch solche Tabellen mit null Zeilen zu
-verarbeiten.
-
-#### Wie Text-IDs und ihre Verweise kodiert werden
-
-Hier geht es darum, **Namen durch feste Zahlenkennungen zu ersetzen**.
-
-Bei drei registrierten IDs entsteht beispielsweise:
-
-```text
-Job A → 1 / 4 = 0.25
-Job B → 2 / 4 = 0.50
-Job C → 3 / 4 = 0.75
-```
-
-**Wozu dient das?** Dieselbe ID kann an mehreren Stellen vorkommen:
-
-```text
-Aktuelles Objekt im context:     Job B → Zahlenkennung 0.50
-ID in der Objektzeile von Job B: Job B → Zahlenkennung 0.50
-```
-
-Dadurch können die Angaben im `context` mit der richtigen Objektzeile
-verbunden werden.
-
-Ein einzelnes ID-Feld für Job B ergibt:
-
-```text
-[1, 1, 0.50]
- │  │    └─ Zahlenkennung
- │  └────── Wert bekannt
- └───────── Feld vorhanden
-```
-
-**`0.50` ist nur eine Kennung. Sie sagt nicht, dass Job B besser, wichtiger
-oder näher als Job A ist.**
-
-Die ID-Kodierung bedeutet vereinfacht:
-
-**1. Namen bekommen feste Zahlen.**
-
-`RLObservationEncoder` erstellt dafür eine Zuordnung:
-
-```text
-Job A → 0.25
-Job B → 0.50
-Job C → 0.75
-```
-
-**2. Diese Zahlen werden nicht trainiert.**
-
-Sie entstehen durch eine feste Rechenregel. Das Netz erhält beispielsweise
-`0.50` statt des Namens `"Job B"`.
-
-```text
-Wert in der Anfrage:          "Job B"
-Eintrag im ID-Verzeichnis:    "Job B" → 0.50
-Kodierter Abschnitt fürs Netz: [1, 1, 0.50]
-```
-
-**3. Sonderwörter werden gesondert markiert.**
-
-`"unconfigured"` bedeutet „nicht konfiguriert“. Statt einer normalen
-ID-Kennung wird dafür eine zusätzliche Kennzeichnung auf `1` gesetzt.
-
-Bei einem ID-Feld mit den erlaubten Sonderwerten `"unconfigured"` und
-`"defect"` sieht das so aus:
-
-```text
-Spalten:
-[vorhanden, bekannt, normale ID-Kennung, unconfigured, defect]
-
-Normale ID 0.50 → [1, 1, 0.50, 0, 0]
-"unconfigured"  → [1, 1, 0,    1, 0]
-"defect"        → [1, 1, 0,    0, 1]
-```
-
-**Kurz: Namen → feste Zahlenkennung. Sonderzustände → zusätzliche
-Ja/Nein-Kennzeichnungen.**
-
-**Wie wird das aktuelle Objekt seiner Tabellenzeile zugeordnet?**
-
-Im `context` steht die Kennung des Objekts, das gerade eine Aktion braucht.
-Die Objekttabelle enthält dagegen die Zustandsdaten aller Objekte:
-
-```text
-Im context:
-Aktuelle Objekt-ID = 0.50
-
-In der Objekttabelle:
-Zeile 0: Job A, ID 0.25, Zustandsdaten von A
-Zeile 1: Job B, ID 0.50, Zustandsdaten von B  ← aktuelles Objekt
-Zeile 2: Job C, ID 0.75, Zustandsdaten von C
-```
-
-Der Actor-Code ordnet die Kontextkennung `0.50` der Objektzeile mit
-derselben Kennung zu. **So stehen ihm die Zustandsdaten von Job B zur
-Verfügung.** Welche ID-Stellen dafür zusammengehören, beschreibt
-`network_schema`. Beide Kennungen stammen dabei aus demselben
-Objektverzeichnis.
-
-Job B behält seine Kennung, auch wenn sich seine Zustandsdaten ändern.
-Taucht später eine nicht registrierte Objekt-ID wie `"Job D"` auf, meldet
-der Encoder einen Fehler.
-
-**Objekte und Stores haben getrennte ID-Verzeichnisse**
-
-Das folgende Beispiel betrachtet zwei verschiedene Verzeichnisse. Eine
-Kennung gilt nur innerhalb ihres jeweiligen Verzeichnisses:
-
-```text
-Objektverzeichnis: {"A": 0.25, "B": 0.50, "C": 0.75}
-Storeverzeichnis:  {"A": 0.50}
-
-ID "A" als Objekt → 0.25
-ID "A" als Store  → 0.50
-```
-
-Der Text `"A"` ist gleich, bezeichnet hier aber zwei unterschiedliche
-Einträge. Die Feldbeschreibung legt fest, welches Verzeichnis zu einem
-ID-Feld gehört. Objekt-IDs werden deshalb mit dem Objektverzeichnis
-aufgelöst, Store-IDs mit dem Storeverzeichnis.
-
-**Wie Zeilen, Spalten und Kandidaten geordnet werden**
-
-- **Tabellenzeilen:** nach ihren ursprünglichen Schlüsseln sortiert.
-- **Zahlenspalten:** in der Reihenfolge der Feldbeschreibung.
-- **Kandidaten:** in der ursprünglichen Angebotsreihenfolge, nicht sortiert.
-  Dadurch bezeichnet der vom Netz gewählte Index weiterhin dieselbe Aktion
-  aus der angebotenen Kandidatenliste.
-
-```text
-Objektdaten in der Anfrage: Job C, Job A, Job B
-Zeilen der Objekttabelle:   Job A, Job B, Job C  (sortiert)
-
-Feldbeschreibung: released, danach queue_priority
-Zahlenabschnitte: Dictionary-Kennzeichnungen, released, queue_priority
-
-Angebotene Kandidaten bleiben unverändert:
-Index 0 → Warten
-Index 1 → Job freigeben
-
-Das Netz wählt Index 1 → Job freigeben.
-```
-
-#### Wie daraus die vollständige Netzeingabe entsteht
-
-Damit aus den einzelnen Feldern eine vollständige Beobachtung entsteht,
-legt `RLObservationEncoder` die Arrays und Masken an. Anschließend lässt
-er `FieldEncoder` die Felder kodieren und trägt die Zahlen an den
-festgelegten Stellen ein.
-
-Die Zahlenarrays stellt die Bibliothek NumPy bereit. Ein 1D-Vektor ist
-eine Reihe von Zahlen, eine 2D-Matrix hat Zeilen und Spalten wie eine Tabelle.
-`np.float32` ist das verwendete Zahlenformat mit 32 Bit und begrenzter Genauigkeit.
-
-Der folgende Aufrufbaum zeigt die Reihenfolge im Code:
-
-```text
-RLObservationEncoder.encode(request)
-└─ _encode(request, allow_empty_candidates=False)
-   ├─ _source_rows(request)
-   │  └─ (snapshot, rows): Daten prüfen und den Tabellen zuordnen
-   ├─ empty_observation(): Nullarrays und Zeilenmasken vorbereiten
-   ├─ FieldEncoder.encode(CONTEXT_FIELDS, context)
-   ├─ für jeden Datensatz jeder Entitätstabelle:
-   │  └─ FieldEncoder.encode(Tabellenschema, Datensatz)
-   └─ für jeden Kandidaten in seiner Angebotsreihenfolge:
-      └─ FieldEncoder.encode(ACTION_FIELDS, Kandidat)
-
-FieldEncoder.encode(schema, value)
-├─ width(schema): benötigte Zahlenspalten bestimmen
-├─ np.zeros(..., dtype=np.float32): einen 1D-Vektor mit Nullen anlegen
-└─ _write(...): Felder und Unterfelder in diesen Vektor schreiben
-```
-
-`_source_rows()` teilt die Daten auf: Objektzustände kommen nach `objects`,
-Stores nach `stores`, Konfigurationen in ihre eigenen Tabellen und die
-Rest-Routen aller Jobs nach `routes`. Die vorgemerkten Aktionen stehen unter
-`selected_actions`.
-
-Derselbe Store kann in mehreren Objektbeschreibungen vorkommen. Seine ID
-sorgt dafür, dass er trotzdem nur eine Zeile in der Store-Tabelle bekommt.
-Widersprechen sich zwei Beschreibungen desselben Stores, meldet der Encoder
-einen Fehler.
-
-Das Ergebnis ist weiterhin ein **Dictionary mit getrennten Arrays**.
-Es wird nicht alles zu einem einzigen langen Vektor zusammengeklebt:
-`context` ist ein 1D-Vektor. Die Entitätstabellen und die Kandidatentabelle
-sind 2D-Matrizen. Ihre Masken sind eigene 1D-Vektoren.
-
-Ein Snapshot kann auch nur den Zustand zeigen, ohne eine neue Aktion
-anzufordern. Dafür gibt es `encode_snapshot(snapshot)`. Es verwendet denselben
-Aufbau, erlaubt aber `current_object_id=None` und eine leere Kandidatenliste.
-Die Kandidatenmaske enthält dann nur Nullen. Aus dieser Eingabe darf keine
-neue Aktion gewählt werden.
-
-| Baustein                 | Aufgabe                                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `ObservationSchema.py` | Beschreibt die Felder und ihre Umrechnung: Zahlen, Wahrheitswerte, Kategorien, IDs und erlaubte fehlende Werte.                      |
-| `RLObservationEncoder` | Prüft die Anfrage, ordnet die Daten den Tabellen zu und lässt Kontext, Tabellenzeilen und Kandidaten kodieren.                     |
-| `FieldEncoder`         | Rechnet die einzelnen Felder in Zahlen um. `_write()` bearbeitet auch Unterfelder.                                                 |
-| Gymnasium-`spaces`     | Beschreiben die fertige Eingabe: ihre Form, ihren Datentyp und den erlaubten Zahlenbereich. Sie rechnen die Daten nicht selbst um.   |
-| `network_schema`       | Beschreibt, welche Maske zu welcher Tabelle gehört und welche ID-Spalten zusammenpassen. Aktuelle Zustandswerte stehen nicht darin. |
-
-#### Gemeinsame Feldbeschreibung statt ausgewählter Merkmale
-
-Ein **Schema** ist hier ein Bauplan für die Daten. Es sagt zum Beispiel:
-„`released` ist ein Wahrheitswert“ oder „`selected_machine_id` verweist auf
-eine Maschine“. Dieser Bauplan steht in `ObservationSchema.py`.
-
-Aus ihm entstehen die Reihenfolge der Zahlenspalten, das Eingabeformat und
-die ID-Verbindungen für den Actor. Es gibt also nicht für jede Tabelle eine
-andere, von Hand geschriebene Umrechnung.
-
-Die Feldbeschreibung besteht aus normalen Python-Dictionaries:
+Die vollständige Maske lautet deshalb:
 
 ```python
-# Ausschnitt aus der Feldbeschreibung, nicht das vollständige Job-Schema.
-JOB_FIELDS = {
-    "released": bool,
-    "queue_priority": float,
-    "selected_machine_id": {
-        "value": {"id_from": "machines"},
-        "allow_none": True,
+np.array([1, 1] + [0] * 35, dtype=np.int8)
+```
+
+Sie hat keine zusätzlichen `present`-/`known`-Spalten. Sie markiert nur,
+welche der 37 vorbereiteten Kandidatenzeilen tatsächlich belegt sind.
+
+Die **Wartemaske des Actors** ist davon getrennt: Sie kann die angebotene
+Warteaktion später sperren, weil auch eine andere gültige Aktion möglich ist.
+Der Encoder lässt die angebotene Warteaktion trotzdem als echte Zeile mit
+Belegungsmaske `1` stehen.
+
+<a id="wie-daraus-die-vollständige-netzeingabe-entsteht"></a>
+
+##### 6. SpineRLEnv speichert das fertige Ergebnis
+
+`RLObservationEncoder.encode()` gibt das Dictionary mit den gefüllten
+NumPy-Arrays zurück. Damit ist der Aufruf aus Schritt 1 abgeschlossen:
+
+```python
+self._observation = self.encoder.encode(value)
+```
+
+<a id="dasselbe-beispiel-nach-der-kodierung"></a>
+
+So ist die fertige Beobachtung aufgebaut. `...` kürzt nur die Darstellung
+der langen Matrizen ab; im Speicher sind die Zahlen vollständig vorhanden:
+
+```text
+self._observation = {
+    "context": context_vector,                  # 1D: 55 Zahlen
+    "entities": {
+        "objects": array([[...], ...]),         # 43 × 1597
+        "objects_mask": array([1, 1, ...]),      # 43 Werte
+        "stores": array([[...], ...]),          # 35 × 2609
+        "stores_mask": array([1, 1, ...]),       # 35 Werte
+        "selected_actions": array([[...], ...]), # 43 × 144
+        "selected_actions_mask": array([...]),  # 19 Einsen, 24 Nullen
+        "routes": array([[...], ...]),          # 3024 × 37
+        "routes_mask": array([...]),
+        # Weitere Konfigurationstabellen und ihre Masken.
     },
-    "general_state": ("intact", "defect", "scrap"),
+    "candidates": {
+        "features": array([[...], ...]),        # 37 × 141
+        "mask": array([1, 1, 0, ..., 0]),        # 37 Werte
+    },
 }
 ```
 
-`bool` bedeutet Wahrheitswert: `True` oder `False`. `float` bezeichnet hier
-ein Zahlenfeld. Das Tupel bei `general_state` nennt die erlaubten Kategorien:
-`"intact"`, `"defect"` oder `"scrap"`. `id_from` nennt das passende
-ID-Verzeichnis. Die Hülle aus `value` und `allow_none` erlaubt in diesem
-Beispiel auch „noch keine Maschine gewählt“, also `None`.
+**Es gibt keinen einzigen gemeinsamen langen Vektor für alle Fabrikdaten.**
+Nur `context` ist ein einzelner 1D-Vektor. Die Objekt-, Store- und
+Kandidatenzeilen stehen jeweils in eigenen 2D-Matrizen. Ihre Zeilenmasken
+sind separate 1D-Vektoren.
 
-Für größere Daten gibt es weitere Beschreibungen:
+Eine **2D-Matrix** hat Zeilen und Spalten. Bei `objects` gehört eine Zeile
+zu einem Objekt; ihre 1597 Spalten enthalten dessen kodierte Felder.
+Die Spaltenzahl ist deshalb nicht einfach die Anzahl der Feldnamen.
 
-- Ein verschachteltes Dictionary beschreibt Unterfelder.
-- `items` beschreibt die Einträge einer Liste.
-- `keys_from` und `values` beschreiben ein Dictionary mit IDs als Schlüsseln,
-  etwa die Restlebensdauer je Werkzeug.
-- `members_from` beschreibt eine ungeordnete Auswahl von IDs, etwa die
-  Objekte, die einen Snapshot ausgelöst haben.
+Die Umwandlung der ursprünglichen Anfrage lässt sich damit so zuordnen:
 
-Bei diesen Sammlungen nennt `max_length` nicht direkt eine Anzahl, sondern
-den Namen eines Kapazitätswerts. Beispiel: `max_length="max_tools"` und
-`capacities["max_tools"]=5` bereiten fünf Werkzeugplätze vor. Enthält die
-Liste nur zwei Werkzeuge, bleiben drei Plätze frei. Mehr als fünf Einträge
-führen zu einem Fehler. Alle solchen Höchstzahlen stehen gemeinsam im
-Dictionary `capacities`.
+| Ursprüngliche Daten | Stelle im fertigen Dictionary |
+| --- | --- |
+| `request.observation` | `context` und die Fabriktabellen in `entities` |
+| `request.selected_actions` | `entities["selected_actions"]` und die zugehörige Zeilenmaske |
+| `request.candidates` | `candidates["features"]` und `candidates["mask"]` |
 
-Der Unterschied zwischen `allow_none` und `allow_missing` wird unter
-[Zahlen, fehlende Werte und Masken](#zahlen-fehlende-werte-und-masken)
-mit den zugehörigen Zahlenbeispielen erklärt.
-
-Beim Speichern muss die Beschreibung als JSON darstellbar sein. Deshalb
-werden `float` und `bool` als Textnamen gespeichert und Tupel als Listen.
-Die übrige Dictionary-Struktur bleibt erhalten. Beim Laden werden Felder,
-Datentypen und Reihenfolge mit der erwarteten Beschreibung verglichen.
-
-`observation_schema()` beschreibt nur die drei Eingabegruppen `context`,
-`entities` und `candidates` mit ihren Masken. Die Felder einer Tabelle gelten
-für jede ihrer Zeilen. Erklärtexte und Prüfregeln sind keine zusätzlichen
-Eingabewerte für das Netz.
-
-Der Encoder ignoriert keine unbekannten Felder. Er meldet das betreffende
-Feld, zum Beispiel `objects[...].selected_machine_id`. Neue Observer-Felder
-müssen deshalb zuerst in der zentralen Beschreibung ergänzt werden.
-Auch unbekannte IDs oder zu kleine Kapazitäten führen zu einem Fehler.
-Es werden keine Daten still abgeschnitten.
-
-Das Schema beschränkt die Netzeingabe also nicht auf wenige von Hand
-ausgewählte Entscheidungskriterien. Es beschreibt die bereitgestellten
-Fabrikdaten mit ihren Feldern und Datentypen. Neue Daten werden trotzdem
-erst übernommen, wenn ihre Beschreibung ergänzt wurde.
-
-#### Entitäten, aktuelles Objekt und Aktionen
-
-**Entitäten** sind hier die Dinge und Datensätze, die das Netz betrachtet.
-Unter `entities` stehen getrennte Tabellen für laufende Objekte, Stores und
-Rest-Routen. Dazu kommen die Konfigurationen von Produkten, Werkzeugen,
-Operationen, Maschinen, Korridoren, Layouts, Aufträgen und Szenarien.
-
-Eine Angabe behält dabei ihre Bedeutung. Die Liste der erlaubten Werkzeuge
-einer Maschine bleibt diese Liste. Sie wird nicht durch das gerade montierte
-Werkzeug ersetzt. Ebenso sind Produktzustand und Qualität getrennt:
-Ein poliertes Teil kann gleichzeitig defekt sein.
-
-Jobs und ihre Zusammenfassungen enthalten die tatsächlichen Zähler aus dem
-Job: `defect_count`, `rework_count` und `scrap_count` für Defekte, Nacharbeit
-und Ausschuss. Die beiden Restanzahlen stehen dagegen **nur an einer Route**:
-
-- `remaining_operation_count`: so viele Operationen enthält diese Rest-Route.
-- `remaining_machine_count`: so viele Maschineneinsätze enthält diese Folge.
-  Zwei Operationen auf derselben Maschine zählen als zwei Einsätze, nicht als
-  eine unterschiedliche Maschine.
-
-Eine Rest-Route ist ein möglicher weiterer Weg des Jobs durch Operationen
-und Maschinen. Unterschiedliche Wege behalten ihre eigenen Anzahlen.
-Hat eine Route zwei Operationen und eine andere vier, werden beide Werte
-getrennt gespeichert. Die Kapazität der jeweiligen Fabrik muss diese Folgen
-aufnehmen können. Es gibt dafür keinen zusätzlichen gemeinsamen Restwert
-am Job, am Roboter, an der Maschine oder in einer Jobzusammenfassung.
-
-Der ActionGenerator bereitet die Wege vor der Auswahl auf. Sie stehen im
-Snapshot unter `remaining_routes_by_job_id`. Der Encoder übernimmt sie in
-`entities["routes"]`, jeweils mit Job-ID, Operationsfolge, Maschinenfolge
-und den beiden Restanzahlen. Er sucht keinen besten Weg aus.
-
-**Jede Route steht dort einmal je aktueller Netzeingabe.** Das bedeutet nicht,
-dass alle Routen nur am Simulationsanfang berechnet werden. Für einen neuen
-Snapshot wird der aktuelle Zustand erneut aufbereitet. Die vollständigen
-Folgen werden nicht zusätzlich in jede Jobzusammenfassung oder Storezeile
-kopiert.
-
-Für die Routen gelten außerdem diese Regeln:
-
-- Die Routensuche und die Erzeugung von Ablageaktionen teilen sich ihre
-  Ergebnisse innerhalb desselben Snapshots. Die Prüfungen auf Kapazität und
-  Verfügbarkeit bleiben dabei erhalten.
-- Eine laufende Bearbeitung gehört bis zu ihrem tatsächlichen Abschluss
-  noch zur verbleibenden Folge. Eine schon gewählte nächste Operation oder
-  Maschine wird berücksichtigt.
-- Ein Weg muss zu Layout, Maschinentyp und Werkzeug passen. Das sagt noch
-  nicht, dass die Maschinen und Puffer gerade frei sind. Ob eine konkrete
-  Aktion jetzt möglich ist, prüft weiterhin der ActionGenerator.
-- Die normale Suche betrachtet endliche Folgen, in denen sich ein
-  Produktzustand nicht wiederholt. Eine ausdrücklich gewählte Nacharbeit
-  wird getrennt aufgebaut: Ausgangspunkt ist das Eingangsprodukt der
-  Operation, bei der der Defekt entstanden ist.
-
-Diese Daten liegen schon vor der Policy-Auswahl bereit. Sie werden nicht
-erst von der Heuristik berechnet. Deren bisherige Bewertungsformeln lesen
-die beiden Restanzahlen nicht. Ihre Gewichte und Formeln werden durch diese
-Bereitstellung der Daten nicht geändert.
-
-Listen und Unterfelder bleiben nach ihrem Schema zugeordnet. Wiederholte
-Storebeschreibungen verweisen über dieselbe Store-ID auf dieselbe
-Storezeile. Vorgemerkte Aktionen behalten ihr Zielobjekt und ihren Payload.
-
-`context` enthält keine zweite, von Hand zusammengestellte Kopie des
-aktuellen Jobs oder Roboters. Stattdessen verweist `current_object_id` auf
-die passende Zeile in `objects`. Steht dort etwa die ID von Roboter A,
-findet das Netz darüber dessen Zustandszeile mit Position und getragenem Job.
-
-Auch ein Kandidat enthält nur seine tatsächlich gelieferten Payload-Felder.
-Ein fehlendes Feld ist nicht dasselbe wie `None` und nicht dasselbe wie eine
-noch am Job gespeicherte Route. Die Konfiguration zeigt grundsätzlich
-vorhandene Möglichkeiten. Sie ersetzt nicht die Prüfung, welche Aktionen
-im aktuellen Zustand tatsächlich möglich sind.
+**`request.observation` und `self._observation` sind also nicht dasselbe:**
+Das erste enthält die ursprünglichen Fabrikdaten; das zweite ist die fertig
+kodierte Netzeingabe aus allen drei Teilen des `DecisionRequest`.
+Hier wird nichts an die Simulation zurückgeschickt und keine Aktion ausgewählt.
 
 #### Konkrete Eingabeformen für Example 5
 
-Die folgenden Formen gelten für **eine Beobachtung** der aktuellen Datei
-`sources/simulationexamples/example_5.py`. Sie wurden mit
-`observation_capacities()` und `RLObservationEncoder` aus der Konfiguration
-ermittelt. Dafür wurde weder eine Simulation noch ein Netztraining gestartet.
-Andere Fabriken können andere Formen brauchen.
+Die folgenden Formen wurden an derselben Anfrage geprüft. Sie beschreiben
+die vorbereiteten Plätze. Die Zahl der gerade belegten Plätze kann kleiner
+sein. Zum Beispiel sind von 37 Kandidatenplätzen nur zwei belegt und von
+43 Plätzen für vorgemerkte Aktionen nur 19.
 
-Die Schreibweise `(43, 1597)` bedeutet zum Beispiel: 43 vorbereitete Zeilen
-mit je 1597 Zahlenspalten. `(55,)` bezeichnet nur eine Reihe mit 55 Zahlen.
+| Eingabefeld | Form | Inhalt |
+| --- | --- | --- |
+| `context` | `(55,)` | Kontextvektor |
+| `entities["objects"]` | `(43, 1597)` | Laufende Objektzustände |
+| `entities["stores"]` | `(35, 2609)` | Stores und ihre Inhalte |
+| `entities["products"]` | `(8, 25)` | Produktkonfigurationen |
+| `entities["operations"]` | `(12, 27)` | Operationskonfigurationen |
+| `entities["machines"]` | `(12, 59)` | Maschinenkonfigurationen |
+| `entities["tools"]` | `(5, 20)` | Werkzeugkonfigurationen |
+| `entities["corridors"]` | `(3, 61)` | Korridorkonfigurationen |
+| `entities["layouts"]` | `(1, 31)` | Layoutkonfiguration |
+| `entities["orders"]` | `(8, 26)` | Auftragskonfigurationen |
+| `entities["scenarios"]` | `(1, 31)` | Szenariokonfiguration |
+| `entities["configuration_maxima"]` | `(1, 22)` | Konfigurationsmaxima |
+| `entities["selected_actions"]` | `(43, 144)` | Vorgemerkte Aktionen |
+| `entities["routes"]` | `(3024, 37)` | Rest-Routen aller Jobs |
+| `candidates["features"]` | `(37, 141)` | Zahlenzeilen der angebotenen Aktionen |
+| `candidates["mask"]` | `(37,)` | Belegungsmaske der Kandidaten |
 
-| Eingabefeld                          | Form           | Bedeutung                                                                                                 |
-| ------------------------------------ | -------------- | --------------------------------------------------------------------------------------------------------- |
-| `context`                          | `(55,)`      | Ein 1D-Vektor mit 55 Zahlen.                                                                              |
-| `entities["objects"]`              | `(43, 1597)` | Bis zu 43 Objektzeilen, je ein 1D-Vektor mit 1597 Zahlen.                                                 |
-| `entities["stores"]`               | `(35, 2609)` | Bis zu 35 Storezeilen mit jeweils 2609 Zahlen.                                                            |
-| `entities["products"]`             | `(8, 25)`    | Produktkonfigurationen.                                                                                   |
-| `entities["operations"]`           | `(12, 27)`   | Operationskonfigurationen.                                                                                |
-| `entities["machines"]`             | `(12, 59)`   | Maschinenkonfigurationen; die laufenden Maschinenzustände stehen zusätzlich unter `objects`.          |
-| `entities["tools"]`                | `(5, 20)`    | Werkzeugkonfigurationen.                                                                                  |
-| `entities["corridors"]`            | `(3, 61)`    | Korridorkonfigurationen.                                                                                  |
-| `entities["layouts"]`              | `(1, 31)`    | Layoutkonfiguration.                                                                                      |
-| `entities["orders"]`               | `(8, 26)`    | Auftragskonfigurationen.                                                                                  |
-| `entities["scenarios"]`            | `(1, 31)`    | Szenariokonfiguration.                                                                                    |
-| `entities["configuration_maxima"]` | `(1, 22)`    | Beschriebene Konfigurationsmaxima.                                                                        |
-| `entities["selected_actions"]`     | `(43, 144)`  | Vorgemerkte Aktionen dieses Snapshots; häufig sind noch keine Plätze belegt.                            |
-| `entities["routes"]`               | `(3024, 37)` | Plätze für die Rest-Routen aller Jobs, nicht zwingend 3024 vorhandene Routen.                           |
-| `candidates["features"]`           | `(37, 141)`  | Bis zu 37 angebotene Aktionen; pro Kandidat ein 1D-Vektor mit 141 Zahlen.                                 |
-| `candidates["mask"]`               | `(37,)`      | Ein Belegungswert pro Kandidatenplatz: `1` für eine angebotene Aktion, `0` für einen Auffüllplatz. |
+Jede Entitätstabelle hat zusätzlich eine Zeilenmaske. Bei `objects` ist
+deren Form `(43,)`, bei `routes` `(3024,)`. Masken bestehen aus `0` und `1`.
+Wertearrays verwenden `float32`, Masken `int8`.
 
-Jede Entitätstabelle hat zusätzlich eine Zeilenmaske.
-`entities["objects_mask"]` hat zum Beispiel die Form `(43,)` und
-`entities["routes_mask"]` die Form `(3024,)`.
+Die Kapazitäten werden aus der Fabrikkonfiguration und dem Produktionsfall
+ermittelt und für das Netz gespeichert. `max_routes=3024` begrenzt die
+gesamte Routentabelle; `max_route_steps=3` die Folge innerhalb einer Route.
+Eine andere Fabrikkonfiguration kann andere Formen benötigen.
 
-Die Zahlenarrays verwenden `np.float32`. Masken verwenden `np.int8`, also
-ein Ganzzahlformat mit 8 Bit, und enthalten nur `0` oder `1`. Die Zahl der
-vorbereiteten Plätze ist nicht die Zahl der gerade vorhandenen Einträge.
+Benötigt eine Entitätstabelle in einer anderen Konfiguration keine
+Einträge, darf ihre Kapazität `0` sein: Die Tabelle hat dann null Zeilen.
+Bei einer Liste mit Kapazität `0` entfallen nur die Eintragsplätze;
+die Kennzeichnungen `present` und `known` für das Listenfeld bleiben.
+Es wird kein Ersatzobjekt erfunden. Die Kandidatenkapazität `max_actions`
+ist dagegen mindestens `1`.
 
-Bei vier angebotenen Aktionen sieht die Kandidatenmaske beispielsweise
-so aus. Die restlichen 33 Plätze sind keine auswählbaren Aktionen:
+**Beschreibung und Zahlenwerte sind verschiedene Dinge**
 
-```python
-np.array([1, 1, 1, 1] + [0] * 33, dtype=np.int8)
-```
+- `ObservationSchema.py` beschreibt die Felder und ihre Regeln.
+- `encoder.field_names` enthält die Namen der Zahlenspalten.
+- Gymnasium-`spaces` beschreiben Form, Datentyp und erlaubten Zahlenbereich.
+- `network_schema` beschreibt Maskenzuordnungen und ID-Verbindungen.
+- Die aktuellen Zahlen stehen ausschließlich in den Arrays der kodierten Beobachtung.
 
-Eine angebotene Warteaktion ist ein echter Kandidat mit Maske `1`, auch
-wenn ihr Payload keine einzelnen Werte braucht. Ein leerer Store bleibt
-ebenfalls eine echte Zeile. Die Maske bezeichnet also ganze Zeilen;
-`present` und `known` beschreiben einzelne Felder darin.
-
-Ein Feld kann mehrere Zahlenspalten brauchen. Deshalb ist die Spaltenzahl
-nicht einfach die Zahl der Feldnamen. Eine Route in Example 5 darf höchstens
-drei Operations- und Maschinenschritte enthalten. Daraus entstehen ihre
-37 Spalten:
-
-```text
-2       Kennzeichnungen des gesamten Routendatensatzes
-+ 3     Job-ID: present, known, Kennung
-+ 11    Operationsliste: 2 Kennzeichnungen + 3 ID-Plätze mit jeweils 3 Zahlen
-+ 11    Maschinenliste:  2 Kennzeichnungen + 3 ID-Plätze mit jeweils 3 Zahlen
-+ 5     verbleibende Operationsanzahl als Zahlenfeld
-+ 5     verbleibende Maschineneinsätze als Zahlenfeld
-= 37    Zahlenspalten je Routenzeile
-```
-
-Auch die 55 Zahlen im Kontext lassen sich so zählen: zwei Kennzeichnungen
-für den ganzen Datensatz, fünf für `time`, drei für `current_object_id`
-und zwei plus 43 Mitgliedschaftsplätze für `policy_trigger_sender_ids`.
-Für `time=1.0` stehen darin die fünf Zahlen `[1, 1, 0.5, 0, 0]`.
-Das ist nur ein Ausschnitt und nicht der ganze Kontextvektor.
-
-**Spaltennamen und Zahlenwerte sind verschieden.** Am bereits erstellten Encoder
-enthält `encoder.field_names["tools"]` die Spaltenüberschriften. Die wirklichen
-Zahlen stehen in `observation["entities"]["tools"]`, für dieses Beispiel mit
-Form `(5, 20)`. Die Überschriften gelten für jede Werkzeugzeile.
-`entity_feature_size=1597` bezeichnet hier dagegen nur die Breite von `objects`,
-nicht die Breite aller Entitätstabellen.
-
-Die 20 Werkzeugspalten ergeben sich aus zwei Kennzeichnungen für die gesamte Zeile,
-drei für `tool_type_id` und jeweils fünf für `mount_time`, `unmount_time` und
-`total_life_units`: `2 + 3 + 5 + 5 + 5 = 20`.
-Für `mount_time=1` lautet dessen Abschnitt `[1, 1, 0.5, 0, 0]`.
-
-Ein Kandidat besitzt hier 141 Spalten: zwei Zeilenkennzeichnungen, 18 für
-`action_type` (zwei Kennzeichnungen plus 16 One-hot-Plätze) und 121 für `payload`.
-Bei `selected_actions` kommen drei Spalten für das Zielobjekt `target_id` hinzu:
-`141 + 3 = 144`. Masken bleiben separate Vektoren ohne eigene
-`present`-/`known`-Spalten.
-
-Die vollständige aktuelle Reihenfolge lässt sich am verwendeten Encoder auslesen;
-eine zusätzliche, mehrere Tausend Zeilen lange Spaltenliste ist dafür nicht nötig:
+Beispielsweise hat `entities["tools"]` die Form `(5, 20)`:
+zwei Kennzeichnungen der Zeile, drei Zahlen für die Werkzeug-ID und jeweils
+fünf für Montagezeit, Demontagezeit und Gesamtlebensdauer.
+`encoder.field_names["tools"]` liefert die dazugehörigen Spaltennamen,
+nicht die aktuellen Werte. Sie lassen sich so ansehen:
 
 ```python
 for index, name in enumerate(encoder.field_names["tools"]):
     print(index, name)
 ```
+
+`entity_feature_size=1597` bezeichnet nur die Breite von `objects`,
+nicht die Breite aller Entitätstabellen. Beim Speichern wird die
+Feldbeschreibung JSON-fähig abgelegt: `float` und `bool` werden als Textnamen
+und Kategorien-Tupel als Listen gespeichert. Beim Laden werden Felder,
+Datentypen und Reihenfolge mit der erwarteten Beschreibung verglichen.
+
+Unerwartete Felder, unbekannte IDs, fehlende Pflichtfelder oder zu viele
+Einträge werden nicht still ignoriert oder abgeschnitten, sondern als
+Fehler gemeldet. Die fachlichen Daten werden nicht durch heuristische
+Scores ersetzt. Der Encoder lernt nichts und verändert keine Netzgewichte.
+
+Für reine Zustandsaufnahmen ohne Aktionsanfrage gibt es außerdem
+`encode_snapshot(snapshot)`. Dabei sind `current_object_id=None` und eine
+leere Kandidatenliste möglich. Bei einer laufenden Entscheidungsanfrage
+verlangt `encode()` dagegen eine aktuelle Objekt-ID und mindestens einen
+Kandidaten. Eine Beobachtung ohne angebotene Kandidaten dient nicht zur
+Aktionsauswahl.
+
+Im nächsten Abschnitt wird erklärt, wie der Actor diese NumPy-Arrays
+als PyTorch-Tensoren verarbeitet.
 
 <a id="netz-und-gespeicherte-modelle"></a>
 

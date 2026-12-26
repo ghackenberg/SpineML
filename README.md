@@ -3730,10 +3730,28 @@ Job C → 0.75
 Sie entstehen durch eine feste Rechenregel. Das Netz erhält beispielsweise
 `0.50` statt des Namens `"Job B"`.
 
+```text
+Wert in der Anfrage:          "Job B"
+Eintrag im ID-Verzeichnis:    "Job B" → 0.50
+Kodierter Abschnitt fürs Netz: [1, 1, 0.50]
+```
+
 **3. Sonderwörter werden gesondert markiert.**
 
 `"unconfigured"` bedeutet „nicht konfiguriert“. Statt einer normalen
 ID-Kennung wird dafür eine zusätzliche Kennzeichnung auf `1` gesetzt.
+
+Bei einem ID-Feld mit den erlaubten Sonderwerten `"unconfigured"` und
+`"defect"` sieht das so aus:
+
+```text
+Spalten:
+[vorhanden, bekannt, normale ID-Kennung, unconfigured, defect]
+
+Normale ID 0.50 → [1, 1, 0.50, 0, 0]
+"unconfigured"  → [1, 1, 0,    1, 0]
+"defect"        → [1, 1, 0,    0, 1]
+```
 
 **Kurz: Namen → feste Zahlenkennung. Sonderzustände → zusätzliche
 Ja/Nein-Kennzeichnungen.**
@@ -3742,17 +3760,57 @@ Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** erhalten
 denselben Zahlenwert. Der gleiche Text in einem anderen Verzeichnis muss
 dagegen nicht dieselbe Kennung bekommen.
 
+Ein kleines Beispiel mit zwei getrennten Verzeichnissen:
+
+```text
+Objektverzeichnis: {"A": 0.25, "B": 0.50, "C": 0.75}
+Storeverzeichnis:  {"A": 0.50}
+
+ID "A" als Objekt → 0.25
+ID "A" als Store  → 0.50
+```
+
+Der Text `"A"` ist gleich, bezeichnet hier aber Einträge in verschiedenen
+Verzeichnissen.
+
 Diese Zuordnung verbindet die Tabellen. Beispielsweise findet das Netz über
 die Beschreibung der ID-Verbindungen (`network_schema`) zu
 `context.current_object_id` die passende Zeile in `entities["objects"]`.
 Die Verzeichnisse werden nicht bei jeder Aktion neu vergeben.
 Eine später unbekannte ID führt zu einem Fehler.
 
+Im Drei-Job-Beispiel von oben:
+
+```text
+Aktuelles Objekt im context: Job B → Zahlenkennung 0.50
+
+Objekttabelle:
+Zeile 0: Job A → ID-Kennung 0.25
+Zeile 1: Job B → ID-Kennung 0.50  ← passt zum aktuellen Objekt
+Zeile 2: Job C → ID-Kennung 0.75
+
+Spätere Anfrage mit "Job D": Fehler, weil diese ID nicht registriert ist.
+```
+
 **Zeilen und Spalten werden unterschiedlich geordnet:** Tabellenzeilen
 werden nach ihren ursprünglichen Schlüsseln sortiert. Zahlenspalten folgen
 der Reihenfolge des Schemas. Kandidaten werden dagegen nicht sortiert.
 Sie behalten die Angebotsreihenfolge. Nur so bezeichnet der zurückgegebene
 Index weiterhin genau die angebotene Aktion.
+
+```text
+Objektdaten in der Anfrage: Job C, Job A, Job B
+Zeilen der Objekttabelle:   Job A, Job B, Job C  (sortiert)
+
+Feldbeschreibung: released, danach queue_priority
+Zahlenabschnitte: Dictionary-Kennzeichnungen, released, queue_priority
+
+Angebotene Kandidaten bleiben unverändert:
+Index 0 → Warten
+Index 1 → Job freigeben
+
+Das Netz wählt Index 1 → Job freigeben.
+```
 
 #### Wie daraus die vollständige Netzeingabe entsteht
 

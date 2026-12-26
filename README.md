@@ -3803,14 +3803,15 @@ Zahlen werden als Gleitkommawerte, Masken als `True`/`False` verarbeitet.
 Ein **Batch** enthält `B` Beobachtungen. Die Formen sind dann beispielsweise
 `(B, 55)` für den Kontext und `(B, 43, 1597)` für die Objekte.
 
-Innerhalb jeder Tabelle verarbeitet dasselbe Teilnetz alle Zeilen.
-Die gelernten Merkmale werden über Mittel- und Maximalwerte zusammengefasst;
-Auffüllzeilen werden ignoriert.
+Der Actor hat für jede Entitätstabelle ein **eigenes kleines neuronales Netz**,
+etwa `entity_encoders["objects"]` für Objektzeilen. Dieses Teilnetz verwendet
+für alle Zeilen dieser Tabelle dieselben Gewichte. Es berechnet gelernte
+Merkmale, deren **spaltenweise Mittel- und Maximalwerte** die Tabelle
+zusammenfassen. Auffüllzeilen werden ignoriert.
 
-Zusätzlich werden die ID-Verbindungen verwendet. Verweist zum Beispiel
-ein Ablagekandidat auf einen Zielpuffer, bekommt die Bewertung dieses
-Kandidaten auch die Daten der passenden Pufferzeile. Das Netz muss den
-Zielpuffer also nicht allein aus einer beliebigen Zahlenkennung erraten.
+Über **ID-Verbindungen** nutzt der Actor außerdem passende Zeilen:
+Verweist ein Ablagekandidat auf einen Zielpuffer, fließen dessen gelernte
+Merkmale in die Bewertung dieses Kandidaten ein.
 
 Daraus berechnet der Actor für jeden Kandidaten einen **Logit**, also einen
 gelernten Auswahlwert. Ein Logit ist noch keine Wahrscheinlichkeit.

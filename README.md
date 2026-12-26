@@ -3251,15 +3251,57 @@ Derselbe Store kann in mehreren Objektbeschreibungen vorkommen. Über seine
 ID wird er trotzdem nur einmal in `rows["stores"]` aufgenommen.
 Widersprüchliche Angaben zum selben Store führen zu einem Fehler.
 
-Anschließend legt `empty_observation()` die vorbereiteten Zahlenarrays
-mit Nullen an. Ihre Größen stammen aus der Fabrikkonfiguration und dem
-Produktionsfall, nicht aus einer frei gewählten Anzahl:
+**Die Rohdaten sind jetzt geordnet. Als Nächstes wird die Ausgabe vorbereitet.**
+
+`_source_rows()` ist damit fertig und kehrt zu `RLObservationEncoder._encode()`
+zurück. Dort folgen diese beiden Aufrufe aufeinander:
+
+```python
+# In RLObservationEncoder._encode():
+
+# 1. Rohdaten aus der Anfrage in Dictionaries ordnen:
+snapshot, rows = self._source_rows(request)
+
+# 2. Ergebnis-Dictionary mit zunächst nur Nullen vorbereiten:
+result = self.empty_observation()
+```
+
+**`empty_observation()` ist also eine weitere Hilfsmethode desselben
+`RLObservationEncoder`.** Sie erstellt keine neuen Fabrikdaten und startet
+keine neue Episode. Sie bereitet nur den Speicherplatz für die kodierte
+Ausgabe vor.
+
+„Empty“ bedeutet hier **noch mit Nullen gefüllt**, nicht ein leeres
+Dictionary `{}`. Der Aufbau von `result` sieht für Example 5 gekürzt so aus:
+
+```python
+import numpy as np
+
+result = {
+    "context": np.zeros(55, dtype=np.float32),
+    "entities": {
+        "objects": np.zeros((43, 1597), dtype=np.float32),
+        "objects_mask": np.zeros(43, dtype=np.int8),
+        "stores": np.zeros((35, 2609), dtype=np.float32),
+        "stores_mask": np.zeros(35, dtype=np.int8),
+        # Weitere vorbereitete Tabellen und ihre Zeilenmasken.
+    },
+    "candidates": {
+        "features": np.zeros((37, 141), dtype=np.float32),
+        "mask": np.zeros(37, dtype=np.int8),
+    },
+}
+```
+
+`np.zeros()` legt ein Zahlenarray an und füllt es mit Nullen. Die Größen
+stammen aus der Fabrikkonfiguration und dem Produktionsfall, nicht aus
+einer frei gewählten Anzahl. Danach werden Kontext, Objektzeilen und
+Kandidaten kodiert und in die vorbereiteten Arrays eingetragen:
 
 ```text
-context:              55 Zahlen
-objects:              43 Zeilen mit je 1597 Zahlen
-stores:               35 Zeilen mit je 2609 Zahlen
-candidates.features:  37 Zeilen mit je 141 Zahlen
+Zunächst: result["context"] hat 55 Zahlenplätze, alle sind 0.
+                           ↓ FieldEncoder kodiert die Kontextdaten
+Danach:   Dieselben 55 Plätze enthalten die kodierten Werte.
 ```
 
 Die Bibliothek NumPy stellt diese Arrays bereit. Werte verwenden `float32`

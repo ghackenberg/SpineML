@@ -3803,11 +3803,38 @@ Zahlen werden als Gleitkommawerte, Masken als `True`/`False` verarbeitet.
 Ein **Batch** enthält `B` Beobachtungen. Die Formen sind dann beispielsweise
 `(B, 55)` für den Kontext und `(B, 43, 1597)` für die Objekte.
 
-Der Actor hat für jede Entitätstabelle ein **eigenes kleines neuronales Netz**,
-etwa `entity_encoders["objects"]` für Objektzeilen. Dieses Teilnetz verwendet
-für alle Zeilen dieser Tabelle dieselben Gewichte. Es berechnet gelernte
-Merkmale, deren **spaltenweise Mittel- und Maximalwerte** die Tabelle
-zusammenfassen. Auffüllzeilen werden ignoriert.
+Der Actor hat **eigene gelernte Encoder**, also kleine neuronale Teilnetze:
+
+```text
+context                → context_encoder
+entities["objects"]    → entity_encoders["objects"]
+entities["stores"]     → entity_encoders["stores"]
+weitere Entitätstabellen → jeweils eigenes Teilnetz
+candidates["features"] → candidate_encoder
+```
+
+Der Kontext-Encoder verarbeitet den ganzen Kontextvektor. Die Tabellen-
+und Kandidaten-Encoder verarbeiten jeweils die einzelnen Zeilen, mit
+**denselben Gewichten innerhalb ihrer Tabelle**. Anders als `FieldEncoder`
+lernen diese Teilnetze während des Trainings.
+
+Für jede **Entitätstabelle** werden die gelernten Merkmale anschließend
+spaltenweise durch Mittel- und Maximalwerte zusammengefasst.
+Ein vereinfachtes Beispiel mit zwei Merkmalen:
+
+```text
+Merkmale von Objekt A: [0.2, 0.8]
+Merkmale von Objekt B: [0.6, 0.4]
+Auffüllzeile:          wird ignoriert, weil ihre Zeilenmaske 0 ist
+
+Mittelwerte:          [0.4, 0.6]  → Durchschnitt je Spalte
+Maximalwerte:         [0.6, 0.8]  → größter Wert je Spalte
+```
+
+In der ersten Spalte ist der Mittelwert `(0.2 + 0.6) / 2 = 0.4`
+und der Maximalwert `0.6`. So entstehen zwei Zusammenfassungen der
+Entitätstabelle. **Die Kandidaten bleiben dagegen einzeln erhalten**,
+damit der Actor jede angebotene Aktion getrennt bewerten kann.
 
 Über **ID-Verbindungen** nutzt der Actor außerdem passende Zeilen:
 Verweist ein Ablagekandidat auf einen Zielpuffer, fließen dessen gelernte

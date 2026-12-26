@@ -3713,22 +3713,30 @@ Ein einzelnes ID-Feld für Job B ergibt:
 **`0.50` ist nur eine Kennung. Sie sagt nicht, dass Job B besser, wichtiger
 oder näher als Job A ist.**
 
-Beim **ersten Kodieren** legt `RLObservationEncoder` dafür pro ID-Gruppe
-ein Verzeichnis an, zum Beispiel für Objekte, Stores oder Werkzeuge.
-Er sortiert die tatsächlich vorhandenen IDs nach ihren Textschlüsseln mit
-`sorted`.
+Die ID-Kodierung bedeutet vereinfacht:
 
-Bei `N` IDs erhält die ID an Position `i` die Kennung
-**`(i + 1) / (N + 1)`**. `i` beginnt bei null. Entscheidend ist die Zahl
-registrierter IDs, nicht die maximale Kapazität der Tabelle.
+**1. Namen bekommen feste Zahlen.**
 
-Die Kennung ist kein gelerntes Embedding, also kein vom Netz gelernter
-Merkmalsvektor. Normale IDs werden nicht wie Zustandskategorien one-hot
-kodiert. Null bleibt als nicht belegte Kennung frei.
+`RLObservationEncoder` erstellt dafür eine Zuordnung:
 
-Einige ID-Felder erlauben außerdem Sondertexte, etwa `"unconfigured"`.
-Diese erhalten eigene `0`/`1`-Spalten statt einer normalen ID-Kennung.
-Welche Sondertexte erlaubt sind, steht im Schema.
+```text
+Job A → 0.25
+Job B → 0.50
+Job C → 0.75
+```
+
+**2. Diese Zahlen werden nicht trainiert.**
+
+Sie entstehen durch eine feste Rechenregel. Das Netz erhält beispielsweise
+`0.50` statt des Namens `"Job B"`.
+
+**3. Sonderwörter werden gesondert markiert.**
+
+`"unconfigured"` bedeutet „nicht konfiguriert“. Statt einer normalen
+ID-Kennung wird dafür eine zusätzliche Kennzeichnung auf `1` gesetzt.
+
+**Kurz: Namen → feste Zahlenkennung. Sonderzustände → zusätzliche
+Ja/Nein-Kennzeichnungen.**
 
 Alle Verweise auf dieselbe ID **desselben ID-Verzeichnisses** erhalten
 denselben Zahlenwert. Der gleiche Text in einem anderen Verzeichnis muss

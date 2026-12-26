@@ -3746,54 +3746,26 @@ In unserer Anfrage sind beispielsweise zwei von 37 Kandidatenplätzen und
 | `candidates["features"]`           | `(37, 141)`  | Zahlenzeilen der angebotenen Aktionen |
 | `candidates["mask"]`               | `(37,)`      | Belegungsmaske der Kandidaten         |
 
-Alle Wertematrizen verwenden `float32`. Jede Entitätstabelle hat eine eigene
-`int8`-Zeilenmaske; etwa `objects_mask` mit Form `(43,)`.
-Die Masken enthalten nur `0` oder `1`.
-
-`max_routes=3024` begrenzt die Routentabelle, `max_route_steps=3` die Folge
-innerhalb einer Route. Die Kapazitäten werden aus der Fabrikkonfiguration
-und dem Produktionsfall ermittelt. Tabellen mit Kapazität `0` haben keine
-Zeilen; Listen mit Kapazität `0` behalten nur ihre Feldkennzeichnungen.
-Es wird kein Ersatzobjekt angelegt.
-
-`ObservationSchema.py` enthält die Regeln, `encoder.field_names` die
-Spaltennamen, Gymnasium-`spaces` die Formatbeschreibung und `network_schema`
-die Masken- und ID-Verbindungen. Die aktuellen Werte stehen in den Arrays.
-
-Unbekannte Felder oder IDs, fehlende Pflichtfelder und zu viele Einträge
-führen zu einem Fehler statt zu stillen Datenverlusten. Der Encoder lernt
-nichts und verändert keine Netzgewichte. Für reine Zustandsaufnahmen ohne
-Aktionsanfrage gibt es zusätzlich `encode_snapshot(snapshot)`.
-
-Im nächsten Abschnitt verarbeitet der Actor die NumPy-Arrays als
-PyTorch-Tensoren.
+Wertearrays verwenden `float32`, Zeilenmasken `int8` mit `0` oder `1`.
+Die Arraygrößen stammen aus der Fabrikkonfiguration und dem Produktionsfall.
+Ungültige Daten führen zu einem Fehler, nicht zu stillen Datenverlusten.
+**Der Encoder rechnet Daten um; er trainiert kein Netz.**
 
 <a id="netz-und-gespeicherte-modelle"></a>
 
 #### Von den NumPy-Arrays zum Monte-Carlo-Actor
 
-Bis hier hat die CPU die Daten in NumPy-Arrays umgerechnet. Beim Aufruf des
-Actors bringt `MonteCarloPolicy._convert_observation()` die Arrays auf das
-Rechengerät des Netzes. Der Code verwendet dafür
-`torch.as_tensor(..., device=self.device)`.
-Im regulären Trainingspfad ist dieses Gerät die CUDA-GPU.
-
-PyTorch nennt seine Zahlenarrays **Tensoren**. Das Netz verarbeitet die
-Zahlen als Gleitkommatensoren und die Masken als Bool-Tensoren, also mit
-`True` oder `False`.
-
-Oft werden mehrere Beobachtungen zusammen verarbeitet. Diese Gruppe heißt
-**Batch**. Ihre Größe `B` steht als zusätzliche erste Zahl in der Form:
-Kontext `(B, 55)`, Objekte `(B, 43, 1597)` und Kandidaten `(B, 37, 141)`.
-Beim Sammeln sind das die zusammen ausgewerteten Worker-Beobachtungen.
-Beim Lernen sind es die Einträge des jeweiligen Lern-Minibatches.
-`B` ist nicht die Zahl der Minibatches.
-
 Der [Actor](sources/SpineML/Control/RLPolicy/MonteCarlo/MonteCarloPolicy.py)
-berechnet aus jeder Zahlenzeile eine Zahlenliste mit fester Länge. Diese enthält
-vom Netz gelernte Merkmale. Innerhalb einer Tabelle verarbeitet dasselbe
-Teilnetz jede Zeile. Aus den belegten Zeilen werden Mittelwerte und
-Maximalwerte gebildet; Auffüllzeilen zählen nicht mit.
+wandelt die NumPy-Arrays mit `torch.as_tensor(..., device=self.device)` in
+PyTorch-Tensoren um. Beim CUDA-Training liegen sie auf der GPU.
+Zahlen werden als Gleitkommawerte, Masken als `True`/`False` verarbeitet.
+
+Ein **Batch** enthält `B` Beobachtungen. Die Formen sind dann beispielsweise
+`(B, 55)` für den Kontext und `(B, 43, 1597)` für die Objekte.
+
+Innerhalb jeder Tabelle verarbeitet dasselbe Teilnetz alle Zeilen.
+Die gelernten Merkmale werden über Mittel- und Maximalwerte zusammengefasst;
+Auffüllzeilen werden ignoriert.
 
 Zusätzlich werden die ID-Verbindungen verwendet. Verweist zum Beispiel
 ein Ablagekandidat auf einen Zielpuffer, bekommt die Bewertung dieses

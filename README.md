@@ -3610,14 +3610,40 @@ operation_sequence = [
 machine_sequence = ["Near basic", "Near basic", "Near finishing"]
 ```
 
-Beide Folgen haben drei Einträge. Das sind drei Maschineneinsätze, obwohl
-`"Near basic"` zweimal vorkommt. Mit `max_route_steps=3` benötigt eine Route
-37 Zahlenspalten:
+Die Namen werden über das Operations- beziehungsweise Maschinenverzeichnis
+in ID-Kennungen umgerechnet. Die Reihenfolge bleibt erhalten. Jede Folge
+ergibt hier **11 Zahlen**: zwei Kennzeichnungen für die Liste und drei
+Zahlen je ID. Die Feldabschnitte der Routenzeile sehen gerundet so aus:
 
-```text
-2 Datensatzkennzeichnungen + 3 Job-ID
-+ 11 Operationsfolge + 11 Maschinenfolge
-+ 5 Operationsanzahl + 5 Maschineneinsätze = 37
+```python
+operation_sequence_encoded = np.array([
+    1, 1,                    # Liste vorhanden und bekannt
+    1, 1, 0.76923078,         # Rough blank A
+    1, 1, 0.23076923,         # Basic housing milling
+    1, 1, 0.46153846,         # Housing finishing
+], dtype=np.float32)
+
+machine_sequence_encoded = np.array([
+    1, 1,                    # Liste vorhanden und bekannt
+    1, 1, 0.69230771,         # Near basic
+    1, 1, 0.69230771,         # Near basic erneut
+    1, 1, 0.84615386,         # Near finishing
+], dtype=np.float32)
+```
+
+Die vollständige Routenzeile hat **37 Zahlen**. Hinzu kommen die
+Jobkennung und die beiden Restanzahlen. Beide Anzahlen sind hier `3`
+und werden zu `3 / (1 + 3) = 0.75`:
+
+```python
+route_encoded = np.concatenate([
+    np.array([1, 1], dtype=np.float32),             # Ganzer Datensatz
+    np.array([1, 1, 0.36363637], dtype=np.float32),  # Housing batch A:0
+    operation_sequence_encoded,                   # 11 Zahlen
+    machine_sequence_encoded,                     # 11 Zahlen
+    np.array([1, 1, 0.75, 0, 0], dtype=np.float32),  # 3 Operationen
+    np.array([1, 1, 0.75, 0, 0], dtype=np.float32),  # 3 Maschineneinsätze
+])
 ```
 
 Die Routen werden vor der Kodierung vom ActionGenerator bereitgestellt.

@@ -11,21 +11,13 @@ import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
-from SpineML.Control.RLPolicy.Shared.VoluntaryWaitPenalty import (
-    checked_voluntary_wait_penalty,
-    checked_voluntary_wait_penalty_cap,
-    checked_voluntary_wait_penalty_mode,
-)
-
-
 _ALGORITHMS = {"TianshouREINFORCE": "monte-carlo"}
 # Der Kalibrierungsfaktor steht im signierten Baseline-Bericht, nicht hier:
 # So bleiben auch alte Manifeste ohne diesen neuen Parameter unverändert fortsetzbar.
 _SETTINGS = (
     "algorithm", "episodes", "workers", "train_seeds", "baseline_seeds",
     "evaluation_seeds", "seed", "max_simulation_time", "device", "batch_size",
-    "learning_rate", "episodes_per_update", "gamma", "baseline_mode", "voluntary_wait_penalty",
-    "voluntary_wait_penalty_mode", "voluntary_wait_penalty_cap",
+    "learning_rate", "episodes_per_update", "gamma", "baseline_mode",
     "checkpoint_every",
 )
 
@@ -117,47 +109,38 @@ def read_resume_manifest(directory):
         if (isinstance(metadata, dict) and "baseline_mode" in metadata
                 and metadata["baseline_mode"] != baseline_mode):
             raise ValueError("Return-Baseline in Manifest und gespeicherten Trainingseinstellungen widersprechen sich.")
-    penalty = validate_wait_penalty_configuration(settings, manifest.get("artifact_context", {}))
-    penalty_mode = checked_voluntary_wait_penalty_mode(settings.get("voluntary_wait_penalty_mode", "constant"))
-    penalty_cap = checked_voluntary_wait_penalty_cap(settings.get("voluntary_wait_penalty_cap", 10))
+    validate_reward_configuration(settings, manifest.get("artifact_context", {}))
     for metadata in (hyperparameters, manifest.get("runtime", {}), manifest):
         if not isinstance(metadata, dict):
             continue
-        for name, expected, validator in (
-                ("voluntary_wait_penalty", penalty, checked_voluntary_wait_penalty),
-                ("voluntary_wait_penalty_mode", penalty_mode, checked_voluntary_wait_penalty_mode),
-                ("voluntary_wait_penalty_cap", penalty_cap, checked_voluntary_wait_penalty_cap)):
-            if name in metadata and validator(metadata[name]) != expected:
-                raise ValueError(f"{name} in Manifest und Trainingseinstellungen widersprechen sich.")
+        reject_legacy_wait_penalty(metadata)
     if not checkpoint_path(directory, manifest).is_file():
         raise ValueError("Es wurde noch keine vollständige Trainingssicherung geschrieben.")
     return manifest
 
 
-def validate_wait_penalty_configuration(settings: Mapping, context: Mapping) -> float:
-    """Prüft den optionalen Reward-Abzug, ohne signierte Altdaten zu ergänzen."""
-    penalty = checked_voluntary_wait_penalty(settings.get("voluntary_wait_penalty", 0.0))
+def reject_legacy_wait_penalty(metadata):
+    """Alte Läufe ohne Abzug bleiben lesbar; andere Rewards werden nicht still geändert."""
+    penalty = metadata.get("voluntary_wait_penalty", 0.0)
+    if isinstance(penalty, bool) or not isinstance(penalty, (int, float)) or penalty != 0:
+        raise ValueError("Läufe mit freiwilligem Warteabzug werden nicht mehr unterstützt.")
+
+
+def validate_reward_configuration(settings: Mapping, context: Mapping) -> None:
+    """Prüft die Reward-Einstellungen, ohne signierte Altdaten zu verändern."""
     if not isinstance(context, Mapping):
         raise ValueError("Der Trainingskontext muss ein Dictionary sein.")
     environment = context.get("environment", {})
     if not isinstance(environment, Mapping):
         raise ValueError("Der Trainingskontext enthält keine gültigen Environment-Einstellungen.")
-    saved_penalty = checked_voluntary_wait_penalty(environment.get("voluntary_wait_penalty", 0.0))
+    reject_legacy_wait_penalty(settings)
+    reject_legacy_wait_penalty(environment)
     if settings.get("training_wait_weight") != environment.get("training_wait_weight"):
         raise ValueError("Inconsistent training wait weight")
-    if saved_penalty != penalty:
-        raise ValueError("voluntary_wait_penalty in Trainingskontext und Trainingseinstellungen widersprechen sich.")
-    for name, default, validator in (
-            ("voluntary_wait_penalty_mode", "constant", checked_voluntary_wait_penalty_mode),
-            ("voluntary_wait_penalty_cap", 10, checked_voluntary_wait_penalty_cap)):
-        if validator(settings.get(name, default)) != validator(environment.get(name, default)):
-            raise ValueError(f"{name} in Trainingskontext und Trainingseinstellungen widersprechen sich.")
-    if penalty and settings.get("baseline_mode", "none") not in ("none", "past-total-return"):
-        raise ValueError("Die Return-Baseline past-episode-mean unterstützt keine Zwischenrewards; voluntary_wait_penalty muss 0 sein.")
-    return penalty
 
 
 def training_settings(args):
+    reject_legacy_wait_penalty(vars(args))
     settings = {}
     for name in _SETTINGS:
         if hasattr(args, name):
@@ -165,9 +148,6 @@ def training_settings(args):
     if settings.get("algorithm") == "monte-carlo":
         settings.setdefault("gamma", 1.0)
         settings.setdefault("baseline_mode", "none")
-        settings.setdefault("voluntary_wait_penalty", 0.0)
-        settings.setdefault("voluntary_wait_penalty_mode", "constant")
-        settings.setdefault("voluntary_wait_penalty_cap", 10)
     if getattr(args, "training_wait_weight", None) is not None:
         settings["training_wait_weight"] = args.training_wait_weight
     if getattr(args, "development_every", None):

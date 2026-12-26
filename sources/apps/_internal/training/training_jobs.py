@@ -92,7 +92,7 @@ def build_training_plan(model_file, *, project_root=None, python_executable=None
             "development_seeds": [41, 42], "evaluation_seeds": list(range(91, 101)),
             "seed": 201, "device": "cuda", "batch_size": 64, "learning_rate": 0.0001,
             "gamma": 1.0, "baseline_mode": "past-total-return", "mask_wait": True,
-            "training_wait_weight": 0.0, "voluntary_wait_penalty": 0.0,
+            "training_wait_weight": 0.0,
             "development_every": 100, "checkpoint_every": 1, "limit_safety_factor": 2.0,
             "input_hashes": inputs}
 
@@ -114,7 +114,7 @@ def _command(plan):
     command.extend([
         "--seed", "201", "--batch-size", "64", "--learning-rate", "0.0001",
         "--gamma", "1", "--baseline-mode", "past-total-return", "--mask-wait",
-        "--training-wait-weight", "0", "--voluntary-wait-penalty", "0",
+        "--training-wait-weight", "0",
         "--development-every", "100", "--checkpoint-every", "1", "--limit-safety-factor", "2",
     ])
     return command

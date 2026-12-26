@@ -331,18 +331,12 @@ def main(argv: list[str] | None = None) -> None:
     mode = {"deterministic": not args.explore, "policy_seeds": args.policy_seeds,
             "policy_seed_mode": policy_seed_mode,
             "run_mode": run_mode,
-            "voluntary_wait_penalty": float(env_config.get("voluntary_wait_penalty", 0.0)),
-            "voluntary_wait_penalty_mode": env_config.get("voluntary_wait_penalty_mode", "constant"),
-            "voluntary_wait_penalty_cap": int(env_config.get("voluntary_wait_penalty_cap", 10)),
-            "reward_semantics": "RL reward/training_return includes optional voluntary-wait deductions; base_terminal_reward does not.",
-            "global_cost_semantics": "Common production cost; unchanged by the optional training penalty."}
+            "reward_semantics": "Terminal reward without direct voluntary-wait deductions.",
+            "global_cost_semantics": "Common production cost."}
 
     if env_config.get("training_wait_weight") is not None:
         mode["training_wait_weight"] = env_config["training_wait_weight"]
         mode["reward_semantics"] = "1/(1+training_cost); total_cost always uses wait weight 1."
-
-    if env_config.get("voluntary_wait_penalty_mode") == "logarithmic":
-        mode["reward_semantics"] = "1/(1+training_cost) minus cumulative logarithmic step penalties. Evaluation total_cost includes wait fraction."
 
     if args.wait_threshold is not None:
         mode["wait_threshold"] = args.wait_threshold
@@ -426,9 +420,7 @@ def main(argv: list[str] | None = None) -> None:
                 "longest_voluntary_wait_streak": longest_wait,
                 "simulation_end_time": info.get("simulation_time"),
                 "base_terminal_reward": float(info.get("base_reward", reward_total)),
-                "episode_wait_penalty": float(info.get("episode_wait_penalty", 0.0)),
                 "voluntary_wait_count": int(info.get("voluntary_wait_count", 0)),
-                "episode_wait_penalty_units": info.get("episode_wait_penalty_units", info.get("voluntary_wait_count", 0)),
                 "global_cost": float(info["global_cost"]), "metrics": info["metrics"],
                 "decisions": info["decision_count"], "limit_reason": info.get("truncation_reason"),
                 "elapsed_seconds": perf_counter() - run_started_at,

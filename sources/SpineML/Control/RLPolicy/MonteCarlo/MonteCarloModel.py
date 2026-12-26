@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from collections.abc import Mapping
 import json
 import math
 from numbers import Real
@@ -231,14 +230,6 @@ class MonteCarloModel:
             raise TypeError("resume muss True oder False sein.")
         if not self.environment_creators:
             raise ValueError("Zum Training werden Simulationsumgebungen benötigt.")
-        if self.baseline_mode == "past-episode-mean":
-            from ..Shared.VoluntaryWaitPenalty import checked_voluntary_wait_penalty
-
-            for creator in self.environment_creators:
-                configuration = getattr(creator, "env_config", None)
-                if isinstance(configuration, Mapping) and checked_voluntary_wait_penalty(
-                        configuration.get("voluntary_wait_penalty", 0.0)) > 0:
-                    raise ValueError("Die terminale Episodenmittel-Baseline unterstützt keine Warte-Zwischenstrafen; baseline_mode='none' verwenden.")
         if resume and not self._loaded_training_checkpoint:
             raise ValueError("Zum Fortsetzen wird ein vollständiger Trainingscheckpoint benötigt.")
         if not resume and (self.episodes_collected or self._loaded_training_checkpoint):

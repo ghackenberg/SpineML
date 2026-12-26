@@ -26,20 +26,12 @@ from .RLObservationEncoder import (
     observation_schema,
 )
 from .RLReward import RLReward
-from .VoluntaryWaitPenalty import (
-    checked_voluntary_wait_penalty,
-    checked_voluntary_wait_penalty_cap,
-    checked_voluntary_wait_penalty_mode,
-)
 
 
 _ENVIRONMENT_DEFAULTS = {
     # Fallback für direkte API-Nutzung/alte Kontexte; neue Trainings überschreiben ihn durch die Heuristikkalibrierung.
     "max_simulation_time": 10_000.0,
     "response_timeout": 120.0,  # Höchstens 120 reale Sekunden auf Nachricht oder Threadende warten; bei Erfolg sofort weiter.
-    "voluntary_wait_penalty": 0.0,
-    "voluntary_wait_penalty_mode": "constant",
-    "voluntary_wait_penalty_cap": 10,
     "cost_version": "legacy",
     "training_wait_weight": None,
 }
@@ -231,6 +223,12 @@ def _environment_config(config: Mapping | None) -> dict:
         # Alte gespeicherte Kontexte dürfen das frühere Limit enthalten; es wird nicht mehr angewendet.
         config = dict(config)
         config.pop("max_decisions", None)
+        # Alte Modelle ohne Warteabzug bleiben ladbar; die frühere Strafregel gibt es nicht mehr.
+        penalty = config.pop("voluntary_wait_penalty", 0.0)
+        if isinstance(penalty, bool) or not isinstance(penalty, (int, float)) or penalty != 0:
+            raise ValueError("Modelle mit freiwilligem Warteabzug werden nicht mehr unterstützt.")
+        config.pop("voluntary_wait_penalty_mode", None)
+        config.pop("voluntary_wait_penalty_cap", None)
         unknown = set(config) - set(values)
         if unknown:
             raise ValueError(f"Unbekannte RL-Environment-Einstellungen: {sorted(unknown)}")
@@ -256,10 +254,6 @@ def _environment_config(config: Mapping | None) -> dict:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise ValueError(f"{name} muss endlich und positiv sein.")
         values[name] = float(value)
-
-    values["voluntary_wait_penalty"] = checked_voluntary_wait_penalty(values["voluntary_wait_penalty"])
-    values["voluntary_wait_penalty_mode"] = checked_voluntary_wait_penalty_mode(values["voluntary_wait_penalty_mode"])
-    values["voluntary_wait_penalty_cap"] = checked_voluntary_wait_penalty_cap(values["voluntary_wait_penalty_cap"])
 
 
     # Gibt alle geprüften Einstellungen zurück, nicht die Zustandsdaten einer Simulation.
@@ -362,10 +356,8 @@ def validate_training_context(
         # Nur die lokale Kopie ergänzen: alte signierte Kontexte bleiben unverändert.
         saved_config.setdefault("cost_version", "legacy")
         saved_config.setdefault("training_wait_weight", None)
-        saved_config.setdefault("voluntary_wait_penalty", 0.0)
-        saved_config.setdefault("voluntary_wait_penalty_mode", "constant")
-        saved_config.setdefault("voluntary_wait_penalty_cap", 10)
-        if set(saved_config) != set(_ENVIRONMENT_DEFAULTS):
+        legacy_fields = {"voluntary_wait_penalty", "voluntary_wait_penalty_mode", "voluntary_wait_penalty_cap"}
+        if set(saved_config) - legacy_fields != set(_ENVIRONMENT_DEFAULTS):
             raise ValueError("Der Checkpoint-Kontext muss alle Environment-Einstellungen enthalten.")
         saved_config = _environment_config(saved_config)
         saved_model = context["model_file"]

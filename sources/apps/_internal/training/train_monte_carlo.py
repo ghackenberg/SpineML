@@ -154,23 +154,6 @@ def parse_arguments():
              "(100 Prozent Reserve). Empirische Reserve, keine Garantie für andere Seeds oder Policies; "
              "nicht mit einer manuellen --max-simulation-time kombinieren.",
     )
-    common.add_argument(
-        "--voluntary-wait-penalty", type=nonnegative_float, default=0.0,
-        help="Grundbetrag des Reward-Abzugs, wenn das Netz Warten wählt und zugleich mindestens eine Nicht-Warten-Aktion gültig ist. "
-             "Erzwungenes Warten bleibt ohne Abzug; globale Kosten und Endbelohnung bleiben unverändert. "
-             "Standard: 0.0 (deaktiviert); nicht mit --baseline-mode past-episode-mean kombinieren.",
-    )
-    common.add_argument(
-        "--voluntary-wait-penalty-mode", choices=("constant", "progressive", "logarithmic"), default="constant",
-        help="logarithmic: Grundbetrag mal min(cap, log2(1 + produktive Aktionen)). constant: jede freiwillige Wartewahl kostet den Grundbetrag. progressive: wiederholtes freiwilliges Warten "
-             "desselben Objekts kostet 1x, 2x, ... bis zur Obergrenze; Nicht-Warten und Episodenstart setzen die Serie zurück. "
-             "Standard: constant; nur bei positivem --voluntary-wait-penalty wirksam.",
-    )
-    common.add_argument(
-        "--voluntary-wait-penalty-cap", type=positive_int, default=10,
-        help="Höchster Multiplikator der progressiven Warte-Strafe pro Objekt, nicht die Anzahl erlaubter Warteaktionen. "
-             "Standard: 10, also höchstens 10 mal --voluntary-wait-penalty je freiwilliger Wartewahl.",
-    )
 
 
     common.add_argument(
@@ -230,27 +213,21 @@ def parse_arguments():
 
     # Liest alle Argumente ein und speichert ihre Werte in args.
     args = parser.parse_args()
-    if args.mask_wait and (args.two_head or args.voluntary_wait_penalty or args.training_wait_weight):
+    if args.mask_wait and (args.two_head or args.training_wait_weight):
         parser.error("--mask-wait benötigt einen einfachen Actor ohne freiwillige Wartekosten.")
-    logarithmic = args.voluntary_wait_penalty_mode == "logarithmic"
-    if logarithmic and args.training_wait_weight != 0:
-        parser.error("logarithmic benötigt --training-wait-weight 0.")
-    if args.training_wait_weight is not None and ((args.voluntary_wait_penalty and not logarithmic) or args.gamma != 1):
-        parser.error("Kostenreward benötigt Gamma 1 und keine separate Warte-Strafe.")
+    if args.training_wait_weight is not None and args.gamma != 1:
+        parser.error("Kostenreward benötigt Gamma 1.")
     if args.baseline_mode != "none" and args.gamma != 1.0:
         parser.error("--baseline-mode past-episode-mean benötigt --gamma 1.")
-    if args.baseline_mode == "past-episode-mean" and args.voluntary_wait_penalty != 0.0:
-        parser.error("--baseline-mode past-episode-mean unterstützt keine Zwischenrewards; --voluntary-wait-penalty muss 0 sein.")
     if resume_manifest is not None:
         expected = dict(resume_manifest["training_settings"])
         # Alte undiskontierte Läufe haben gamma noch nicht ausdrücklich gespeichert.
         expected.setdefault("gamma", 1.0)
         # Fehlende Return-Baseline bezeichnet alte Läufe ohne Varianzreduktion.
         expected.setdefault("baseline_mode", "none")
-        # Vor Einführung des optionalen Zwischenrewards war der Abzug immer null.
-        expected.setdefault("voluntary_wait_penalty", 0.0)
-        expected.setdefault("voluntary_wait_penalty_mode", "constant")
-        expected.setdefault("voluntary_wait_penalty_cap", 10)
+        # Null-Abzüge alter Manifeste ändern den heutigen Reward nicht.
+        for name in ("voluntary_wait_penalty", "voluntary_wait_penalty_mode", "voluntary_wait_penalty_cap"):
+            expected.pop(name, None)
         if training_settings(args) != expected:
             parser.error("Beim Fortsetzen bleiben Episodenziel, Seeds und Trainingsparameter unverändert; bitte nur --resume verwenden.")
         if args.output.resolve() != args.resume.resolve():
@@ -444,9 +421,6 @@ def _run_training(parser, args):
         "cost_version": "production_v3",
         "max_simulation_time": args.max_simulation_time,
         "response_timeout": 120.0,
-        "voluntary_wait_penalty": args.voluntary_wait_penalty,
-        "voluntary_wait_penalty_mode": args.voluntary_wait_penalty_mode,
-        "voluntary_wait_penalty_cap": args.voluntary_wait_penalty_cap,
     }
 
 

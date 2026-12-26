@@ -7,13 +7,8 @@ import json
 from pathlib import Path
 from time import perf_counter
 
-from SpineML.Control.RLPolicy.Shared.VoluntaryWaitPenalty import (
-    checked_voluntary_wait_penalty,
-    checked_voluntary_wait_penalty_cap,
-    checked_voluntary_wait_penalty_mode,
-)
 from apps._internal.training.training_checkpoints import (
-    checkpoint_manifest, training_settings, validate_wait_penalty_configuration,
+    checkpoint_manifest, training_settings, validate_reward_configuration,
 )
 
 
@@ -21,54 +16,21 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def reward_metadata(voluntary_wait_penalty: float, voluntary_wait_penalty_mode="constant", voluntary_wait_penalty_cap=10, training_wait_weight=None) -> dict:
-    """Trennt die unveränderte Endbewertung vom optional erweiterten Lernreward."""
-    penalty = checked_voluntary_wait_penalty(voluntary_wait_penalty)
-    if voluntary_wait_penalty_mode == "logarithmic":
-        cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
-        return dict(reward_mode="terminal_cost_logarithmic_wait", training_wait_weight=0,
-                    voluntary_wait_penalty=penalty, voluntary_wait_penalty_mode="logarithmic",
-                    voluntary_wait_penalty_cap=cap, reward_semantics=dict(
-                        base_terminal_reward="1/(1+training_cost)",
-                        training_cost="global_cost + 20*unfinished fraction + 30*timeout",
-                        total_cost="training_cost + voluntary wait fraction (evaluation only)",
-                        training_reward="terminal reward if terminal, otherwise zero, minus current wait penalty",
-                        episode_wait_penalty="sum of rate * min(cap, log2(1 + valid non-wait count)) on wait actions",
-                        episode_training_return="base_terminal_reward - episode_wait_penalty"))
+def reward_metadata(training_wait_weight=None) -> dict:
+    """Beschreibt die Endbelohnung und die getrennten Vergleichskosten."""
     if training_wait_weight is not None:
         return dict(reward_mode="terminal_cost", training_wait_weight=training_wait_weight,
-                    voluntary_wait_penalty=0.0, voluntary_wait_penalty_mode=voluntary_wait_penalty_mode,
-                    voluntary_wait_penalty_cap=voluntary_wait_penalty_cap,
                     reward_semantics=dict(
                         base_terminal_reward="1/(1+training cost excluding waits)",
                         training_reward="zero except terminal 1/(1+training_cost)",
                         training_cost="global_cost + 20*unfinished fraction + 30*timeout + training_wait_weight*voluntary wait fraction",
-                        total_cost="same formula with common wait weight 1",
-                        episode_wait_penalty="difference between base and actual reward, no further deduction"))
-    mode = checked_voluntary_wait_penalty_mode(voluntary_wait_penalty_mode)
-    cap = checked_voluntary_wait_penalty_cap(voluntary_wait_penalty_cap)
-    rule = "fixed penalty only when wait is chosen and a non-wait action is valid; otherwise zero"
-    units = "one unit per eligible voluntary wait; episode_wait_penalty = rate * voluntary_wait_count"
-    reward_mode = "terminal_global_cost"
-    if penalty:
-        reward_mode = "terminal_plus_voluntary_wait_penalty"
-    if mode == "progressive":
-        rule = ("per-object consecutive eligible voluntary waits in external network decisions cost rate * min(streak, cap); "
-                "other objects do not alter its streak; noneligible choices and episode reset clear its streak")
-        units = "sum of capped per-object streak multipliers; episode_wait_penalty = rate * episode_wait_penalty_units"
-        if penalty:
-            reward_mode = "terminal_plus_progressive_voluntary_wait_penalty"
+                        total_cost="same formula with common wait weight 1"))
     return {
-        "voluntary_wait_penalty": penalty,
-        "voluntary_wait_penalty_mode": mode,
-        "voluntary_wait_penalty_cap": cap,
-        "reward_mode": reward_mode,
+        "reward_mode": "terminal_global_cost",
         "reward_semantics": {
             "base_terminal_reward": "unchanged 1/(1+production cost) on success; limit: -0.5 - 0.5 * unfinished fraction for completion_v2 and production_v3, -1 for legacy",
-            "training_reward": "base_reward - wait_penalty",
-            "episode_training_return": "undiscounted sum of training rewards: base terminal reward - episode_wait_penalty",
-            "wait_penalty_rule": rule,
-            "wait_penalty_units": units,
+            "training_reward": "zero except terminal base reward",
+            "episode_training_return": "base terminal reward",
             "global_cost": "unchanged formula and weights; excludes wait penalties",
             "total_cost": "production_v3: production cost + 20 * unfinished fraction + voluntary wait fraction + 30 * timeout; evaluation only. completion_v2: 1 - base terminal reward + 0.0001 * voluntary waits",
         },
@@ -89,9 +51,8 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
         raise ValueError("Die Return-Baseline past-episode-mean benötigt gamma=1.")
     if getattr(model, "baseline_mode", "none") != baseline_mode:
         raise ValueError("Modell und angeforderter Return-Baseline-Modus widersprechen sich.")
-    penalty = validate_wait_penalty_configuration(training_settings(args), context)
-    reward = reward_metadata(penalty, getattr(args, "voluntary_wait_penalty_mode", "constant"),
-                             getattr(args, "voluntary_wait_penalty_cap", 10), getattr(args, "training_wait_weight", None))
+    validate_reward_configuration(training_settings(args), context)
+    reward = reward_metadata(getattr(args, "training_wait_weight", None))
     versions = {}
     for name in ("torch", "tianshou", "gymnasium", "SpineML"):
         versions[name] = importlib.metadata.version(name)
@@ -131,9 +92,6 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
             "batch_size": args.batch_size,
             "gamma": gamma,
             "baseline_mode": baseline_mode,
-            "voluntary_wait_penalty": penalty,
-            "voluntary_wait_penalty_mode": reward["voluntary_wait_penalty_mode"],
-            "voluntary_wait_penalty_cap": reward["voluntary_wait_penalty_cap"],
             "episodes_per_update": args.episodes_per_update,
             "buffer_type": "growing",
             "seed": args.seed,
@@ -165,9 +123,7 @@ class MonteCarloReports:
         self.resumed = getattr(args, "resume", None) is not None
         self.gamma = float(getattr(args, "gamma", 1.0))
         self.baseline_mode = getattr(args, "baseline_mode", "none")
-        self.reward_metadata = reward_metadata(getattr(args, "voluntary_wait_penalty", 0.0),
-                                               getattr(args, "voluntary_wait_penalty_mode", "constant"),
-                                               getattr(args, "voluntary_wait_penalty_cap", 10), getattr(args, "training_wait_weight", None))
+        self.reward_metadata = reward_metadata(getattr(args, "training_wait_weight", None))
 
     def finished_report(self, model, interrupted: bool) -> dict:
         mean_cost = None

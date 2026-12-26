@@ -4030,10 +4030,9 @@ Auch ausgeschleuste oder herabgestufte Jobs können ihren Prozess beendet
 haben; ihre Qualität geht zusätzlich in die Produktionskosten ein.
 
 Die oben beschriebene Wartemaske greift bereits bei der Aktionsauswahl.
-Davon getrennt sind die Reward-Einstellungen: Der Warteanteil in den
-Trainingskosten hat Gewicht `0` (`training_wait_weight=0`), und auch ein
-direkter Reward-Abzug für Warteaktionen ist ausgeschaltet
-(`voluntary_wait_penalty=0`).
+Ein direkter Reward-Abzug für Warteaktionen wird nicht verwendet.
+Der Warteanteil in den Trainingskosten hat Gewicht `0`
+(`training_wait_weight=0`).
 
 Die Berechnung verwendet die gemeinsamen Produktionskosten aus
 [`GlobalSimulationEvaluation`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py)
@@ -4706,9 +4705,6 @@ oder leer sein; vorhandene Modelle werden nicht überschrieben.
 | `--gamma`                       | `1.0`                                | `1` gewichtet spätere Belohnungen unverändert; kleinere positive Werte schwächen sie pro Entscheidung ab.                                                                                                                                                                                |
 | `--baseline-mode`               | `none`                               | `past-episode-mean` nutzt den Mittelwert früherer Endbelohnungen; `past-total-return` den Mittelwert früherer Episodenreturns, also je Episode die Summe aller Rewards einschließlich Zwischenrewards. Beide benötigen Gamma 1 und sind unabhängig von den Heuristik-Zeitreferenzen. |
 | `--mask-wait`                   | aus                                    | Schließt Warten bei gültigen Nicht-Wartealternativen in Training und Anwendung aus.                                                                                                                                                                                                         |
-| `--voluntary-wait-penalty`      | `0.0`                                | Optionaler Reward-Abzug für gewähltes Warten trotz gültiger Nicht-Wartealternative; nicht mit Wartemaske oder `past-episode-mean` kombinierbar.                                                                                                                                          |
-| `--voluntary-wait-penalty-mode` | `constant`                           | `constant`: gleicher Abzug bei jeder freiwilligen Wartewahl; `progressive`: Faktor wächst mit jeder Wiederholung desselben Objekts; `logarithmic`: Faktor wächst langsamer nach einer Logarithmusformel.                                                                              |
-| `--voluntary-wait-penalty-cap`  | `10`                                 | Obergrenze des Faktors für den Warteabzug, nicht die erlaubte Anzahl Warteaktionen.                                                                                                                                                                                                          |
 | `--seed`                        | `0`                                  | Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten; kein Simulations-Seed.                                                                                                                                                                                   |
 | `--train-seeds`                 | `1–10`                              | Simulations-Seeds der Trainingsepisoden.                                                                                                                                                                                                                                                      |
 | `--baseline-seeds`              | `31–40`                             | Separate Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze.                                                                                                                                                                                                                     |

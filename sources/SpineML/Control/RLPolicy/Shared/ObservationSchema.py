@@ -1,17 +1,4 @@
-"""Fachliche Datentypen der vollständigen ID-basierten Policy-Beobachtung.
 
-Die Feldnamen entsprechen den Observern und Aktions-Payloads. Diese Beschreibung
-wählt keine Dispatching-Merkmale aus und berechnet keine Ersatzkennzahlen.
-"""
-
-
-# Zahlen und Wahrheitswerte stehen direkt als float beziehungsweise bool im Schema.
-# Normale Dictionaries beschreiben feste Felder, Tupel die erlaubten Textwerte.
-# id_from nennt das ID-Verzeichnis; items beschreibt die Elemente einer Liste.
-# keys_from/values beschreiben ID-zu-Wert-Dictionaries, members_from eine ID-Menge.
-# max_length nennt für diese Sammlungen den Schlüssel ihrer gemeinsamen Kapazitätszuordnung.
-# value mit allow_none oder allow_missing erlaubt None beziehungsweise fehlende Felder.
-# none_means und missing_means erklären weiterhin die fachliche Bedeutung.
 
 # mehrere dicts zusammen mergen
 def merge_fields(*groups):

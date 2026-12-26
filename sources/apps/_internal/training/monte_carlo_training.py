@@ -5,18 +5,17 @@ from __future__ import annotations
 from apps._internal.training.monte_carlo_reports import MonteCarloReports, reward_metadata, write_manifest
 from apps._internal.training.training_checkpoints import (
     checkpoint_callback, checkpoint_path, read_resume_manifest, validate_resumed_model,
-    training_settings, validate_wait_penalty_configuration,
+    training_settings, validate_reward_configuration,
 )
 
 
 def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: float) -> None:
-    penalty = validate_wait_penalty_configuration(training_settings(args), context)
+    validate_reward_configuration(training_settings(args), context)
     resuming = getattr(args, "resume", None) is not None
     manifest = None
     if resuming:
         manifest = read_resume_manifest(args.resume)
-        # Auch direkte API-Aufrufe dürfen den gespeicherten Reward-Abzug nicht ändern.
-        validate_wait_penalty_configuration(manifest["training_settings"], context)
+        validate_reward_configuration(manifest["training_settings"], context)
     from SpineML.Control.RLPolicy.MonteCarlo.MonteCarloModel import MonteCarloModel
     from SpineML.Control.RLPolicy.Shared.TrainingSetup import EnvironmentCreator
 
@@ -96,8 +95,7 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
             "gpu_name": torch.cuda.get_device_name(model.device),
             "gamma": float(getattr(model, "gamma", 1.0)),
             "baseline_mode": getattr(model, "baseline_mode", "none"),
-            **reward_metadata(penalty, getattr(args, "voluntary_wait_penalty_mode", "constant"),
-                              getattr(args, "voluntary_wait_penalty_cap", 10), getattr(args, "training_wait_weight", None)),
+            **reward_metadata(getattr(args, "training_wait_weight", None)),
         })
     else:
         runtime, manifest = write_manifest(args, context, baseline_report, model, active_workers)
@@ -114,9 +112,7 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
           "Episoden lernen. Kein Wiederverwenden älterer Trainingsphasen.", flush=True)
     print(f"Netzberechnungen auf {model.device}; PyTorch {runtime['torch_version']}; "
           f"Gamma {getattr(model, 'gamma', 1.0):g}; "
-          f"Return-Baseline {getattr(model, 'baseline_mode', 'none')}; "
-          f"freiwilliges Warten: Grundabzug {penalty:g}, Modus {getattr(args, 'voluntary_wait_penalty_mode', 'constant')}, "
-          f"maximaler Multiplikator {getattr(args, 'voluntary_wait_penalty_cap', 10)}.", flush=True)
+          f"Return-Baseline {getattr(model, 'baseline_mode', 'none')}.", flush=True)
     if getattr(args, "training_wait_weight", None) is not None:
         print(f"Kostenreward 1/(1+K), Gewicht der Wartequote {args.training_wait_weight:g}", flush=True)
 

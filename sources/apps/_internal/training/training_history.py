@@ -57,8 +57,7 @@ class TrainingHistory:
             training_cost=info.get("training_cost"),
             total_cost=info.get("total_cost"), cost_complete=complete, base_terminal_reward=info["base_reward"],
             voluntary_wait_count=info["voluntary_wait_count"],
-            wait_penalty_units=info["episode_wait_penalty_units"],
-            wait_penalty=info["episode_wait_penalty"], training_return=float(rewards.sum())))
+            training_return=float(rewards.sum())))
 
     def history(self, name, count):
         path = self.root / (name + ".jsonl")
@@ -141,8 +140,7 @@ class TrainingHistory:
                     cmd.append("--mask-wait")
                 if mode == "stochastic":
                     cmd.extend(["--stochastic", "--policy-seeds", "501"])
-                elif (self.manifest.get("training_settings", {}).get("two_head")
-                      or self.manifest.get("voluntary_wait_penalty_mode") == "logarithmic"):
+                elif self.manifest.get("training_settings", {}).get("two_head"):
                     cmd.append("--hierarchical")
                 print(f"Entwicklungsprüfung {n}: {mode}, SHA-256 {sha}", flush=True)
                 subprocess.run(cmd, check=True)

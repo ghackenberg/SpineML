@@ -3193,20 +3193,62 @@ der Umgebung.
 `RLObservationEncoder` bereitet die Daten vor. **Er kodiert nicht selbst
 jeden einzelnen Wert**, sondern verwendet dafür später `FieldEncoder`.
 
-Zuerst liefert `_source_rows(request)` die Fabrikdaten und die Rohdatenzeilen
-für die Entitätstabellen:
+`_source_rows(request)` gibt zwei Dictionaries zurück:
 
-```text
-Objektzustände       → objects
-Stores               → stores
-Konfigurationen      → products, operations, machines, tools usw.
-Rest-Routen          → routes
-Vorgemerkte Aktionen → selected_actions
+```python
+snapshot, rows = self._source_rows(request)
 ```
 
-Diese Zeilen sind zunächst **Dictionaries mit ursprünglichen Werten**,
-keine Zahlenmatrizen. Derselbe Store kann in mehreren Objektbeschreibungen
-vorkommen. Über seine ID wird er trotzdem nur einmal in `stores` aufgenommen.
+- **`snapshot`** enthält die ursprünglichen Fabrikdaten aus der Anfrage.
+- **`rows`** ordnet die Daten in Gruppen. Die Werte dieser Gruppen sind
+  wiederum Dictionaries, noch keine Zahlenmatrizen.
+
+So sieht `rows` für unser Example-5-Beispiel gekürzt aus:
+
+```python
+rows = {                                 # Äußeres Dictionary
+    "objects": {                         # Dictionary der Objekte
+        "Housing batch A:0": {           # Dictionary für einen einzelnen Job
+            "released": False,
+            "completed_time": None,
+            # Weitere Felder dieses Jobs.
+        },
+        # Weitere Objekte mit ihren jeweiligen Dictionaries.
+    },
+    "stores": {                          # Dictionary der Stores
+        "start": {                       # Dictionary für einen einzelnen Store
+            "store_id": "start",
+            "count": 0,
+            # Weitere Felder dieses Stores.
+        },
+        # Weitere Stores mit ihren jeweiligen Dictionaries.
+    },
+    # Weitere Gruppen: products, operations, machines, tools,
+    # corridors, layouts, orders, scenarios, configuration_maxima,
+    # routes und selected_actions. Auch sie sind Dictionaries.
+}
+```
+
+**`objects` und `stores` sind hier also Schlüssel im Dictionary `rows`.**
+Ihre Werte sind jeweils weitere Dictionaries:
+
+- `rows["objects"]` enthält die Rohdaten aller Objekte.
+- `rows["objects"]["Housing batch A:0"]` enthält die Felder dieses einen Jobs.
+- `rows["stores"]["start"]` enthält die Felder des Stores `start`.
+
+Erst später kodiert `FieldEncoder` die Einträge. `RLObservationEncoder`
+trägt die Ergebnisse in die Zahlenmatrizen unter `entities` ein:
+
+```text
+rows["objects"] → kodieren → result["entities"]["objects"]
+Rohdaten-Dictionary          2D-Zahlenmatrix
+```
+
+Die Rohdaten bleiben dabei Dictionaries; die Zahlenmatrizen werden separat
+gefüllt. Es entstehen keine Datenbanktabellen oder separaten Dateien.
+
+Derselbe Store kann in mehreren Objektbeschreibungen vorkommen. Über seine
+ID wird er trotzdem nur einmal in `rows["stores"]` aufgenommen.
 Widersprüchliche Angaben zum selben Store führen zu einem Fehler.
 
 Anschließend legt `empty_observation()` die vorbereiteten Zahlenarrays

@@ -3846,21 +3846,62 @@ Auffüllplätze erhalten `-inf` und können nicht gewählt werden.
 
 **Welche Aktionen bleiben auswählbar?**
 
-`candidates["mask"]` unterscheidet echte angebotene Aktionen (`1`) von
-Auffüllplätzen (`0`). Die zusätzliche [Wartemaske](#welche-aktionen-das-netz-wählen-darf)
-sperrt Warten, sobald eine gültige Nicht-Warteaktion möglich ist.
-Bei den beiden Kandidaten unseres Beispiels bedeutet das:
+Wir bleiben bei „Job freigeben“ und „Warten“. Zur Übersicht zeigen die
+folgenden Vektoren nur die ersten drei Plätze; die weiteren Auffüllplätze
+sind ausgelassen:
 
 ```text
-Platz 0: Job freigeben → Kandidatenmaske 1 → bleibt auswählbar
-Platz 1: Warten        → Kandidatenmaske 1 → durch Wartemaske gesperrt
-Weitere Plätze: leer  → Kandidatenmaske 0 → als Auffüllplätze gesperrt
+Platz 0: Job freigeben
+Platz 1: Warten
+Platz 2: Auffüllplatz, keine Aktion
 ```
 
-Beide Aktionen wurden angeboten, aber das Netz darf hier nur „Job freigeben“
-wählen. Gesperrte Plätze erhalten den Logit `-inf` und damit
-Auswahlwahrscheinlichkeit `0`. **Ist ausschließlich Warten möglich, bleibt
-Warten erlaubt.**
+1. **Der Encoder kennzeichnet die angebotenen Kandidaten.** Beide Aktionen
+   sind tatsächlich vorhanden und erhalten `1`. Der Auffüllplatz erhält `0`:
+
+   ```text
+   candidates["mask"] = [1, 1, 0]
+   ```
+
+2. **Der Actor übernimmt diese Angaben in seine interne Auswahlmaske.**
+   `1` wird zu `True`, `0` zu `False`:
+
+   ```text
+   action_mask = [True, True, False]
+   ```
+
+3. **Die zusätzliche [Wartemaske](#welche-aktionen-das-netz-wählen-darf)
+   sperrt freiwilliges Warten.** Weil „Job freigeben“ möglich ist, wird der
+   Warteplatz in der internen Auswahlmaske auf `False` gesetzt:
+
+   ```text
+   action_mask = [True, False, False]
+   ```
+
+   **Die ursprüngliche `candidates["mask"]` bleibt `[1, 1, 0]`.** Sie sagt
+   weiterhin nur, welche Aktionen angeboten wurden. Erst die interne
+   Auswahlmaske sagt, welche davon das Netz wählen darf.
+
+4. **Der Actor setzt gesperrte Logits auf `-inf`.** Angenommen, der berechnete
+   Logit für „Job freigeben“ ist `1.2`; die anderen Plätze werden gesperrt:
+
+   ```text
+   Logits nach der Maskierung = [1.2, -inf, -inf]
+   ```
+
+5. **Aus diesen Logits entstehen die Auswahlwahrscheinlichkeiten.**
+   Softmax ergibt hier:
+
+   ```text
+   Wahrscheinlichkeiten = [1.0, 0.0, 0.0]
+   Gewählter Index       = 0
+   ```
+
+   Sowohl Ziehen aus dieser Verteilung als auch deterministisches `argmax`
+   wählen hier Index `0`, weil nur „Job freigeben“ erlaubt ist.
+
+**Ist ausschließlich Warten möglich, sperrt die Wartemaske es nicht.**
+Dann bleibt Warten in der internen Auswahlmaske `True` und darf gewählt werden.
 
 **Wie wird aus dem Index wieder die ursprüngliche Aktion?**
 

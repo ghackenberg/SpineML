@@ -3295,27 +3295,41 @@ result = {
 
 `np.zeros()` legt ein Zahlenarray an und füllt es mit Nullen. Die Größen
 stammen aus der Fabrikkonfiguration und dem Produktionsfall, nicht aus
-einer frei gewählten Anzahl. Danach werden Kontext, Objektzeilen und
-Kandidaten kodiert und in die vorbereiteten Arrays eingetragen:
-
-```text
-Zunächst: result["context"] hat 55 Zahlenplätze, alle sind 0.
-                           ↓ FieldEncoder kodiert die Kontextdaten
-Danach:   Dieselben 55 Plätze enthalten die kodierten Werte.
-```
+einer frei gewählten Anzahl.
 
 Die Bibliothek NumPy stellt diese Arrays bereit. Werte verwenden `float32`
 (32-Bit-Zahlen), Zeilenmasken `int8` mit den Werten `0` oder `1`.
 
-Die benannten technischen Verwaltungsfelder `state_version` und
-`policy_trigger_event_ids` werden nicht als fachliche Eingabewerte kodiert.
-Die auslösenden Objekt-IDs werden dagegen im Kontext beibehalten.
+**Was haben wir bis hierher?**
 
-Den **Kontext stellt RLObservationEncoder separat zusammen**:
+- `snapshot` enthält weiterhin die ursprünglichen Fabrikdaten.
+- `rows["objects"]` enthält die Zustandsdaten aller Objekte, nicht die
+  ganze Entscheidungsanfrage. Weitere Gruppen in `rows` enthalten Stores,
+  Konfigurationen, Routen und vorgemerkte Aktionen.
+- `result` ist das separate Ergebnis-Dictionary. Seine Zahlenarrays sind
+  vorbereitet, enthalten aber noch nur Nullen.
+
+Die ursprüngliche Anfrage ist dabei nicht verschwunden. Insbesondere steht
+in `request.observation.current_object_id` weiterhin, **für welches Objekt
+gerade eine Aktion gewählt werden soll**. Die Objektzustände in `rows`
+beschreiben dagegen alle Objekte.
+
+**Jetzt füllen wir zuerst den bereits vorhandenen Teil `result["context"]`.**
+
+```text
+result["context"]     → 55 Nullen       ← Diesen Teil füllen wir jetzt.
+result["entities"]    → Null-Matrizen   ← Kommt danach.
+result["candidates"]  → Null-Matrix und Maske ← Kommt danach.
+```
+
+Für `result["context"]` braucht `FieldEncoder` drei Angaben zusammen:
+die Zeit, die ID des aktuellen Objekts und die IDs der auslösenden Objekte.
+Diese Angaben sind bereits in `snapshot` beziehungsweise `request`
+vorhanden. `RLObservationEncoder` sammelt sie deshalb in einem kleinen
+zusätzlichen Dictionary und gibt ihm den Namen `context`:
 
 ```python
-snapshot = request.observation.simulation_configuration_snapshot
-
+# snapshot wurde bereits von _source_rows() zurückgegeben.
 context = {
     "time": snapshot["time"],
     "current_object_id": request.observation.current_object_id,
@@ -3326,8 +3340,10 @@ context = {
 Im Beispiel sind das die Zeit `0`, die ID `"Housing batch A:0"` und die
 43 Objekt-IDs, die diese erste Anfrage ausgelöst haben.
 
-Noch sind die vorbereiteten Arrays leer. **Jetzt werden die Rohdaten kodiert
-und in diese Arrays eingetragen.**
+**Es kommen dabei keine neuen Fabrikdaten hinzu.** `context` ist nur die
+Rohdatensammlung für den Ausgabeplatz `result["context"]`. Im nächsten
+Schritt kodiert `FieldEncoder` dieses Dictionary. Sein Zahlenvektor ersetzt
+dann die 55 Nullen in `result["context"]`.
 
 ##### 3. FieldEncoder kodiert den gesamten Kontext
 
@@ -3979,6 +3995,11 @@ ist dagegen mindestens `1`.
 - Gymnasium-`spaces` beschreiben Form, Datentyp und erlaubten Zahlenbereich.
 - `network_schema` beschreibt Maskenzuordnungen und ID-Verbindungen.
 - Die aktuellen Zahlen stehen ausschließlich in den Arrays der kodierten Beobachtung.
+
+Die internen Verwaltungsfelder `state_version` und `policy_trigger_event_ids`
+werden nicht als Netzeingaben übernommen. Die auslösenden Objekt-IDs aus
+`policy_trigger_sender_ids` werden dagegen als Mitgliedschaftskennzeichen
+im Kontext kodiert.
 
 Beispielsweise hat `entities["tools"]` die Form `(5, 20)`:
 zwei Kennzeichnungen der Zeile, drei Zahlen für die Werkzeug-ID und jeweils

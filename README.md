@@ -3186,8 +3186,7 @@ self._observation = self.encoder.encode(value)
 
 `self.encoder` ist das
 [RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)-Objekt
-der Umgebung. Zuerst wird die rechte Seite ausgeführt. Erst wenn `encode()`
-fertig ist, wird sein Ergebnis in `self._observation` gespeichert.
+der Umgebung. 
 
 ##### 2. RLObservationEncoder ordnet die Rohdaten zu
 
@@ -3267,16 +3266,16 @@ Innerhalb dieses Aufrufs geht `_write()` die Felder in Schema-Reihenfolge durch.
 
 Die unterstützten Feldformen begegnen uns dabei an folgenden Stellen:
 
-| Feldtyp | Angabe im Schema | Beispiel aus Example 5 |
-| --- | --- | --- |
-| Zahlenfeld | `float` | `time`, `queue_priority` |
-| Wahrheitswert | `bool` | `released` |
-| Kategorie | Tupel erlaubter Werte | `general_state`, `action_type` |
-| ID | `id_from` | `current_object_id` |
-| Datensatz | Dictionary mit beschriebenen Unterfeldern | `context`, Objektzeile, `payload` |
-| Geordnete Liste | `items` und `max_length` | `tool_type_names` |
-| ID-zu-Wert-Dictionary | `keys_from`, `values` und `max_length` | `remaining_life_units_by_tool` |
-| ID-Sammlung | `members_from` und `max_length` | `policy_trigger_sender_ids` |
+| Feldtyp               | Angabe im Schema                             | Beispiel aus Example 5                |
+| --------------------- | -------------------------------------------- | ------------------------------------- |
+| Zahlenfeld            | `float`                                    | `time`, `queue_priority`          |
+| Wahrheitswert         | `bool`                                     | `released`                          |
+| Kategorie             | Tupel erlaubter Werte                        | `general_state`, `action_type`    |
+| ID                    | `id_from`                                  | `current_object_id`                 |
+| Datensatz             | Dictionary mit beschriebenen Unterfeldern    | `context`, Objektzeile, `payload` |
+| Geordnete Liste       | `items` und `max_length`                 | `tool_type_names`                   |
+| ID-zu-Wert-Dictionary | `keys_from`, `values` und `max_length` | `remaining_life_units_by_tool`      |
+| ID-Sammlung           | `members_from` und `max_length`          | `policy_trigger_sender_ids`         |
 
 **Zuerst die beiden Kennzeichnungen**
 
@@ -3558,13 +3557,13 @@ Hier beschreibt das Schema `keys_from="tools"`, `values=float` und
 `max_length="max_tools"`. Anders als bei der Liste bestimmt jetzt das
 **Werkzeugverzeichnis den festen Platz**, nicht die Reihenfolge der Eingabe:
 
-| Eintragsplatz | Werkzeug | Gelieferter Wert | Behandlung |
-| --- | --- | --- | --- |
-| 0 | `Drill tool` | `28` | ID und Zahlenwert kodieren |
-| 1 | `Milling tool` | `32` | ID und Zahlenwert kodieren |
-| 2 | `Polishing tool` | kein Eintrag | acht Nullen |
-| 3 | `Precision tool` | kein Eintrag | acht Nullen |
-| 4 | `Roughing tool` | `48` | ID und Zahlenwert kodieren |
+| Eintragsplatz | Werkzeug           | Gelieferter Wert | Behandlung                 |
+| ------------- | ------------------ | ---------------- | -------------------------- |
+| 0             | `Drill tool`     | `28`           | ID und Zahlenwert kodieren |
+| 1             | `Milling tool`   | `32`           | ID und Zahlenwert kodieren |
+| 2             | `Polishing tool` | kein Eintrag     | acht Nullen                |
+| 3             | `Precision tool` | kein Eintrag     | acht Nullen                |
+| 4             | `Roughing tool`  | `48`           | ID und Zahlenwert kodieren |
 
 Jeder belegte Werkzeugplatz enthält drei Zahlen für die ID und fünf für
 den zugehörigen Zahlenwert. Für `Drill tool` ist das beispielsweise:
@@ -3836,11 +3835,11 @@ Die Spaltenzahl ist deshalb nicht einfach die Anzahl der Feldnamen.
 
 Die Umwandlung der ursprünglichen Anfrage lässt sich damit so zuordnen:
 
-| Ursprüngliche Daten | Stelle im fertigen Dictionary |
-| --- | --- |
-| `request.observation` | `context` und die Fabriktabellen in `entities` |
+| Ursprüngliche Daten         | Stelle im fertigen Dictionary                                    |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `request.observation`      | `context` und die Fabriktabellen in `entities`               |
 | `request.selected_actions` | `entities["selected_actions"]` und die zugehörige Zeilenmaske |
-| `request.candidates` | `candidates["features"]` und `candidates["mask"]` |
+| `request.candidates`       | `candidates["features"]` und `candidates["mask"]`            |
 
 **`request.observation` und `self._observation` sind also nicht dasselbe:**
 Das erste enthält die ursprünglichen Fabrikdaten; das zweite ist die fertig
@@ -3854,24 +3853,24 @@ die vorbereiteten Plätze. Die Zahl der gerade belegten Plätze kann kleiner
 sein. Zum Beispiel sind von 37 Kandidatenplätzen nur zwei belegt und von
 43 Plätzen für vorgemerkte Aktionen nur 19.
 
-| Eingabefeld | Form | Inhalt |
-| --- | --- | --- |
-| `context` | `(55,)` | Kontextvektor |
-| `entities["objects"]` | `(43, 1597)` | Laufende Objektzustände |
-| `entities["stores"]` | `(35, 2609)` | Stores und ihre Inhalte |
-| `entities["products"]` | `(8, 25)` | Produktkonfigurationen |
-| `entities["operations"]` | `(12, 27)` | Operationskonfigurationen |
-| `entities["machines"]` | `(12, 59)` | Maschinenkonfigurationen |
-| `entities["tools"]` | `(5, 20)` | Werkzeugkonfigurationen |
-| `entities["corridors"]` | `(3, 61)` | Korridorkonfigurationen |
-| `entities["layouts"]` | `(1, 31)` | Layoutkonfiguration |
-| `entities["orders"]` | `(8, 26)` | Auftragskonfigurationen |
-| `entities["scenarios"]` | `(1, 31)` | Szenariokonfiguration |
-| `entities["configuration_maxima"]` | `(1, 22)` | Konfigurationsmaxima |
-| `entities["selected_actions"]` | `(43, 144)` | Vorgemerkte Aktionen |
-| `entities["routes"]` | `(3024, 37)` | Rest-Routen aller Jobs |
-| `candidates["features"]` | `(37, 141)` | Zahlenzeilen der angebotenen Aktionen |
-| `candidates["mask"]` | `(37,)` | Belegungsmaske der Kandidaten |
+| Eingabefeld                          | Form           | Inhalt                                |
+| ------------------------------------ | -------------- | ------------------------------------- |
+| `context`                          | `(55,)`      | Kontextvektor                         |
+| `entities["objects"]`              | `(43, 1597)` | Laufende Objektzustände              |
+| `entities["stores"]`               | `(35, 2609)` | Stores und ihre Inhalte               |
+| `entities["products"]`             | `(8, 25)`    | Produktkonfigurationen                |
+| `entities["operations"]`           | `(12, 27)`   | Operationskonfigurationen             |
+| `entities["machines"]`             | `(12, 59)`   | Maschinenkonfigurationen              |
+| `entities["tools"]`                | `(5, 20)`    | Werkzeugkonfigurationen               |
+| `entities["corridors"]`            | `(3, 61)`    | Korridorkonfigurationen               |
+| `entities["layouts"]`              | `(1, 31)`    | Layoutkonfiguration                   |
+| `entities["orders"]`               | `(8, 26)`    | Auftragskonfigurationen               |
+| `entities["scenarios"]`            | `(1, 31)`    | Szenariokonfiguration                 |
+| `entities["configuration_maxima"]` | `(1, 22)`    | Konfigurationsmaxima                  |
+| `entities["selected_actions"]`     | `(43, 144)`  | Vorgemerkte Aktionen                  |
+| `entities["routes"]`               | `(3024, 37)` | Rest-Routen aller Jobs                |
+| `candidates["features"]`           | `(37, 141)`  | Zahlenzeilen der angebotenen Aktionen |
+| `candidates["mask"]`               | `(37,)`      | Belegungsmaske der Kandidaten         |
 
 Jede Entitätstabelle hat zusätzlich eine Zeilenmaske. Bei `objects` ist
 deren Form `(43,)`, bei `routes` `(3024,)`. Masken bestehen aus `0` und `1`.

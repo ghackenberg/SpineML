@@ -4016,9 +4016,50 @@ Dabei erledigen die Hüllen ihre Zusatzaufgaben:
 - **`EpisodeSeedWrapper`:** Merkt sich abgeschlossene Episoden, damit beim
   nächsten Start der nächste Seed verwendet wird. Ein Zeitlimit wird für
   das Training ebenfalls als Episodenende behandelt.
-- **`_EpisodeInfo`:** Misst die Laufzeit. Am Episodenende packt sie die
-  Abschlussdaten einschließlich Worker-Prozess-ID und Laufzeit als JSON-Text
-  in `episode_summary`. Vorher enthält dieses Feld nur `""`.
+- **`_EpisodeInfo`:** Misst die Laufzeit und erstellt die Abschlussinformationen.
+
+  Mit **Laufzeit** ist die **tatsächlich vergangene Zeit für eine Episode auf
+  dem PC** gemeint: vom Beginn von `reset()` bis zur Rückgabe des letzten
+  `step()`. Dazu gehören Simulation, Aktionsauswahl und Wartezeiten –
+  **nicht das anschließende Lernen**.
+
+  ```text
+  In der simulierten Fabrik vergehen: 100 Stunden
+  Auf deinem PC dauert dieser Lauf:    12 Sekunden
+
+  simulation_time         = 100
+  episode_elapsed_seconds = 12
+  ```
+
+  **`episode_summary` ist der Abschlussbericht dieser einen Episode als
+  JSON-Text.** Er enthält die Zusatzinfos der Umgebung und die von
+  `_EpisodeInfo` ergänzten Angaben.
+
+  Gekürztes Beispiel mit erfundenen Werten:
+
+  ```json
+  {
+    "worker_pid": 1234,
+    "training_worker_number": 0,
+    "episode_elapsed_seconds": 12,
+    "simulation_time": 100,
+    "global_cost": 3.0,
+    "metrics": {
+      "completed_jobs": 24,
+      "unfinished_jobs": 0
+    },
+    "truncation_reason": null,
+    "next_episode_index": 1
+  }
+  ```
+
+  Dabei ist `worker_pid` die Prozess-ID und `training_worker_number` die
+  Worker-Nummer. `truncation_reason: null` bedeutet, dass kein Abbruchgrund
+  vorliegt.
+
+  **Während der Episode:** `episode_summary = ""`
+
+  **Am Episodenende:** JSON-Text mit diesen Abschlussinformationen.
 
 **Kurz: `SpineRLEnv` bedient die Simulation, `EpisodeSeedWrapper` verwaltet
 die Seeds und `_EpisodeInfo` die Laufzeit und Abschlussinformationen.**

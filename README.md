@@ -4180,22 +4180,30 @@ Ein **Seed** ist der Startwert eines Zufallsgenerators.
 
 3. **Zwischenprüfungen: Seeds `41, 42`**
 
-   **Wir testen zwischendurch, wie gut das bisher trainierte Netz steuert.**
-
-   Im aktuellen Webtraining passiert das nach jeweils 100 Trainingsepisoden:
-
-   1. Das Netz steuert die Fabrik mit den Prüf-Seeds `41` und `42`.
-   2. Wir messen beispielsweise die Kosten, fertige Jobs und Zeitlimit-Abbrüche.
-   3. **Dabei werden keine Netzgewichte verändert.** Die Prüfergebnisse werden nur protokolliert.
-   4. Danach geht das Lernen mit den Trainings-Seeds `1–30` weiter.
+   **Diese Prüfungen werden tatsächlich während des Trainings ausgeführt.**
+   Der Ablauf ist:
 
    ```text
-   Trainieren → aktuellen Lernstand prüfen → weitertrainieren
-                    keine Gewichtsupdates
+   100 Episoden lernen mit Seeds 1–30
+   → Netz mit Seeds 41 und 42 prüfen
+   → Prüfergebnisse speichern
+   → weitere 100 Episoden lernen
+   → erneut auf denselben Prüffällen prüfen
    ```
 
-   **Der Zweck:** Wir wollen sehen, ob das Netz auch bei Simulations-Seeds
-   funktioniert, die nicht zum Lernen verwendet werden.
+   **Was bringen die Ergebnisse?** Wir können die Zwischenstände vergleichen:
+
+   - Werden die Kosten kleiner?
+   - Werden mehr Jobs fertig?
+   - Gibt es weniger Zeitlimit-Abbrüche?
+
+   **Die Prüfung macht das Netz nicht besser – sie zeigt uns, ob das bisherige
+   Lernen etwas gebracht hat.**
+
+   Aktuell werden die Ergebnisse **nur protokolliert**. Schlechte Ergebnisse
+   ändern nicht automatisch die Lernrate oder die Gewichte; es wird auch
+   nicht automatisch der beste Zwischenstand ausgewählt. Danach läuft das
+   Training mit `1–30` weiter, solange das Episodenbudget noch nicht ausgeschöpft ist.
 
 4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
 

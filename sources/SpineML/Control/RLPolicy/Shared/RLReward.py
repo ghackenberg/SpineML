@@ -8,10 +8,11 @@ from ....GlobalEvaluation.GlobalSimulationEvaluation import (
     GlobalSimulationMetrics,
     GlobalSimulationWeights,
 )
+from ....GlobalEvaluation.TotalCost import terminal_reward
 
 
 class RLReward:
-    """Basis-Endbelohnung aus globalen Zielen; optionale Warteabzüge liegen im Environment."""
+    """Berechnet Produktionskosten und die gemeinsame Basis-Endbewertung."""
 
     reward_range = (-1.0, 1.0)
     _REFERENCE_NAMES = (
@@ -59,11 +60,11 @@ class RLReward:
         terminated: bool,
         truncated: bool,
     ) -> tuple[float, dict[str, float | str]]:
-        """Liefert eine positive Abschlussbelohnung oder -1 bei externem Abbruch."""
+        """Bewertet den Abschluss; den Kostenreward des Webtrainings berechnet das Environment."""
         if not terminated and not truncated:
             raise ValueError(
                 "RLReward.evaluate() ist nur für das Episodenende vorgesehen; "
-                "Zwischenschritte haben die Basisbelohnung 0; optionale Warteabzüge behandelt das Environment."
+                "Zwischenschritte haben die Belohnung 0."
             )
         if terminated and metrics.unfinished_jobs > 0:
             raise ValueError(
@@ -78,14 +79,10 @@ class RLReward:
         if not math.isfinite(global_cost) or global_cost < 0.0:
             raise ValueError("Die globalen RL-Kosten müssen endlich und nichtnegativ sein.")
 
-        if truncated:
-            return -1.0, {
-                "global_cost": global_cost,
-                "reward_reason": "truncated",
-            }
-
-        reward = 1.0 / (1.0 + global_cost)
+        reward = terminal_reward(
+            global_cost, metrics.completed_jobs, metrics.unfinished_jobs, terminated,
+        )
         return reward, {
             "global_cost": global_cost,
-            "reward_reason": "completed",
+            "reward_reason": "truncated" if truncated else "completed",
         }

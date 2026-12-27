@@ -32,7 +32,7 @@ _ENVIRONMENT_DEFAULTS = {
     # Fallback für direkte API-Nutzung/alte Kontexte; neue Trainings überschreiben ihn durch die Heuristikkalibrierung.
     "max_simulation_time": 10_000.0,
     "response_timeout": 120.0,  # Höchstens 120 reale Sekunden auf Nachricht oder Threadende warten; bei Erfolg sofort weiter.
-    "cost_version": "legacy",
+    "cost_version": "production_v3",
     "training_wait_weight": None,
 }
 
@@ -234,6 +234,11 @@ def _environment_config(config: Mapping | None) -> dict:
             raise ValueError(f"Unbekannte RL-Environment-Einstellungen: {sorted(unknown)}")
         values.update(config)
 
+    if values["cost_version"] == "legacy":
+        raise ValueError("Die alte Reward-Version 'legacy' mit pauschalem Abbruchreward wurde entfernt.")
+    if values["cost_version"] not in ("completion_v2", "production_v3"):
+        raise ValueError("Unbekannte Kostenversion für das RL-Environment.")
+
 
     # 2. Prüft Kapazitäten: ganze Zahlen, kein True/False, Untergrenze einhalten.
     for name in CAPACITY_NAMES:
@@ -354,6 +359,7 @@ def validate_training_context(
         # Ältere Manifeste bleiben ladbar, ohne ihr ehemaliges Entscheidungslimit zu reaktivieren.
         saved_config.pop("max_decisions", None)
         # Nur die lokale Kopie ergänzen: alte signierte Kontexte bleiben unverändert.
+        # Fehlende Version bezeichnet einen alten Lauf, nicht das heutige Kosten-Training.
         saved_config.setdefault("cost_version", "legacy")
         saved_config.setdefault("training_wait_weight", None)
         legacy_fields = {"voluntary_wait_penalty", "voluntary_wait_penalty_mode", "voluntary_wait_penalty_cap"}

@@ -3,9 +3,6 @@ from __future__ import annotations
 import copy
 import math
 import operator
-import os
-import sys
-import traceback
 import queue
 import random
 import threading
@@ -64,8 +61,8 @@ class _Episode:
 class SpineRLEnv(gym.Env):
 
 
-    # Beschreibt den Belohnungsbereich: -1 bei Sicherheitsabbruch, 0 bei Zwischenschritten,
-    # positive Werte bis 1 bei regulärem Abschluss.
+    # Zwischenschritte haben Reward 0. Der Kostenreward des Webtrainings liegt
+    # zwischen 0 und 1; die unterstützte Basisbewertung kann auch negativ sein.
     reward_range = (-1.0, 1.0)
 
     def __init__(
@@ -90,7 +87,7 @@ class SpineRLEnv(gym.Env):
         max_simulation_time: float = 10_000.0,
         response_timeout: float = 120.0,
         include_debug_info: bool = True,
-        cost_version: str = "legacy",
+        cost_version: str = "production_v3",
         training_wait_weight: float | None = None,
     ):
 
@@ -141,7 +138,9 @@ class SpineRLEnv(gym.Env):
 
 
         # Übernimmt die bereits durch TrainingSetup vorbereiteten Bewertungsgewichte und Zeitreferenzwerte für die spätere Endbelohnungsberechnung.
-        if cost_version not in ("legacy", "completion_v2", "production_v3"):
+        if cost_version == "legacy":
+            raise ValueError("Die alte Reward-Version 'legacy' mit pauschalem Abbruchreward wurde entfernt.")
+        if cost_version not in ("completion_v2", "production_v3"):
             raise ValueError("Unknown cost version")
         if training_wait_weight is not None and (
             cost_version != "production_v3"
@@ -336,20 +335,8 @@ class SpineRLEnv(gym.Env):
         try:
             while True:
 
-                # RL-Umgebung liest die Nachricht von simulation
-                try:
-                    kind, value = episode.messages.get(timeout=self.response_timeout)
-                except queue.Empty:
-                    limit = float(os.environ.get("SPINEML_WAIT_SECONDS", self.response_timeout))
-                    if not math.isfinite(limit) or limit <= self.response_timeout:
-                        raise
-                    print(f"Seed {episode.seed}: nach {self.response_timeout}s noch keine Entscheidung, warte bis {limit}s.", flush=True)
-                    frame = sys._current_frames().get(episode.thread.ident)
-                    if frame is not None:
-                        traceback.print_stack(frame, limit=8)
-                    del frame
-                    kind, value = episode.messages.get(timeout=limit-self.response_timeout)
-                    print(f"Seed {episode.seed}: Simulation antwortet wieder.", flush=True)
+                # Wartet höchstens response_timeout reale Sekunden auf die nächste Nachricht.
+                kind, value = episode.messages.get(timeout=self.response_timeout)
 
 
                 # Die Simulation fordert eine Aktionsauswahl an; value ist ein DecisionRequest mit drei Feldern:
@@ -529,13 +516,9 @@ class SpineRLEnv(gym.Env):
 
 
             # Berechnet aus metrics die Endbelohnung (reward) und Zusatzinfos (reward_info).
-            # Die Endbewertung verwendet die gewählte Kostenversion.
+            # RLReward verwendet direkt die gemeinsame Basis-Endbewertung.
             # Zwischenschritte erhalten 0.0 in _next_transition(), nicht in dieser Endauswertung.
             reward, reward_info = self.reward_model.evaluate(metrics, terminated=terminated, truncated=truncated)
-            if self.cost_version in ("completion_v2", "production_v3"):
-                from SpineML.GlobalEvaluation.TotalCost import terminal_reward
-                reward = terminal_reward(reward_info["global_cost"], metrics.completed_jobs,
-                                         metrics.unfinished_jobs, terminated)
 
 
             snapshot = None

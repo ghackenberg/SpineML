@@ -28,7 +28,7 @@ def reward_metadata(training_wait_weight=None) -> dict:
     return {
         "reward_mode": "terminal_global_cost",
         "reward_semantics": {
-            "base_terminal_reward": "unchanged 1/(1+production cost) on success; limit: -0.5 - 0.5 * unfinished fraction for completion_v2 and production_v3, -1 for legacy",
+            "base_terminal_reward": "1/(1+production cost) on success; limit: -0.5 - 0.5 * unfinished fraction for completion_v2 and production_v3",
             "training_reward": "zero except terminal base reward",
             "episode_training_return": "base terminal reward",
             "global_cost": "unchanged formula and weights; excludes wait penalties",

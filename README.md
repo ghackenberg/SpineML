@@ -4023,39 +4023,48 @@ Dabei erledigen die Hüllen ihre Zusatzaufgaben:
   `step()`. Dazu gehören Simulation, Aktionsauswahl und Wartezeiten –
   **nicht das anschließende Lernen**.
 
-  ```text
-  In der simulierten Fabrik vergehen: 100 Stunden
-  Auf deinem PC dauert dieser Lauf:    12 Sekunden
+  **Tatsächliches Messergebnis:** Die erste protokollierte Episode des
+  Trainings `mc_masked_baseline_1000` lief mit Worker `1` und Simulations-Seed
+  `2`. Sie schloss 24 von 24 Jobs ab. Quelle: erster Eintrag in
+  [`episodes.jsonl`](trained_models/monte-carlo/mc_masked_baseline_1000/episodes.jsonl).
 
-  simulation_time         = 100
-  episode_elapsed_seconds = 12
+  ```text
+  In der simulierten Fabrik vergingen:                 863 Stunden
+  Auf dem damaligen Trainingsrechner dauerte der Lauf: 90.2343 Sekunden
+
+  simulation_time         = 863.0
+  episode_elapsed_seconds = 90.2343022999994
   ```
+
+  Das sind ungefähr 1 Minute und 30 Sekunden reale Laufzeit für diese
+  einzelne Episode, keine feste Dauer für alle Episoden.
 
   **`episode_summary` ist der Abschlussbericht dieser einen Episode als
   JSON-Text.** Er enthält die Zusatzinfos der Umgebung und die von
   `_EpisodeInfo` ergänzten Angaben.
 
-  Gekürztes Beispiel mit erfundenen Werten:
+  Gekürzter Ausschnitt mit den protokollierten Werten dieser Episode.
+  Im Episodenprotokoll heißen die Zeitfelder `elapsed_seconds` und
+  `simulation_end_time`; hier stehen sie unter ihren ursprünglichen Namen
+  aus den Abschlussinfos:
 
   ```json
   {
-    "worker_pid": 1234,
-    "training_worker_number": 0,
-    "episode_elapsed_seconds": 12,
-    "simulation_time": 100,
-    "global_cost": 3.0,
+    "training_worker_number": 1,
+    "episode_seed": 2,
+    "episode_elapsed_seconds": 90.2343022999994,
+    "simulation_time": 863.0,
+    "global_cost": 15.47543059743043,
     "metrics": {
       "completed_jobs": 24,
       "unfinished_jobs": 0
-    },
-    "truncation_reason": null,
-    "next_episode_index": 1
+    }
   }
   ```
 
-  Dabei ist `worker_pid` die Prozess-ID und `training_worker_number` die
-  Worker-Nummer. `truncation_reason: null` bedeutet, dass kein Abbruchgrund
-  vorliegt.
+  `training_worker_number` ist die Worker-Nummer. Die Prozess-ID
+  (`worker_pid`) wird ebenfalls von `_EpisodeInfo` ergänzt, ist aber im
+  gespeicherten Episodenprotokoll nicht enthalten und deshalb hier ausgelassen.
 
   **Während der Episode:** `episode_summary = ""`
 

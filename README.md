@@ -4032,8 +4032,8 @@ Dabei erledigen die Hüllen ihre Zusatzaufgaben:
   In der simulierten Fabrik vergingen:                 863 Stunden
   Auf dem damaligen Trainingsrechner dauerte der Lauf: 90.2343 Sekunden
 
-  simulation_time         = 863.0
-  episode_elapsed_seconds = 90.2343022999994
+  episode_elapsed_seconds = 90.2343022999994  # Reale Episodenlaufzeit auf dem Rechner [Sekunden]
+  simulation_time         = 863.0             # Simulationsuhr am Episodenende [simulierte Stunden]
   ```
 
   Das sind ungefähr 1 Minute und 30 Sekunden reale Laufzeit für diese
@@ -4043,10 +4043,18 @@ Dabei erledigen die Hüllen ihre Zusatzaufgaben:
   JSON-Text.** Er enthält die Zusatzinfos der Umgebung und die von
   `_EpisodeInfo` ergänzten Angaben.
 
-  Gekürzter Ausschnitt mit den protokollierten Werten dieser Episode.
-  Im Episodenprotokoll heißen die Zeitfelder `elapsed_seconds` und
-  `simulation_end_time`; hier stehen sie unter ihren ursprünglichen Namen
-  aus den Abschlussinfos:
+  **Die beiden Zeit-Schlüssel haben unterschiedliche Bedeutungen und Einheiten:**
+
+  - **`episode_elapsed_seconds` → reale Episodenlaufzeit in Sekunden.**
+    Hier: ungefähr 90 Sekunden auf dem Trainingsrechner. Im gespeicherten
+    Episodenprotokoll heißt dieses Feld `elapsed_seconds`.
+  - **`simulation_time` → Stand der simulierten Fabrikuhr am Episodenende
+    in Stunden.** Hier: 863 simulierte Stunden seit Simulationsbeginn,
+    **nicht 863 Sekunden Rechenzeit**. Im gespeicherten Episodenprotokoll
+    heißt dieses Feld `simulation_end_time`.
+
+  Gekürzter Ausschnitt mit den protokollierten Werten dieser Episode,
+  unter den Feldnamen aus den Abschlussinfos:
 
   ```json
   {

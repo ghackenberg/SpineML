@@ -5164,10 +5164,11 @@ Frühere Kostenreward-Versuche ergänzten die
 Die Pläne stellten `b=1` und `b=0.1` gegenüber;
 aus solchen Plänen allein folgt noch kein Ergebnis.
 
-Die ältere Basis-API von
-[`RLReward`](sources/SpineML/Control/RLPolicy/Shared/RLReward.py)
-lieferte bei regulärem Abschluss `1/(1+global_cost)` und beim Zeitlimit `-1`.
-Bei `production_v3` ohne Kostenreward gilt am Zeitlimit dagegen
+Die veraltete Reward-Version `legacy` wurde entfernt. Gespeicherte
+Konfigurationen mit dieser Version oder ohne Kostenversion werden nicht
+mehr für Training oder Auswertung geladen. Der aktuelle gespeicherte
+Modellstand verwendet `production_v3` und bleibt ladbar.
+Bei `production_v3` ohne Kostenreward gilt am Zeitlimit
 `-0.5 - 0.5 × unfertiger Jobanteil`.
 Diese Modi sind nicht die heutige Web-Endbelohnung.
 

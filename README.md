@@ -4366,6 +4366,14 @@ Schon der feste Zuschlag von 30 Punkten wiegt in diesen Beispielen also
 schwerer als die gesamten Produktionskosten. Bei beliebig hohen Kosten
 garantiert die Formel jedoch keinen Vorrang für abgeschlossene Läufe.
 
+**Wann sollte man 20 und 30 überprüfen?** Für ein neues Layout kann man
+beide Werte zunächst beibehalten. Ändern sich die globalen Bewertungsgewichte
+oder fallen die normalisierten Produktionskosten ungewöhnlich hoch aus,
+können die Zuschläge zu gering sein. Dann sollte man in Probeläufen die
+Trainingskosten vollständig abgeschlossener Episoden mit denen von Episoden
+vergleichen, die am Zeitlimit enden. Schneiden Läufe mit vielen offenen Jobs
+regelmäßig besser ab, sollte man die beiden Gewichte neu abstimmen.
+
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>
 <a id="zugehörige-code-dateien"></a>

@@ -4331,6 +4331,32 @@ und die Trainingszuschläge aus
 Die frühere Basisbelohnung von `RLReward` und andere Rewardversuche
 stehen nur im [Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten).
 
+**Warum gerade 20 und 30 bei `example-5.py`?**
+
+Beim Zeitlimit erfasst `global_cost` nur die Produktion bis zum Abbruch.
+Ein Lauf, in dem kaum etwas fertig wird, kann dadurch günstig aussehen.
+Die beiden Zuschläge berücksichtigen deshalb sowohl das Verfehlen des
+Zeitziels als auch den Umfang der verbleibenden Arbeit.
+
+- **30 Punkte für das Zeitlimit.** Dieser feste Zuschlag greift auch dann,
+  wenn nur noch ein Job offen ist. Er ist größer als der maximale Zuschlag
+  für unfertige Jobs.
+- **Bis zu 20 Punkte für unfertige Jobs.** In Example 5 gibt es 24 Jobs.
+  Jeder offene Job erhöht die Kosten um `20 / 24 ≈ 0,83` Punkte.
+  Sind beim Zeitlimit noch 6 Jobs offen, kommen insgesamt
+  `30 + 20 × 6 / 24 = 35` Punkte zu `global_cost` hinzu.
+  Sind alle 24 offen, sind es 50 Punkte.
+
+Die [ursprünglichen Versuchsnotizen](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/docs/training/TOTAL_COST_V3.md)
+dokumentieren 20 und 30 als feste Versuchsgewichte. Eine rechnerische
+Herleitung aus dem Layout oder eine Optimierung dieser Werte ist dort
+nicht dokumentiert. Zum Vergleich lagen die Produktionskosten in der
+[deterministischen Prüfung nach 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
+bei 10,69 und 10,59 Punkten für zwei vollständig abgeschlossene Läufe.
+Schon der feste Zuschlag von 30 Punkten wiegt in diesen Beispielen also
+schwerer als die gesamten Produktionskosten. Bei beliebig hohen Kosten
+garantiert die Formel jedoch keinen Vorrang für abgeschlossene Läufe.
+
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>
 <a id="zugehörige-code-dateien"></a>

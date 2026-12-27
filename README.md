@@ -4151,20 +4151,39 @@ Die übrigen Einstellungen bedeuten:
 #### Welche Seeds wofür verwendet werden
 
 Ein **Seed** ist der Startwert eines Zufallsgenerators.
-Das heutige Webtraining verwendet diese getrennten Gruppen:
+Die folgenden Angaben sagen: **Welche Zufallsstartwerte verwenden wir im
+Webtraining für welchen Zweck?** Die Zahlen sind **keine Episodenanzahlen**.
 
-| Zweck                                                                  | Seeds im Webtraining |
-| ---------------------------------------------------------------------- | -------------------- |
-| Trainingssimulationen: daraus wird gelernt                             | `1–30`            |
-| Heuristikläufe für Referenzen und Zeitgrenze                         | `31–40`           |
-| Entwicklungsprüfungen während des Trainings                          | `41, 42`           |
-| Zurückgehaltene Fälle für den Steuerungsvergleich                   | `91–100`          |
-| Trainingszufall: Anfangsgewichte, Aktionsauswahl und Mischen der Daten | `201`              |
+Der Ablauf ist:
 
-Der **Simulations-Seed** bestimmt die Zufallsziehungen in der Fabrik,
-zum Beispiel bei der Defektprüfung eines bearbeiteten Jobs.
-Der **Trainings-Seed** bestimmt die Anfangsgewichte des Netzes,
-die gezogenen Aktionen und das Mischen der Lerndaten.
+1. **Vor dem Training: Seeds `31–40`**
+
+   Zehn Simulationsläufe mit derselben Standardheuristik. Daraus berechnen
+   wir Referenzwerte und die Simulationszeitgrenze.
+
+2. **Beim Training: Seeds `1–30`**
+
+   Mit diesen Simulations-Seeds sammelt das Netz seine Lernerfahrungen.
+   Sie werden wiederholt verwendet. **1.000 Trainingsepisoden bedeuten
+   also nicht 1.000 unterschiedliche Seeds.**
+
+3. **Zwischenprüfungen: Seeds `41, 42`**
+
+   Damit prüfen wir während des Trainings den aktuellen Netzstand.
+   Aus diesen Prüfläufen wird **nicht gelernt**.
+
+4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
+
+   Diese Fälle bleiben vom Training getrennt. Netz, Heuristik und
+   Zufallssteuerung werden mit denselben Test-Seeds verglichen.
+
+**`201` hat eine andere Aufgabe:** Dieser **Trainings-Seed** startet den
+Zufall für die Netz-Anfangsgewichte, die zufällige Aktionsauswahl beim Lernen
+und das Mischen der Daten. Er ist **kein Simulations-Seed dieser Gruppen**.
+
+Die konkreten Nummern sind frei gewählt. **Wichtig ist, Lern- und Prüffälle
+getrennt zu halten.** Ein Simulations-Seed bestimmt die Zufallsziehungen
+in der Fabrik, zum Beispiel bei der Defektprüfung eines bearbeiteten Jobs.
 
 Bei **stochastischer Auswahl** wird eine Aktion nach den berechneten
 Wahrscheinlichkeiten gezogen. Der zusätzliche **Policy-Seed** bestimmt
@@ -4185,7 +4204,6 @@ Der Episodenzähler steigt am Episodenende; der nächste Seed wird erst
 beim folgenden `reset()` gewählt, nicht durch ein Adam-Update.
 
 Seed-Listen müssen nichtleer und frei von Doppelungen sein.
-Die Gruppen für Lernen und Prüfung werden getrennt gehalten.
 Gleiche Seeds erleichtern Wiederholungen, garantieren aber keine
 bitweise gleichen Ergebnisse auf unterschiedlichen Rechnern.
 Verschiedene Aktionen können außerdem unterschiedliche Abläufe auslösen.

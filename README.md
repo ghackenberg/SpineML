@@ -4097,30 +4097,56 @@ Zeitreferenzen: Produktionsdauer, Gesamtverspätung, Transportzeit und
 Werkzeugwechselzeit. Spätere Zeitkennzahlen werden durch diese Referenzen
 geteilt. Qualitätsquoten gehen direkt in die gewichtete Bewertung ein.
 
-Dieselben Läufe liefern die Episodenzeitgrenze:
+Hier sind **zwei unterschiedliche Zeitgrenzen** zu unterscheiden.
+
+**1. Grenze für die simulierte Fabrikzeit**
+
+Die Standardheuristik simuliert die Fabrik mit mehreren Seeds. Dabei werden
+dieselbe Heuristik und dieselben Standardgewichte verwendet. Die längste
+gemessene Simulationszeit dieser vollständigen Läufe wird verdoppelt:
 
 ```text
 Zeitgrenze = ceil(längste tatsächliche Heuristik-Endzeit × 2)
 ```
 
-`ceil` rundet auf volle Stunden auf.
-Beispiel: `811 × 2 = 1622` simulierte Stunden.
-Gemessen wird der tatsächliche Simulationsendzeitpunkt `env.now()`,
-nicht die Abschlusszeit eines einzelnen fertigen Jobs.
-Die Reserve begrenzt lange erfolglose Läufe, garantiert aber keinen Abschluss.
-Für die Automatik sind mindestens zwei vollständige Heuristikläufe nötig.
+`ceil` rundet das Ergebnis gegebenenfalls auf die nächste volle Stunde auf.
+`env.now()` ist dabei **die Fabrikuhr am Ende des gesamten Heuristiklaufs**,
+nicht der Fertigstellungszeitpunkt eines einzelnen Jobs.
 
-Referenzen, Bewertungsgewichte und Zeitgrenze bleiben für den Lauf fest.
-Beim Fortsetzen oder Auswerten eines Netzes wird sein gespeicherter Kontext
-verwendet, also dieselben Referenzen, Bewertungsgewichte und Umgebungsgrenzen.
-Es gibt **kein Entscheidungslimit**.
+**Die Zeitreserve entsteht durch den Faktor `2`:** Die RL-Steuerung bekommt
+zusätzliche simulierte Zeit gegenüber dem längsten Heuristiklauf. Sie muss
+die Jobs also nicht genauso schnell fertigstellen wie die Standardheuristik.
+Mehr erlaubte Zeit garantiert aber nicht, dass die Steuerung alle Jobs
+fertigbekommt.
 
-Davon unabhängig gilt standardmäßig `response_timeout=120`: Bleibt eine
-Nachricht der Simulation aus oder endet ihr Thread nicht, wird nach
-120 **realen Sekunden** ein technisches Problem gemeldet. Das ist keine
-Grenze in simulierten Fabrikstunden. Die optionale Diagnosevariable
-`SPINEML_WAIT_SECONDS` kann das Warten auf Nachrichten verlängern;
-für das Threadende bleibt `response_timeout` maßgeblich.
+**Erreicht eine Trainingsepisode diese Simulationszeitgrenze, endet sie auch
+dann, wenn noch Jobs unfertig sind.** Gemeint sind simulierte Fabrikstunden,
+nicht Sekunden auf dem PC. Für diese automatische Kalibrierung sind mindestens
+zwei unterschiedliche Seeds mit vollständig abgeschlossenen Heuristikläufen nötig.
+
+**2. Technische Wartezeit: `response_timeout=120`**
+
+Wenn der Trainingsprozess auf die nächste Nachricht der Simulation wartet,
+beträgt die erlaubte Wartezeit standardmäßig **120 reale Sekunden**.
+Bleibt die Antwort aus, wird dies als technisches Problem behandelt.
+Auch beim Beenden einer Episode wartet die Umgebung höchstens so lange
+auf das Ende ihres Simulationsthreads.
+
+**Eine Episode darf insgesamt länger als 120 Sekunden dauern.** Die
+120 Sekunden begrenzen hier das einzelne technische Warten, nicht die
+gesamte Episode und auch nicht die simulierte Fabrikzeit.
+
+Die übrigen Einstellungen bedeuten:
+
+- **Einstellungen bleiben fest:** Referenzwerte, Bewertungsgewichte und
+  Simulationszeitgrenze werden für den Lauf gespeichert. Beim Fortsetzen
+  oder Auswerten eines Netzes wird sein gespeicherter Kontext verwendet,
+  statt diese Werte neu zu kalibrieren.
+- **Kein Entscheidungslimit:** Es gibt keine feste Höchstzahl an Aktionsauswahlen.
+- **`SPINEML_WAIT_SECONDS`:** Eine zusätzliche Diagnoseeinstellung, die das
+  Warten auf Nachrichten verlängern kann. Für den normalen Betrieb muss sie
+  nicht gesetzt werden. Das Warten auf das Threadende richtet sich weiterhin
+  nach `response_timeout`.
 
 #### Welche Seeds wofür verwendet werden
 

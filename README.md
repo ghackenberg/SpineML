@@ -4299,9 +4299,27 @@ nicht wieder zurückgeändert.
 
 2. **Beim Zeitlimit ist dieser Trainingsversuch vorbei.**
 
-   Der Return wird aus den tatsächlich erhaltenen Rewards bis zu diesem Ende
-   berechnet. Wir schätzen nicht zusätzlich, welche Belohnungen die Fabrik
-   bei einer theoretischen Fortsetzung noch liefern könnte.
+   **Beim Zeitlimit wird der Lauf so bewertet, wie er dann tatsächlich dasteht**
+   – einschließlich seiner unfertigen Jobs.
+
+   Beim Webtraining erhalten die Zwischenschritte Reward `0`. Am Ende wird
+   der Abschlussreward berechnet:
+
+   ```text
+   Aktion 1 → Reward 0
+   Aktion 2 → Reward 0
+   Zeitlimit erreicht → Abschlussreward
+
+   Return = 0 + 0 + Abschlussreward
+   ```
+
+   Das gilt hier mit `gamma=1`.
+
+   **Wir rechnen keine erfundene zusätzliche Belohnung dazu**, nach dem Motto:
+   „Wenn die Simulation weitergelaufen wäre, wären die restlichen Jobs
+   vielleicht noch fertig geworden.“
+
+   Kurz: **Bewertet wird der tatsächlich beendete Versuch, nicht eine mögliche Fortsetzung.**
 
 3. **Ein technischer Fehler ist etwas anderes als ein Zeitlimit-Abbruch.**
 

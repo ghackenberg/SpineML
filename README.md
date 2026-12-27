@@ -4181,6 +4181,12 @@ beginnen. Wir wollen den Einfluss unserer Änderung besser erkennen.
 **Der Seed garantiert trotzdem keinen vollständig identischen Trainingsverlauf**,
 insbesondere nicht über unterschiedliche Rechner und GPUs hinweg.
 
+Die GPU berechnet beispielsweise die Netz-Ausgaben und Gradienten.
+Unterschiedliche Geräte oder Softwareversionen können Rechenschritte anders
+ausführen. Weil Gleitkommazahlen nur begrenzt genau sind, können dabei
+**kleine Rundungsunterschiede** entstehen. Über viele Gewichtsupdates kann
+daraus ein anderer Trainingsverlauf entstehen.
+
 ##### Simulations-Seeds: für die Fabrikläufe
 
 Diese Seeds bestimmen den Zufall innerhalb der Fabrik, zum Beispiel bei

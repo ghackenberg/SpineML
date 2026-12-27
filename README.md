@@ -4164,7 +4164,7 @@ anschließend eine Fabrikepisode mit Simulations-Seed `1`.
 
 ##### Trainings-Seed `201`: für das Netz und den Lernablauf
 
-Im heutigen Webtraining setzt `MonteCarloModel` beim Erstellen eines neuen
+Beim Webtraining setzt `MonteCarloModel` beim Erstellen eines neuen
 Netzes den Zufall im Lernprogramm auf den Startwert `201`. Dieser Seed gehört also zum
 **Erstellen und Trainieren des Netzes**, nicht zur Fabriksimulation.
 
@@ -4288,7 +4288,7 @@ nicht wieder zurückgeändert.
 1. **Der Wrapper verändert den Reward nicht.**
 
    `SpineRLEnv` hat die Abschlussbelohnung bereits berechnet – einschließlich
-   der Abbruchkosten im heutigen Webtraining. `EpisodeSeedWrapper` übernimmt
+   der Abbruchkosten beim Webtraining. `EpisodeSeedWrapper` übernimmt
    diesen Reward und ändert nur die Endflags.
 
 2. **Beim Zeitlimit ist dieser Trainingsversuch vorbei.**
@@ -4308,11 +4308,11 @@ nicht wieder zurückgeändert.
 **Kurz: Ein erfolgloser Simulationslauf liefert Lerndaten. Eine kaputte
 Kommunikation liefert eine Fehlermeldung.**
 
-#### Belohnung im heutigen Webtraining
+#### Belohnung beim Webtraining
 
 Die Simulation erzeugt das Produktionsergebnis; die Belohnungsberechnung
 bewertet es. Solange die Episode läuft, ist der Reward `0`.
-Beim letzten Schritt verwendet das heutige Webtraining:
+Beim letzten Schritt verwendet das Webtraining:
 
 ```text
 training_cost = global_cost + 20 × unfertiger Jobanteil + 30 × Zeitlimit
@@ -4628,7 +4628,7 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Ein positives Lerngewicht liefert ein Signal zugunsten der gespeicherten
    Aktion, ein negatives dagegen. Ohne Lernbaseline ist das Lerngewicht
    einfach der Return. Die Loss-Zeile im Diagramm ist ohne Baseline verkürzt
-   dargestellt; das heutige Webtraining verwendet anstelle des Returns `G`
+   dargestellt; das Webtraining verwendet anstelle des Returns `G`
    das Lerngewicht `G − Lernbaseline`.
    Maßgeblich bleibt der Index aus dem Puffer. Ein möglicherweise erneut
    gezogener Index dieses Policy-Aufrufs wird für den Loss ignoriert.
@@ -5240,7 +5240,7 @@ Der damals diskutierte feste 50-Episoden-Vergleich der Warteabzüge wurde nicht 
 Die frühere Übergabe plante lange Versuche mit progressivem Warteabzug.
 Die damals geforderten Episoden- und Sammlungsprotokolle,
 100er-Zwischenstände und Entwicklungsprüfungen sind inzwischen umgesetzt.
-Das heutige [Webtraining](#wenn-ein-neues-netz-trainiert-werden-muss)
+Das [Webtraining](#wenn-ein-neues-netz-trainiert-werden-muss)
 verwendet ein anderes, dort beschriebenes Profil.
 
 <a id="pufferabsicherung-und-pilot"></a>
@@ -5306,7 +5306,7 @@ mehr für Training oder Auswertung geladen. Der aktuelle gespeicherte
 Modellstand verwendet `production_v3` und bleibt ladbar.
 Bei `production_v3` ohne Kostenreward gilt am Zeitlimit
 `-0.5 - 0.5 × unfertiger Jobanteil`.
-Diese Modi sind nicht die heutige Web-Endbelohnung.
+Diese Modi werden beim Webtraining nicht verwendet.
 
 Optionale direkte Warteabzüge wurden nur bei freiwilligem Warten trotz
 gültiger Nicht-Wartealternative berechnet: konstant oder mit einem
@@ -5384,4 +5384,4 @@ nutzt die Heuristik. Die Zufallsauswahl dieses Umgebungswerkzeugs ist nicht
 identisch mit der eigenständigen `RandomPolicy` des Steuerungsvergleichs.
 
 Der archivierte Helfer verwendete ohne Vorgabe 10.000 simulierte Stunden.
-Er ist nicht Teil des heutigen Webablaufs.
+Er ist nicht Teil des Webablaufs.

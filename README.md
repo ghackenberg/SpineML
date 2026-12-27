@@ -4366,55 +4366,100 @@ global_cost = 1  →  reward = 0.50
 ```
 
 Kleinere Kosten ergeben eine höhere Endbelohnung.
-**„Regulär beendet“ bedeutet nicht „alle Produkte sind intakt“.**
-Auch ausgeschleuste oder herabgestufte Jobs können ihren Prozess beendet
-haben; ihre Qualität geht zusätzlich in die Produktionskosten ein.
 
-Die oben beschriebene Wartemaske greift bereits bei der Aktionsauswahl.
-Ein direkter Reward-Abzug für Warteaktionen wird nicht verwendet.
-Der Warteanteil in den Trainingskosten hat Gewicht `0`
-(`training_wait_weight=0`).
+##### Wann ist eine Episode regulär beendet?
 
-Die Berechnung verwendet die gemeinsamen Produktionskosten aus
-[`GlobalSimulationEvaluation`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py)
-und die Trainingszuschläge aus
-[`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py).
-Die frühere Basisbelohnung von `RLReward` und andere Rewardversuche
-stehen nur im [Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten).
+**Regulär beendet bedeutet: Alle Jobs haben ihren Prozess beendet.**
+Das bedeutet nicht, dass alle Produkte intakt sind. Ein Job kann
+unterschiedlich enden:
 
-**Warum gerade 20 und 30 bei `example-5.py`?**
+- **Intakt:** Das gewünschte Produkt wurde hergestellt.
+- **Herabgestuft:** Der Job wurde mit einem geringerwertigen Produkt abgeschlossen.
+- **Ausschuss:** Der Job wurde als Ausschuss ausgeschleust.
 
-Beim Zeitlimit erfasst `global_cost` nur die Produktion bis zum Abbruch.
-Ein Lauf, in dem kaum etwas fertig wird, kann dadurch günstig aussehen.
-Die beiden Zuschläge berücksichtigen deshalb sowohl das Verfehlen des
-Zeitziels als auch den Umfang der verbleibenden Arbeit.
+Alle drei Fälle können einen Jobprozess beenden. Herabstufung und Ausschuss
+werden aber in `global_cost` berücksichtigt. Ein regulärer Abschluss mit
+schlechter Qualität kann deshalb höhere Kosten und einen kleineren Reward haben.
 
-- **30 Punkte für das Zeitlimit.** Dieser feste Zuschlag greift auch dann,
-  wenn nur noch ein Job offen ist. Er ist größer als der maximale Zuschlag
-  für unfertige Jobs.
-- **Bis zu 20 Punkte für unfertige Jobs.** In Example 5 gibt es 24 Jobs.
-  Jeder offene Job erhöht die Kosten um `20 / 24 ≈ 0,83` Punkte.
-  Sind beim Zeitlimit noch 6 Jobs offen, kommen insgesamt
-  `30 + 20 × 6 / 24 = 35` Punkte zu `global_cost` hinzu.
-  Sind alle 24 offen, sind es 50 Punkte.
+##### Wie wird Warten behandelt?
+
+Die **Wartemaske entscheidet bereits vor der Aktionsauswahl**, ob das Netz
+Warten wählen darf:
+
+- Ist eine andere gültige Aktion möglich, wird Warten gesperrt.
+- Ist ausschließlich Warten möglich, bleibt es erlaubt.
+
+**Dafür wird kein zusätzlicher Reward-Abzug berechnet.** Auch der Warteanteil
+in den Trainingskosten hat Gewicht `0` (`training_wait_weight=0`).
+Aktionssperre und Belohnungsberechnung sind also zwei verschiedene Dinge.
+
+##### Warum gibt es Zuschläge für Zeitlimit und unfertige Jobs?
+
+Bei einem Zeitlimit bewertet `global_cost` nur die Produktion bis zum Abbruch.
+Ein Lauf mit wenig Produktion kann deshalb geringe Produktionskosten haben,
+obwohl viele Jobs unfertig geblieben sind. Die Trainingskosten ergänzen
+deshalb zwei Zuschläge:
+
+1. **Zeitlimit-Abbruch: zusätzlich 30 Punkte.** Dieser Betrag wird beim
+   Abbruch einmal addiert, auch wenn nur noch ein Job offen ist.
+2. **Unfertige Jobs: zusätzlich 0 bis 20 Punkte.** Je größer der unfertige
+   Jobanteil, desto höher dieser Zuschlag.
+
+**Rechenbeispiel für `example_5.py` mit 24 Jobs:**
+
+```text
+Beim Zeitlimit sind 6 von 24 Jobs unfertig.
+
+Unfertiger Jobanteil:       6 / 24 = 0.25
+Zuschlag für offene Jobs:   20 × 0.25 = 5
+Zuschlag für das Zeitlimit: 30 × 1 = 30
+
+Trainingskosten = global_cost + 5 + 30
+                = global_cost + 35
+```
+
+Jeder offene Job trägt hier `20 / 24 ≈ 0,83` Punkte bei. Sind beim Zeitlimit
+alle 24 Jobs noch offen, ergeben beide Zuschläge zusammen 50 Punkte.
+
+##### Wie wurden 20 und 30 gewählt, und wann müssen sie überprüft werden?
 
 Die [ursprünglichen Versuchsnotizen](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/docs/training/TOTAL_COST_V3.md)
-dokumentieren 20 und 30 als feste Versuchsgewichte. Eine rechnerische
-Herleitung aus dem Layout oder eine Optimierung dieser Werte ist dort
-nicht dokumentiert. Zum Vergleich lagen die Produktionskosten in der
-[deterministischen Prüfung nach 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
-bei 10,69 und 10,59 Punkten für zwei vollständig abgeschlossene Läufe.
-Schon der feste Zuschlag von 30 Punkten wiegt in diesen Beispielen also
-schwerer als die gesamten Produktionskosten. Bei beliebig hohen Kosten
-garantiert die Formel jedoch keinen Vorrang für abgeschlossene Läufe.
+halten `20` und `30` als **fest gewählte Versuchsgewichte** fest. Eine
+rechnerische Herleitung aus dem Layout oder eine Optimierung dieser Werte
+ist dort nicht dokumentiert.
 
-**Wann sollte man 20 und 30 überprüfen?** Für ein neues Layout kann man
-beide Werte zunächst beibehalten. Ändern sich die globalen Bewertungsgewichte
-oder fallen die normalisierten Produktionskosten ungewöhnlich hoch aus,
-können die Zuschläge zu gering sein. Dann sollte man in Probeläufen die
-Trainingskosten vollständig abgeschlossener Episoden mit denen von Episoden
-vergleichen, die am Zeitlimit enden. Schneiden Läufe mit vielen offenen Jobs
-regelmäßig besser ab, sollte man die beiden Gewichte neu abstimmen.
+Zur Einordnung: In der
+[deterministischen Prüfung nach 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
+wurden auf beiden Prüf-Seeds alle 24 Jobs abgeschlossen. Die Produktionskosten
+betrugen rund **10,69 Punkte bei Seed 41** und **10,59 Punkte bei Seed 42**.
+Der feste Abbruchzuschlag von 30 Punkten ist in diesen Beispielen größer
+als die Produktionskosten eines vollständigen Laufs.
+
+**Das ist keine allgemeine Garantie.** Bei einem anderen Kostenmaßstab kann
+ein abgebrochener Lauf trotz Zuschlägen günstiger bewertet werden als ein
+vollständiger Lauf.
+
+Für ein neues Layout können `20` und `30` zunächst als Ausgangspunkt für
+Probeläufe dienen. Besonders bei veränderten globalen Bewertungsgewichten
+oder ungewöhnlich hohen Produktionskosten sollte man prüfen:
+
+1. Welche **Trainingskosten** haben vollständig abgeschlossene Episoden?
+2. Welche **Trainingskosten** haben Episoden, die am Zeitlimit enden?
+3. Werden Läufe mit vielen offenen Jobs regelmäßig günstiger bewertet,
+   sollten die Zuschläge für einen neuen Trainingsversuch neu abgestimmt werden.
+
+Die Zuschläge werden **nicht automatisch angepasst**.
+
+##### Wo wird die Belohnung im Code berechnet?
+
+- [`GlobalSimulationEvaluation`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py)
+  berechnet `global_cost` aus den Produktionskennzahlen.
+- [`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py) ergänzt die
+  Zuschläge und berechnet aus den Trainingskosten den Reward.
+
+Frühere Rewardvarianten sind im
+[Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten) beschrieben,
+nicht als Teil des hier erklärten Webtrainings.
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>

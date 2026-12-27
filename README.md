@@ -4159,21 +4159,65 @@ Ein **Seed** ist der Startwert eines Zufallsgenerators.
 
 1. **Vor dem Training: Seeds `31–40`**
 
-   Zehn Simulationsläufe mit derselben Standardheuristik. Daraus berechnen wir Referenzwerte und die Simulationszeitgrenze.
+   Die zehn vollständigen Simulationsläufe mit derselben Standardheuristik
+   liefern die Grundlage für beides:
+
+   - **Referenzwerte:** Für jede der vier Zeitkennzahlen berechnen wir den
+     Mittelwert über die zehn Läufe.
+   - **Simulationszeitgrenze:** Wir nehmen den **längsten Simulationsendzeitpunkt**
+     dieser zehn Läufe und verdoppeln ihn:
+
+     ```text
+     Zeitgrenze = ceil(längste Heuristik-Endzeit × 2)
+     ```
+
+   **Für die Zeitgrenze verwenden wir also nicht den Mittelwert.** Es entsteht
+   eine gemeinsame Grenze für die Trainingsepisoden, nicht zehn verschiedene Grenzen.
 
 2. **Beim Training: Seeds `1–30`**
 
-   Mit diesen Simulations-Seeds sammelt das Netz seine Lernerfahrungen. Sie werden wiederholt verwendet. **1.000 Trainingsepisoden bedeuten also nicht 1.000 unterschiedliche Seeds.**
+   Mit diesen Simulations-Seeds sammelt das Netz seine Lernerfahrungen. Sie werden wiederholt verwendet.
 
 3. **Zwischenprüfungen: Seeds `41, 42`**
 
-   Damit prüfen wir während des Trainings den aktuellen Netzstand. Aus diesen Prüfläufen wird **nicht gelernt**.
+   **Wir testen zwischendurch, wie gut das bisher trainierte Netz steuert.**
+
+   Im aktuellen Webtraining passiert das nach jeweils 100 Trainingsepisoden:
+
+   1. Das Netz steuert die Fabrik mit den Prüf-Seeds `41` und `42`.
+   2. Wir messen beispielsweise die Kosten, fertige Jobs und Zeitlimit-Abbrüche.
+   3. **Dabei werden keine Netzgewichte verändert.** Die Prüfergebnisse werden nur protokolliert.
+   4. Danach geht das Lernen mit den Trainings-Seeds `1–30` weiter.
+
+   ```text
+   Trainieren → aktuellen Lernstand prüfen → weitertrainieren
+                    keine Gewichtsupdates
+   ```
+
+   **Der Zweck:** Wir wollen sehen, ob das Netz auch bei Simulations-Seeds
+   funktioniert, die nicht zum Lernen verwendet werden.
 
 4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
 
    Diese Fälle bleiben vom Training getrennt. Netz, Heuristik und Zufallssteuerung werden mit denselben Test-Seeds verglichen.
 
-**`201` hat eine andere Aufgabe:** Es startet den Zufall für die Netz-Anfangsgewichte, die zufällige Aktionsauswahl beim Lernen und das Mischen der Daten. Es ist **kein Simulations-Seed dieser Gruppen**.
+**`201` ist der Startwert für den Zufall im Lernprogramm – nicht für den Zufall der Fabrik.**
+
+Beim Lernen gibt es drei zufällige Vorgänge:
+
+- **Anfangsgewichte:** Ein neues Netz startet mit zufälligen Gewichten.
+- **Aktionsauswahl:** Beim Training wird aus den berechneten Auswahlwahrscheinlichkeiten eine Aktion gezogen.
+- **Mischen:** Die gesammelten Daten werden für die Lern-Minibatches gemischt.
+
+Mit `201` geben wir diesen Zufallsgeneratoren einen festen Startwert. So
+lassen sich Versuche unter gleichen Bedingungen besser wiederholen.
+**Die Zahl `201` verbessert das Netz nicht; sie wurde frei gewählt.**
+
+Der Unterschied:
+
+**Simulations-Seed → Zufall in der Fabrik, etwa Defekte.**
+
+**Trainings-Seed `201` → Zufall beim Erstellen und Trainieren des Netzes.**
 
 Die konkreten Nummern sind frei gewählt. **Wichtig ist, Lern- und Prüffälle getrennt zu halten.**
 
@@ -4189,12 +4233,59 @@ Die Trainingshülle passt die Meldung eines Zeitlimits an:
 | Alle Jobprozesse beendet                | `terminated=True`, `truncated=False` | unverändert                             |
 | Zeitgrenze erreicht, Jobs noch unfertig | `terminated=False`, `truncated=True` | `terminated=True`, `truncated=False` |
 
-Der Reward bleibt unverändert. Für die Return-Berechnung gilt die Zeitgrenze
-als endgültiges Episodenende: Danach wird kein geschätzter Restwert
-hinzugerechnet. In den Abschlussinfos steht weiterhin, dass die Simulation
-wegen der Zeitgrenze endete.
-Ein Simulationsfehler oder technischer Timeout ist dagegen ein Fehler,
-kein reguläres Episodenergebnis.
+**Die Endflags werden geändert, aber der tatsächliche Abbruchgrund bleibt in `info` erhalten.**
+
+**1. `SpineRLEnv` meldet das Zeitlimit:**
+
+```python
+terminated = False
+truncated = True
+info["truncation_reason"] = "max_simulation_time"
+```
+
+**2. `EpisodeSeedWrapper` ändert die Flags für das Lernen:**
+
+```python
+terminated = True
+truncated = False
+info["training_limit_terminated"] = True
+```
+
+`info["truncation_reason"]` bleibt dabei unverändert. Wir wissen also weiterhin:
+**Die Simulation wurde wegen des Zeitlimits beendet.**
+
+**3. `_EpisodeInfo` verpackt diese Zusatzinfos anschließend als JSON-Text:**
+
+```python
+info = {"episode_summary": "...JSON-Text mit den Abschlussinfos..."}
+```
+
+Dabei wird zwar das äußere `info`-Dictionary ersetzt, **sein bisheriger
+Inhalt steckt aber im JSON-Text**. Die Endflags werden von `_EpisodeInfo`
+nicht wieder zurückgeändert.
+
+1. **Der Wrapper verändert den Reward nicht.**
+
+   `SpineRLEnv` hat die Abschlussbelohnung bereits berechnet – einschließlich
+   der Abbruchkosten im heutigen Webtraining. `EpisodeSeedWrapper` übernimmt
+   diesen Reward und ändert nur die Endflags.
+
+2. **Beim Zeitlimit ist dieser Trainingsversuch vorbei.**
+
+   Der Return wird aus den tatsächlich erhaltenen Rewards bis zu diesem Ende
+   berechnet. Wir schätzen nicht zusätzlich, welche Belohnungen die Fabrik
+   bei einer theoretischen Fortsetzung noch liefern könnte.
+
+3. **Ein technischer Fehler ist etwas anderes als ein Zeitlimit-Abbruch.**
+
+   - **Simulierte Zeitgrenze erreicht:** gültiges Episodenergebnis, das
+     bewertet und zum Lernen verwendet wird.
+   - **Simulation stürzt ab oder antwortet nicht:** technischer Fehler.
+     Daraus wird nicht einfach ein normaler Trainingslauf mit einer
+     Abschlussbelohnung gemacht.
+
+**Kurz: Ein erfolgloser Simulationslauf liefert Lerndaten. Eine kaputte
+Kommunikation liefert eine Fehlermeldung.**
 
 #### Belohnung im heutigen Webtraining
 

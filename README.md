@@ -4157,6 +4157,37 @@ Die übrigen Einstellungen bedeuten:
 
 Ein **Seed** ist der Startwert eines Zufallsgenerators.
 
+**Wir verwenden zwei getrennte Seed-Arten gleichzeitig:** einen
+**Trainings-Seed für das Lernprogramm** und **Simulations-Seeds für die Fabrik**.
+Beispielsweise wird das Netz mit Trainings-Seed `201` erstellt und steuert
+anschließend eine Fabrikepisode mit Simulations-Seed `1`.
+
+##### Trainings-Seed `201`: für das Netz und den Lernablauf
+
+Im heutigen Webtraining setzt `MonteCarloModel` beim Erstellen eines neuen
+Netzes den Zufall im Lernprogramm auf den Startwert `201`. Dieser Seed gehört also zum
+**Erstellen und Trainieren des Netzes**, nicht zur Fabriksimulation.
+
+**Mit `201` möchten wir bei einem neu gestarteten Trainingsversuch konkret Folgendes wiederholbar machen:**
+
+- **Startgewichte:** Bei gleichem Netzaufbau startet das Netz mit denselben Gewichten und Bias-Werten.
+- **Aktionszufall:** Die Zufallsfolge für das Ziehen von Aktionen beginnt gleich. Dieselben Aktionen entstehen aber nur bei gleichen Wahrscheinlichkeiten und gleichen Zufallsaufrufen.
+- **Mischreihenfolge:** Bei denselben gesammelten Daten kann dieselbe Reihenfolge für die Lern-Minibatches entstehen.
+
+**Wozu?** Wenn wir beispielsweise zwei Lernraten vergleichen, sollen die
+Versuche nicht schon mit unterschiedlichen zufälligen Startgewichten
+beginnen. Wir wollen den Einfluss unserer Änderung besser erkennen.
+
+**Der Seed garantiert trotzdem keinen vollständig identischen Trainingsverlauf**,
+insbesondere nicht über unterschiedliche Rechner und GPUs hinweg.
+
+##### Simulations-Seeds: für die Fabrikläufe
+
+Diese Seeds bestimmen den Zufall innerhalb der Fabrik, zum Beispiel bei
+Defekten. Sie werden unabhängig vom Trainings-Seed `201` festgelegt.
+Die Nummern **1 bis 4** unten bezeichnen **Ablaufschritte**, keine Seed-Werte.
+Die tatsächlich verwendeten Simulations-Seeds stehen jeweils in der Überschrift:
+
 1. **Vor dem Training: Seeds `31–40`**
 
    Die zehn vollständigen Simulationsläufe mit derselben Standardheuristik
@@ -4208,25 +4239,6 @@ Ein **Seed** ist der Startwert eines Zufallsgenerators.
 4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
 
    Diese Fälle bleiben vom Training getrennt. Netz, Heuristik und Zufallssteuerung werden mit denselben Test-Seeds verglichen.
-
-**Mit `201` möchten wir bei einem neu gestarteten Trainingsversuch konkret Folgendes wiederholbar machen:**
-
-- **Startgewichte:** Bei gleichem Netzaufbau startet das Netz mit denselben Gewichten und Bias-Werten.
-- **Aktionszufall:** Die Zufallsfolge für das Ziehen von Aktionen beginnt gleich. Dieselben Aktionen entstehen aber nur bei gleichen Wahrscheinlichkeiten und gleichen Zufallsaufrufen.
-- **Mischreihenfolge:** Bei denselben gesammelten Daten kann dieselbe Reihenfolge für die Lern-Minibatches entstehen.
-
-**Wozu?** Wenn wir beispielsweise zwei Lernraten vergleichen, sollen die
-Versuche nicht schon mit unterschiedlichen zufälligen Startgewichten
-beginnen. Wir wollen den Einfluss unserer Änderung besser erkennen.
-
-**Der Seed garantiert trotzdem keinen vollständig identischen Trainingsverlauf**,
-insbesondere nicht über unterschiedliche Rechner und GPUs hinweg.
-
-Der Unterschied:
-
-**Simulations-Seed → Zufall in der Fabrik, etwa Defekte.**
-
-**Trainings-Seed `201` → Zufall beim Erstellen und Trainieren des Netzes.**
 
 Die konkreten Nummern sind frei gewählt. **Wichtig ist, Lern- und Prüffälle getrennt zu halten.**
 

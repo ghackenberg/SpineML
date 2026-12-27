@@ -4209,17 +4209,18 @@ Ein **Seed** ist der Startwert eines Zufallsgenerators.
 
    Diese Fälle bleiben vom Training getrennt. Netz, Heuristik und Zufallssteuerung werden mit denselben Test-Seeds verglichen.
 
-**`201` ist der Startwert für den Zufall im Lernprogramm – nicht für den Zufall der Fabrik.**
+**Mit `201` möchten wir bei einem neu gestarteten Trainingsversuch konkret Folgendes wiederholbar machen:**
 
-Beim Lernen gibt es drei zufällige Vorgänge:
+- **Startgewichte:** Bei gleichem Netzaufbau startet das Netz mit denselben Gewichten und Bias-Werten.
+- **Aktionszufall:** Die Zufallsfolge für das Ziehen von Aktionen beginnt gleich. Dieselben Aktionen entstehen aber nur bei gleichen Wahrscheinlichkeiten und gleichen Zufallsaufrufen.
+- **Mischreihenfolge:** Bei denselben gesammelten Daten kann dieselbe Reihenfolge für die Lern-Minibatches entstehen.
 
-- **Anfangsgewichte:** Ein neues Netz startet mit zufälligen Gewichten.
-- **Aktionsauswahl:** Beim Training wird aus den berechneten Auswahlwahrscheinlichkeiten eine Aktion gezogen.
-- **Mischen:** Die gesammelten Daten werden für die Lern-Minibatches gemischt.
+**Wozu?** Wenn wir beispielsweise zwei Lernraten vergleichen, sollen die
+Versuche nicht schon mit unterschiedlichen zufälligen Startgewichten
+beginnen. Wir wollen den Einfluss unserer Änderung besser erkennen.
 
-Mit `201` geben wir diesen Zufallsgeneratoren einen festen Startwert. So
-lassen sich Versuche unter gleichen Bedingungen besser wiederholen.
-**Die Zahl `201` verbessert das Netz nicht; sie wurde frei gewählt.**
+**Der Seed garantiert trotzdem keinen vollständig identischen Trainingsverlauf**,
+insbesondere nicht über unterschiedliche Rechner und GPUs hinweg.
 
 Der Unterschied:
 

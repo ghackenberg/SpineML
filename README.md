@@ -4119,10 +4119,20 @@ die Jobs also nicht genauso schnell fertigstellen wie die Standardheuristik.
 Mehr erlaubte Zeit garantiert aber nicht, dass die Steuerung alle Jobs
 fertigbekommt.
 
-**Erreicht eine Trainingsepisode diese Simulationszeitgrenze, endet sie auch
-dann, wenn noch Jobs unfertig sind.** Gemeint sind simulierte Fabrikstunden,
-nicht Sekunden auf dem PC. Für diese automatische Kalibrierung sind mindestens
-zwei unterschiedliche Seeds mit vollständig abgeschlossenen Heuristikläufen nötig.
+**Zweck dieser Zeitgrenze:** Sie ist eine Sicherheitsgrenze für unvollständige
+RL-Episoden. Die zusätzliche Zeit gibt der RL-Steuerung Spielraum; die Grenze
+sorgt dafür, dass ein Lauf nach dieser simulierten Zeit nicht weiterläuft,
+wenn noch Jobs unfertig sind.
+
+**Erreicht eine Trainingsepisode die Grenze und sind noch Jobs unfertig,
+meldet `SpineRLEnv`: `terminated=False, truncated=True`.** Das ist ein
+Zeitlimit-Abbruch, kein regulärer Abschluss aller Jobs. Beim Training wird
+dieser Abbruch für die Return-Berechnung als endgültiges Episodenende
+behandelt, wie unter [Wie eine Episode endet](#wie-eine-episode-endet) erklärt.
+
+Gemeint sind simulierte Fabrikstunden, nicht Sekunden auf dem PC.
+Für die automatische Berechnung dieser Grenze sind mindestens zwei
+unterschiedliche Seeds mit vollständig abgeschlossenen Heuristikläufen nötig.
 
 **2. Technische Wartezeit: `response_timeout=120`**
 

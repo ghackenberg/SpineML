@@ -3971,36 +3971,63 @@ Dass zunächst auch ein anderes wartendes Objekt an die Reihe kommen kann, ist u
 
 Für das parallele Sammeln laufen mehrere Python-Prozesse. Ein solcher
 Prozess heißt hier **Worker**. Jeder Worker enthält eine eigene `SpineRLEnv`
-und führt darin eine Episode nach der anderen aus. Die Aufrufe erreichen
-diese Umgebung über zwei Hüllen:
+und führt darin eine Episode nach der anderen aus.
+
+`_EpisodeInfo` und `EpisodeSeedWrapper` sind **Zusatzschichten um deine
+eigentliche RL-Umgebung `SpineRLEnv`**. Sie starten keine eigenen zusätzlichen
+Simulationen.
 
 ```text
-_EpisodeInfo → EpisodeSeedWrapper → SpineRLEnv → Salabim-Simulation
+_EpisodeInfo
+    └── EpisodeSeedWrapper
+            └── SpineRLEnv
 ```
 
-Die ersten beiden Klassen sind **Hüllen** um die eigentliche Umgebung.
-Jede nimmt den Methodenaufruf entgegen und gibt ihn an die nächste innere
-Hülle beziehungsweise an `SpineRLEnv` weiter:
+**Beim Start einer Episode läuft es so:**
 
-- **`_EpisodeInfo` ist die äußere Hülle.** Ihr `reset()` startet die Messung
-  der realen Episodenlaufzeit und ruft das innere `reset()` auf. Ihr
-  `step(index)` reicht den Index weiter. Auf dem Rückweg verpackt sie die
-  Zusatzinfos im Feld `episode_summary`: Während der Episode ist es ein
-  leerer Text, beim letzten Schritt ein JSON-Text mit Abschlussinfos,
-  Prozess-ID und Laufzeit. Beobachtung, Reward und Endflags bleiben unverändert.
-- **`EpisodeSeedWrapper` ist die innere Hülle.** Ihr `reset()` wählt den
-  nächsten Simulations-Seed und ruft `SpineRLEnv.reset(seed=...)` auf.
-  Ihr `step(index)` reicht den Index an `SpineRLEnv` weiter. Endet die Episode,
-  erhöht sie ihren Episodenzähler. Außerdem passt sie beim Training die
-  Endflags eines Zeitlimits an, wie unter „Wie eine Episode endet“ beschrieben.
+```text
+_EpisodeInfo.reset()
+    → startet die Stoppuhr für die reale Laufzeit
+    → ruft EpisodeSeedWrapper.reset() auf
+        → wählt beispielsweise Simulations-Seed 42
+        → ruft SpineRLEnv.reset(seed=42) auf
+            → startet die Salabim-Episode
+```
 
-`SpineRLEnv` startet pro Episode einen neuen Simulationsthread.
-Innerhalb eines Workers laufen die Simulationsepisoden nacheinander.
-Verschiedene Worker-Prozesse können dagegen gleichzeitig simulieren.
-Unsere Simulation verwendet unter anderem Zufallsgeneratoren, die innerhalb
-eines Prozesses gemeinsam genutzt werden. Deshalb trennen wir die parallelen
-Simulationen durch Prozesse und führen sie nicht als gleichzeitige
-Simulationsthreads im selben Prozess aus.
+**Bei einer Aktionsauswahl wird derselbe Index nach innen weitergegeben:**
+
+```text
+_EpisodeInfo.step(0)
+    → EpisodeSeedWrapper.step(0)
+        → SpineRLEnv.step(0)
+```
+
+Das Ergebnis kommt anschließend in umgekehrter Richtung zurück:
+
+```text
+SpineRLEnv
+    → EpisodeSeedWrapper
+        → _EpisodeInfo
+            → zurück zum Sammler
+```
+
+Dabei erledigen die Hüllen ihre Zusatzaufgaben:
+
+- **`EpisodeSeedWrapper`:** Merkt sich abgeschlossene Episoden, damit beim
+  nächsten Start der nächste Seed verwendet wird. Ein Zeitlimit wird für
+  das Training ebenfalls als Episodenende behandelt.
+- **`_EpisodeInfo`:** Misst die Laufzeit. Am Episodenende packt sie die
+  Abschlussdaten einschließlich Worker-Prozess-ID und Laufzeit als JSON-Text
+  in `episode_summary`. Vorher enthält dieses Feld nur `""`.
+
+**Kurz: `SpineRLEnv` bedient die Simulation, `EpisodeSeedWrapper` verwaltet
+die Seeds und `_EpisodeInfo` die Laufzeit und Abschlussinformationen.**
+
+`SpineRLEnv` startet pro Episode einen Simulationsthread; die Episoden eines
+Workers laufen nacheinander. Parallele Simulationen laufen in getrennten
+Worker-Prozessen, weil die Simulation auch **prozessweit geteilte
+Zufallsgeneratoren** nutzt. So beeinflussen die Worker nicht gegenseitig
+diese Zufallszustände.
 
 <a id="kalibrierung-und-seeds"></a>
 

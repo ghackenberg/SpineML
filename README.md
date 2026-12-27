@@ -4343,14 +4343,20 @@ training_cost = global_cost + 20 × unfertiger Jobanteil + 30 × Zeitlimit
 reward = 1 / (1 + training_cost)
 ```
 
-`global_cost` ist die gemeinsame [Bewertung der Produktionskennzahlen](#globale-bewertungszahl),
-zum Beispiel von Produktionsdauer, Verspätung und Qualität.
-Der unfertige Jobanteil liegt zwischen `0` und `1`. `Zeitlimit` ist `1`,
-wenn die Episode an ihrer Zeitgrenze endet, sonst `0`.
-Sind zum Beispiel 10 von 20 Jobs noch unfertig, beträgt dieser Anteil `0.5`.
-Ein Zeitlimit mit unfertigen Jobs erhöht also die Trainingskosten.
-Die Faktoren `20` und `30` sind fest gewählte Trainingszuschläge,
-nicht die bei der Heuristikoptimierung gesuchten lokalen Gewichte.
+1. **`global_cost`:** Die gemeinsame [Bewertung der Produktionskennzahlen](#globale-bewertungszahl),
+   zum Beispiel von Produktionsdauer, Verspätung und Qualität.
+
+2. **Unfertiger Jobanteil:** Liegt zwischen `0` und `1`. Sind zum Beispiel
+   10 von 20 Jobs noch unfertig, beträgt dieser Anteil `10 / 20 = 0.5`.
+
+3. **`Zeitlimit`:** Ist `1`, wenn die Episode wegen der Simulationszeitgrenze
+   abgebrochen wird, sonst `0`.
+
+4. **Faktoren `20` und `30`:** Fest gewählte Trainingszuschläge, nicht die
+   bei der Heuristikoptimierung gesuchten lokalen Gewichte.
+
+5. **Auswirkung:** Ein Zeitlimit-Abbruch mit unfertigen Jobs erhöht die
+   Trainingskosten und verringert damit den Reward.
 
 Bei vollständig abgeschlossenen Jobs gilt beispielsweise:
 

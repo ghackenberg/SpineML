@@ -4136,27 +4136,22 @@ unterschiedliche Seeds mit vollständig abgeschlossenen Heuristikläufen nötig.
 
 **2. Technische Wartezeit: `response_timeout=120`**
 
-Wenn der Trainingsprozess auf die nächste Nachricht der Simulation wartet,
-beträgt die erlaubte Wartezeit standardmäßig **120 reale Sekunden**.
-Bleibt die Antwort aus, wird dies als technisches Problem behandelt.
-Auch beim Beenden einer Episode wartet die Umgebung höchstens so lange
-auf das Ende ihres Simulationsthreads.
-
-**Eine Episode darf insgesamt länger als 120 Sekunden dauern.** Die
-120 Sekunden begrenzen hier das einzelne technische Warten, nicht die
-gesamte Episode und auch nicht die simulierte Fabrikzeit.
+- **Nächste Nachricht:** Der Trainingsprozess wartet standardmäßig höchstens
+  **120 reale Sekunden** auf eine Antwort der Simulation.
+- **Keine Antwort:** Bleibt die Nachricht aus, wird dies als technisches
+  Problem behandelt.
+- **Threadende:** Beim Beenden einer Episode wartet die Umgebung ebenfalls
+  höchstens **120 reale Sekunden** auf das Ende ihres Simulationsthreads.
 
 Die übrigen Einstellungen bedeuten:
 
-- **Einstellungen bleiben fest:** Referenzwerte, Bewertungsgewichte und
-  Simulationszeitgrenze werden für den Lauf gespeichert. Beim Fortsetzen
-  oder Auswerten eines Netzes wird sein gespeicherter Kontext verwendet,
-  statt diese Werte neu zu kalibrieren.
+- **Gespeicherte Bewertungsgrundlage:** In `manifest.json` stehen die
+  Referenzwerte aus den Heuristikläufen, die globalen Bewertungsgewichte und
+  die Simulationszeitgrenze. Beim Fortsetzen des Trainings oder Auswerten
+  des Netzes werden diese Angaben aus der Datei geladen. Referenzwerte und
+  Zeitgrenze werden dafür nicht durch neue Heuristikläufe neu berechnet.
+  So bleibt die Bewertungsgrundlage dieselbe.
 - **Kein Entscheidungslimit:** Es gibt keine feste Höchstzahl an Aktionsauswahlen.
-- **`SPINEML_WAIT_SECONDS`:** Eine zusätzliche Diagnoseeinstellung, die das
-  Warten auf Nachrichten verlängern kann. Für den normalen Betrieb muss sie
-  nicht gesetzt werden. Das Warten auf das Threadende richtet sich weiterhin
-  nach `response_timeout`.
 
 #### Welche Seeds wofür verwendet werden
 
@@ -5055,11 +5050,6 @@ Ein früherer Evaluator hatte ein reales Budget von 1.800 Sekunden.
 Das war kein allgemeines 30-Minuten-Limit des Netztrainings.
 Die simulierte Episodenzeitgrenze und `response_timeout` sind
 unter [Zeitreferenzen und Seeds](#kalibrierung-und-seeds) erklärt.
-
-Die weiterhin vorhandene Diagnosevariable `SPINEML_WAIT_SECONDS` betrifft
-nur das reale Warten auf Simulationsnachrichten, nicht die simulierte
-Episodenzeit. Ihr heutiges Verhalten ist ebenfalls unter
-[Zeitreferenzen und automatische Zeitgrenze](#kalibrierung-und-seeds) erklärt.
 
 <a id="tests-und-verbleibende-grenzen"></a>
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1130" viewBox="0 0 1280 1130" role="img" aria-labelledby="title description">
   <title id="title">Monte Carlo: tatsächliche Tianshou-2-Architektur unseres Trainings</title>
-  <desc id="description">Im zentralen Trainingsprozess steuert OnPolicyTrainer die Sammlung und danach Reinforce.update. Der Collector ruft DiscreteActorPolicy auf, die unser einziges MonteCarloPolicy-Actor-Netz auf CUDA auswertet und aus dessen Logits eine Aktion zieht. SubprocVectorEnv schickt die Indizes an getrennte Worker-Prozesse. Deren Umgebungen sind von außen nach innen EpisodeInfo, EpisodeSeedWrapper und SpineRLEnv. Die Fabriksimulation läuft pro aktiver Episode in einem eigenen Thread. Der Collector speichert die Antworten im GrowingVectorReplayBuffer mit einem Teilpuffer je Worker. REINFORCE liest nach vollständiger Sammlung den gesamten Puffer, berechnet Returns und bildet gemischte Minibatches. Pro Minibatch wird dieselbe Policy erneut aufgerufen, der Loss aus der gespeicherten Aktion und ihrem Return berechnet und ein Adam-Schritt ausgeführt. Danach leert der Trainer den Puffer logisch und der nächste Sammelzyklus beginnt.</desc>
+  <desc id="description">Im zentralen Trainingsprozess steuert OnPolicyTrainer die Sammlung und danach Reinforce.update. Der Collector ruft DiscreteActorPolicy auf, die unser einziges MonteCarloPolicy-Actor-Netz auf CUDA auswertet und aus dessen Logits eine Aktion zieht. SubprocVectorEnv schickt die Indizes an getrennte Worker-Prozesse. Deren Umgebungen sind von außen nach innen _EpisodeInfo, EpisodeSeedWrapper und SpineRLEnv. Die Fabriksimulation läuft pro aktiver Episode in einem eigenen Thread. Der Collector speichert die Antworten im GrowingVectorReplayBuffer mit einem Teilpuffer je Worker. REINFORCE liest nach vollständiger Sammlung den gesamten Puffer und berechnet die Returns G. Unsere Erweiterung zieht die für die Sammlung feste Lernbaseline aus früheren Trainingsepisoden ab: Lerngewicht = G - Lernbaseline. Danach werden gemischte Minibatches gebildet. Pro Minibatch wird dieselbe Policy erneut aufgerufen, der Loss als negativer Mittelwert aus Lerngewicht mal Logarithmus der Wahrscheinlichkeit der gespeicherten Aktion berechnet und ein Adam-Schritt ausgeführt. Danach leert der Trainer den Puffer logisch und der nächste Sammelzyklus beginnt.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#334155"/></marker>
     <marker id="collect-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#1d4ed8"/></marker>
@@ -54,12 +54,13 @@
   <text class="small" x="76" y="495">Lernen: erneuter Vorwärtslauf mit Gradienten.</text>
 
   <rect class="tianshou" x="686" y="270" width="538" height="234" rx="8"/>
-  <text class="heading" x="706" y="298">Reinforce · Tianshou-Algorithmus</text>
-  <text class="mono" x="706" y="326">_preprocess_batch(): Returns G berechnen</text>
-  <text class="small" x="706" y="352">gamma = 1; keine Return-Standardisierung</text>
-  <text class="mono" x="706" y="381">_update_with_batch(): gemischte Minibatches</text>
-  <text class="mono" x="706" y="407">5 policy(minibatch) → neue Verteilung</text>
-  <text class="mono" x="706" y="432">loss = -mean(G * log p(gespeicherte Aktion))</text>
+  <text class="heading" x="706" y="298">REINFORCE · Tianshou + eigene Baseline</text>
+  <text class="mono" x="706" y="323">_preprocess_batch(): Returns G berechnen</text>
+  <text class="small" x="706" y="345">gamma = 1; keine Return-Standardisierung</text>
+  <text class="mono" x="706" y="367">Lerngewicht = G - Lernbaseline</text>
+  <text class="mono" x="706" y="389">_update_with_batch(): gemischte Minibatches</text>
+  <text class="mono" x="706" y="411">5 policy(minibatch) → neue Verteilung</text>
+  <text class="mono" x="706" y="433">loss = -mean(Lerngewicht * ln p(gespeicherte Aktion))</text>
   <rect class="tianshou" x="706" y="448" width="498" height="40" rx="5"/>
   <text class="small center" x="955" y="474">6 optim.step(loss): zero_grad → backward → Adam.step</text>
 

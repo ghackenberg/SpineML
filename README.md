@@ -4778,9 +4778,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    für genau diesen Beitrag verwendet. Schlägt `policy(minibatch)` zusätzlich
    eine neue Aktion vor, ersetzt diese nicht die gespeicherte Aktion.
 
-   **Hinweis zum Diagramm:** Ohne Lernbaseline wäre das Lerngewicht einfach
-   der Return `G`. Deshalb steht in der verkürzten Loss-Zeile des Diagramms `G`.
-   Beim Webtraining verwenden wir stattdessen `G − Lernbaseline`.
 6. **REINFORCE → Adam: die Netzgewichte anpassen.**
 
    `self.optim.step(loss)` führt intern diese Schritte aus:

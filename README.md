@@ -4377,8 +4377,15 @@ Zuschlag von **30 Punkten** bewertet das Verfehlen des Zeitziels. Weitere
 
 In [`example_5.py`](sources/simulationexamples/example_5.py) gibt es 24 Jobs.
 Jeder offene Job erhöht die Kosten um $20/24 \approx 0{,}83$ Punkte.
-Für das folgende Rechenbeispiel setzen wir die globalen Kosten in allen
-drei Fällen auf 10 Punkte, um die Wirkung der Zuschläge zu zeigen.
+Die [zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
+mit den Seeds 31 bis 40 ergaben im Mittel **11,99 Punkte**. Dieser Wert
+ergibt sich aus den gespeicherten Produktionskennzahlen, Referenzzeiten
+und globalen Bewertungsgewichten.
+
+Für das folgende Rechenbeispiel nehmen wir in allen drei Fällen
+**10 Punkte** als globale Kosten an. Dieser frei gewählte Beispielwert
+macht die Wirkung der Zuschläge sichtbar und liegt unter dem gemessenen
+Mittelwert der Heuristik.
 
 | Ergebnis | Offene Jobs | Zuschlag für offene Jobs | Zuschlag für Zeitlimit | Trainingskosten | Endreward |
 |---|---:|---:|---:|---:|---:|
@@ -4465,8 +4472,13 @@ geeignet ist, muss experimentell geprüft werden.
 |---:|---:|---:|
 | 5 | 10 | 15 |
 | 10 | 20 | 30 |
+| 11,9875 (Standardheuristik für Example 5) | 23,975 | 35,9625 |
 | 15 | 30 | 45 |
 | 50 | 100 | 150 |
+
+Mit dem gemessenen Mittelwert für Example 5 würde die vorgeschlagene
+Skalierung also rund **23,98 und 35,96 Punkte** ergeben. Im tatsächlichen
+Webtraining bleiben die Zuschläge auf **20 und 30 Punkte** festgelegt.
 
 ##### Was ist bei einem neuen Fabriklayout zu prüfen?
 

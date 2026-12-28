@@ -4332,7 +4332,9 @@ nicht wieder zurückgeändert.
 **Kurz: Ein erfolgloser Simulationslauf liefert Lerndaten. Eine kaputte
 Kommunikation liefert eine Fehlermeldung.**
 
-#### Belohnung beim Webtraining
+<a id="belohnung-beim-webtraining"></a>
+
+#### Belohnung beim Webtraining für Example 5
 
 Während der Episode erhält der Actor bei jedem Schritt den Reward $0$.
 Erst am Ende bewertet die RL-Umgebung den Produktionslauf. Je kleiner die
@@ -4375,38 +4377,7 @@ Ein Lauf mit vielen offenen Jobs kann dadurch günstig erscheinen. Der feste
 Zuschlag von **30 Punkten** bewertet das Verfehlen des Zeitziels. Weitere
 **0 bis 20 Punkte** berücksichtigen, wie viel Arbeit noch offen ist.
 
-In [`example_5.py`](sources/simulationexamples/example_5.py) gibt es 24 Jobs.
-Jeder offene Job erhöht die Kosten um $20/24 \approx 0{,}83$ Punkte.
-Die [zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
-mit den Seeds 31 bis 40 ergaben im Mittel **11,99 Punkte**. Dieser Wert
-ergibt sich aus den gespeicherten Produktionskennzahlen, Referenzzeiten
-und globalen Bewertungsgewichten.
-
-Für das folgende Rechenbeispiel nehmen wir in allen drei Fällen
-**10 Punkte** als globale Kosten an. Dieser frei gewählte Beispielwert
-macht die Wirkung der Zuschläge sichtbar und liegt unter dem gemessenen
-Mittelwert der Heuristik.
-
-| Ergebnis | Offene Jobs | Zuschlag für offene Jobs | Zuschlag für Zeitlimit | Trainingskosten | Endreward |
-|---|---:|---:|---:|---:|---:|
-| Regulär beendet | 0 von 24 | 0 | 0 | 10 | 1/11 ≈ 0,0909 |
-| Zeitlimit | 6 von 24 | 5 | 30 | 45 | 1/46 ≈ 0,0217 |
-| Zeitlimit | 24 von 24 | 20 | 30 | 60 | 1/61 ≈ 0,0164 |
-
-##### Wie wurden 20 und 30 gewählt, und wann müssen sie überprüft werden?
-
-Die [ursprünglichen Versuchsnotizen](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/docs/training/TOTAL_COST_V3.md)
-dokumentieren 20 und 30 als **heuristisch gewählte Hyperparameter**.
-Das Webtraining verwendet diese Werte für jedes Layout. Es berechnet sie
-weder aus den Referenzläufen noch bei der Optimierung der Heuristik.
-
-In der [deterministischen Prüfung nach 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
-schloss der Actor auf beiden Entwicklungs-Seeds alle 24 Jobs ab.
-Die globalen Kosten betrugen 10,69 Punkte bei Seed 41 und 10,59 Punkte
-bei Seed 42. Diese späteren Ergebnisse zeigen die Größenordnung der
-Zuschläge. Sie waren **keine Grundlage für die ursprüngliche Wahl**.
-
-##### Wie könnte man die Zuschläge aus Referenzkosten ableiten?
+##### Was ist bei einem neuen Fabriklayout zu prüfen?
 
 **Vorschlag für weitere Versuche.** Eine mögliche Alternative zu festen
 Werten ist, die Zuschläge an den Kosten der Standardheuristik auszurichten.
@@ -4418,119 +4389,38 @@ $$
 \overline{K}_{\mathrm{Ref}} = \frac{1}{n}\sum_{i=1}^{n} K_{\mathrm{global},i}
 $$
 
-Dieser Mittelwert dient hier als Kostenmaßstab. Die Lernbaseline von
-REINFORCE hat eine andere Aufgabe. Sie mittelt vergangene Episodenreturns
-und wird zur Berechnung des Lernsignals verwendet.
+Für [Example 5](sources/simulationexamples/example_5.py) mit 24 Jobs
+ergaben die [zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
+(Seeds 31 bis 40) im Mittel **11,99 Punkte**. Dieser Mittelwert hilft,
+die Größenordnung der Kosten einzuschätzen. Das Webtraining verwendet
+die festen Hyperparameter 20 und 30 und passt sie bei einem Layoutwechsel
+nicht automatisch an.
 
-**Faktor 2 – wie viel kostet jeder offene Job?**
+##### Ab wann gelten die Globalkosten als zu hoch?
 
-Wir nehmen für das Rechenbeispiel mittlere Referenzkosten von **10 Punkten**
-an. Der Faktor 2 legt den **maximalen Zuschlag** für unfertige Jobs fest.
-Der volle Betrag fällt an, wenn alle Jobs offen sind.
-
-$$
-\lambda_{\mathrm{unfertig}} = 2 \cdot \overline{K}_{\mathrm{Ref}} = 2 \cdot 10 = 20
-$$
-
-Der **tatsächliche Zuschlag** ergibt sich durch Multiplikation mit dem
-Anteil der offenen Jobs. In Example 5 sind das $U$ von insgesamt 24 Jobs.
+Entscheidend ist der Vergleich zweier Läufe desselben Layouts. Ein
+vollständig abgeschlossener Lauf erhält genau dann einen höheren Reward
+als ein am Zeitlimit abgebrochener Lauf, wenn die folgende Ungleichung erfüllt ist.
 
 $$
-Z_{\mathrm{unfertig}} = \lambda_{\mathrm{unfertig}} \cdot \frac{U}{N}
-= 2 \cdot \overline{K}_{\mathrm{Ref}} \cdot \frac{U}{N}
+K_{\text{global, erfolgreich}}
+<
+K_{\text{global, Abbruch}}
++ 20 \cdot \frac{N_{\text{unfertig}}}{N_{\text{gesamt}}}
++ 30
 $$
 
-| Offene Jobs | Anteil | Berechnung | Zuschlag in Punkten | Verhältnis zu den Referenzkosten |
-|---:|---:|---:|---:|---:|
-| 0 von 24 | 0 % | 2 × 10 × 0 | 0 | 0 % |
-| 6 von 24 | 25 % | 2 × 10 × 0,25 | 5 | 50 % |
-| 12 von 24 | 50 % | 2 × 10 × 0,50 | 10 | 100 % |
-| 18 von 24 | 75 % | 2 × 10 × 0,75 | 15 | 150 % |
-| 24 von 24 | 100 % | 2 × 10 × 1 | 20 | 200 % |
+Der Jobanteil in der Formel bezieht sich auf den abgebrochenen Lauf.
+Bei Gleichheit erhalten beide Läufe denselben Reward. Ist die linke Seite
+größer, wird der Abbruch höher belohnt. Das ist problematisch, wenn der
+vollständige Produktionsabschluss Vorrang haben soll.
 
-**Warum gerade 2?** Eine mögliche Vorgabe ist, dass bei **50 % offenen
-Jobs** der Zuschlag genau **einmal** den Referenzkosten entspricht.
-Dafür muss der Faktor die Hälfte ausgleichen, denn $2 \cdot 0{,}5 = 1$.
-Erst bei **100 % offenen Jobs** beträgt der Zuschlag das **Doppelte** der
-Referenzkosten. Wollte man schon bei 50 % offenen Jobs das Doppelte
-ansetzen, bräuchte man Faktor 4, denn $4 \cdot 10 \cdot 0{,}5 = 20$.
-
-**Faktor 3 – wann fallen die 30 Punkte für das Zeitlimit an?**
-
-Eine zweite mögliche Vorgabe ist, dass ein Abbruch am Zeitlimit 50 % mehr
-kosten soll als der **maximale** Zuschlag für offene Jobs. Bei maximal
-20 Punkten sind 50 % davon weitere 10 Punkte. So ergeben sich 30 Punkte
-oder das Dreifache der angenommenen Referenzkosten.
-
-$$
-\lambda_{\mathrm{Abbruch}} = 1{,}5 \cdot \lambda_{\mathrm{unfertig}}
-= 1{,}5 \cdot 2 \cdot \overline{K}_{\mathrm{Ref}}
-= 3 \cdot \overline{K}_{\mathrm{Ref}}
-$$
-
-Hier beziehen sich die **50 % auf die Höhe des maximalen Zuschlags**.
-Wie viele Jobs noch offen sind, spielt für den Zeitlimitzuschlag keine
-Rolle. Ausschlaggebend ist allein, warum die Episode endet.
-
-$$
-Z_{\mathrm{Zeitlimit}} = \lambda_{\mathrm{Abbruch}} \cdot I_{\mathrm{Zeitlimit}}
-$$
-
-| Episodenende | Berechnung | Zeitlimitzuschlag in Punkten |
-|---|---:|---:|
-| Regulärer Abschluss | 3 × 10 × 0 | 0 |
-| Zeitlimit mit einem offenen Job | 3 × 10 × 1 | 30 |
-| Zeitlimit mit 12 offenen Jobs | 3 × 10 × 1 | 30 |
-| Zeitlimit mit 24 offenen Jobs | 3 × 10 × 1 | 30 |
-
-**Beide Zuschläge zusammen.** Sind beim Zeitlimit 12 von 24 Jobs offen,
-fallen 10 Punkte für die offenen Jobs und die vollen 30 Punkte für das
-Zeitlimit an. Die Trainingskosten liegen damit **40 Punkte über den
-globalen Produktionskosten**.
-
-Die beiden Vorgaben sind Modellierungsentscheidungen. Die Rechnung zeigt,
-wie sich daraus die Faktoren 2 und 3 ergeben. Ob diese Gewichtung für die
-Produktionsziele geeignet ist, muss experimentell geprüft werden.
-
-Bei anderen Referenzkosten würde die vorgeschlagene Skalierung die
-folgenden Gewichte ergeben.
-
-| Mittlere Referenzkosten | Maximaler Zuschlag für unfertige Jobs | Fester Zuschlag für Zeitlimit |
-|---:|---:|---:|
-| 5 | 10 | 15 |
-| 10 | 20 | 30 |
-| 11,9875 (Standardheuristik für Example 5) | 23,975 | 35,9625 |
-| 15 | 30 | 45 |
-| 50 | 100 | 150 |
-
-Mit dem gemessenen Mittelwert für Example 5 würde die vorgeschlagene
-Skalierung also rund **23,98 und 35,96 Punkte** ergeben. Im tatsächlichen
-Webtraining bleiben die Zuschläge auf **20 und 30 Punkte** festgelegt.
-
-##### Was ist bei einem neuen Fabriklayout zu prüfen?
-
-Für ein neues Layout kann man zunächst mit 20 und 30 starten. Das Webtraining
-normiert die Zeitkennzahlen bereits anhand der Referenzläufe für das jeweilige
-Layout. Auch der Anteil offener Jobs berücksichtigt die Auftragszahl.
-Eine größere Fabrik allein erfordert daher keine höheren Zuschläge.
-
-Wenn sich die globalen Bewertungsgewichte ändern oder die normalisierten
-Produktionskosten ungewöhnlich hoch ausfallen, können die festen Zuschläge
-zu gering sein. Vergleiche dann die Trainingskosten vollständiger Läufe mit
-denen von Läufen am Zeitlimit. Erhalten Episoden mit vielen offenen Jobs
-regelmäßig einen höheren Reward als vollständige Episoden, lohnt sich eine
-Sensitivitätsanalyse. Dafür kann man die festen Werte und die vorgeschlagene
-Skalierung auf denselben Seeds testen und Abschlussquote, offene Jobs und
-globale Produktionskosten getrennt auswerten.
-
-##### Wo wird die Belohnung im Code berechnet?
-
-- [`training_jobs.py`](sources/apps/_internal/training/training_jobs.py) legt die Einstellungen des Webtrainings fest.
-- [`GlobalSimulationEvaluation.py`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py) berechnet `global_cost` aus den Produktionskennzahlen.
-- [`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py) ergänzt die Zuschläge und berechnet die Endbelohnung.
-- [`SpineRLEnv.py`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) gibt sie beim letzten Schritt der Episode zurück.
-
-Frühere Rewardvarianten sind im [Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten) beschrieben.
+Prüfe die Bedingung in Probeläufen, besonders nach Änderungen der globalen
+Bewertungsgewichte. Wird sie schon bei wenigen offenen Jobs verletzt,
+prüfe zuerst den festen Zeitlimitzuschlag von **30 Punkten**. Werden vor
+allem Abbrüche mit vielen offenen Jobs zu hoch belohnt, prüfe das Gewicht
+von **20 Punkten** für den unfertigen Jobanteil. Vergleiche die angepassten
+Werte anschließend mit denselben Simulations-Seeds.
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>

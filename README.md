@@ -4422,51 +4422,78 @@ Dieser Mittelwert dient hier als Kostenmaßstab. Die Lernbaseline von
 REINFORCE hat eine andere Aufgabe. Sie mittelt vergangene Episodenreturns
 und wird zur Berechnung des Lernsignals verwendet.
 
-**Warum der Multiplikator 2?** Eine mögliche Vorgabe lautet, dass bei
-50 % offenen Jobs allein der Zuschlag für unfertige Jobs so hoch sein soll
-wie die mittleren Kosten eines vollständigen Referenzlaufs. Daraus folgt
+**Faktor 2 – wie viel kostet jeder offene Job?**
+
+Wir nehmen für das Rechenbeispiel mittlere Referenzkosten von **10 Punkten**
+an. Der Faktor 2 legt den **maximalen Zuschlag** für unfertige Jobs fest.
+Der volle Betrag fällt an, wenn alle Jobs offen sind.
 
 $$
-0{,}5 \cdot \lambda_{\mathrm{unfertig}} = \overline{K}_{\mathrm{Ref}}
+\lambda_{\mathrm{unfertig}} = 2 \cdot \overline{K}_{\mathrm{Ref}} = 2 \cdot 10 = 20
 $$
 
-$$
-\lambda_{\mathrm{unfertig}} = 2 \cdot \overline{K}_{\mathrm{Ref}}
-$$
-
-Für den **angenommenen** Referenzwert von 10 Punkten ergibt sich
+Der **tatsächliche Zuschlag** ergibt sich durch Multiplikation mit dem
+Anteil der offenen Jobs. In Example 5 sind das $U$ von insgesamt 24 Jobs.
 
 $$
-\lambda_{\mathrm{unfertig}} = 2 \cdot 10 = 20.
+Z_{\mathrm{unfertig}} = \lambda_{\mathrm{unfertig}} \cdot \frac{U}{N}
+= 2 \cdot \overline{K}_{\mathrm{Ref}} \cdot \frac{U}{N}
 $$
 
-Die Tabelle zeigt nur den anteiligen Zuschlag vor Addition des Zeitlimitzuschlags.
+| Offene Jobs | Anteil | Berechnung | Zuschlag in Punkten | Verhältnis zu den Referenzkosten |
+|---:|---:|---:|---:|---:|
+| 0 von 24 | 0 % | 2 × 10 × 0 | 0 | 0 % |
+| 6 von 24 | 25 % | 2 × 10 × 0,25 | 5 | 50 % |
+| 12 von 24 | 50 % | 2 × 10 × 0,50 | 10 | 100 % |
+| 18 von 24 | 75 % | 2 × 10 × 0,75 | 15 | 150 % |
+| 24 von 24 | 100 % | 2 × 10 × 1 | 20 | 200 % |
 
-| Unfertige Jobs | Zuschlag in Punkten | Verhältnis zu den Referenzkosten |
-|---:|---:|---:|
-| 0 % | 0 | 0 % |
-| 25 % | 5 | 50 % |
-| 50 % | 10 | 100 % |
-| 75 % | 15 | 150 % |
-| 100 % | 20 | 200 % |
+**Warum gerade 2?** Eine mögliche Vorgabe ist, dass bei **50 % offenen
+Jobs** der Zuschlag genau **einmal** den Referenzkosten entspricht.
+Dafür muss der Faktor die Hälfte ausgleichen, denn $2 \cdot 0{,}5 = 1$.
+Erst bei **100 % offenen Jobs** beträgt der Zuschlag das **Doppelte** der
+Referenzkosten. Wollte man schon bei 50 % offenen Jobs das Doppelte
+ansetzen, bräuchte man Faktor 4, denn $4 \cdot 10 \cdot 0{,}5 = 20$.
 
-**Warum der Multiplikator 3?** Eine zweite mögliche Vorgabe lautet, dass
-der feste Zuschlag für das Zeitlimit den maximalen Zuschlag für unfertige
-Jobs um 50 % übersteigen soll. So fällt das Verfehlen des Zeitziels auch
-dann deutlich ins Gewicht, wenn nur noch ein Job offen ist.
+**Faktor 3 – wann fallen die 30 Punkte für das Zeitlimit an?**
+
+Eine zweite mögliche Vorgabe ist, dass ein Abbruch am Zeitlimit 50 % mehr
+kosten soll als der **maximale** Zuschlag für offene Jobs. Bei maximal
+20 Punkten sind 50 % davon weitere 10 Punkte. So ergeben sich 30 Punkte
+oder das Dreifache der angenommenen Referenzkosten.
 
 $$
 \lambda_{\mathrm{Abbruch}} = 1{,}5 \cdot \lambda_{\mathrm{unfertig}}
+= 1{,}5 \cdot 2 \cdot \overline{K}_{\mathrm{Ref}}
+= 3 \cdot \overline{K}_{\mathrm{Ref}}
 $$
 
+Hier beziehen sich die **50 % auf die Höhe des maximalen Zuschlags**.
+Wie viele Jobs noch offen sind, spielt für den Zeitlimitzuschlag keine
+Rolle. Ausschlaggebend ist allein, warum die Episode endet.
+
 $$
-\lambda_{\mathrm{Abbruch}} = 3 \cdot \overline{K}_{\mathrm{Ref}}
+Z_{\mathrm{Zeitlimit}} = \lambda_{\mathrm{Abbruch}} \cdot I_{\mathrm{Zeitlimit}}
 $$
 
-Bei 10 Referenzpunkten sind das $3 \cdot 10 = 30$ Punkte. Die beiden
-50-%-Vorgaben sind Modellierungsentscheidungen. Die Rechnung erklärt,
-wie daraus 2 und 3 folgen. Ob diese Gewichtung für die Produktionsziele
-geeignet ist, muss experimentell geprüft werden.
+| Episodenende | Berechnung | Zeitlimitzuschlag in Punkten |
+|---|---:|---:|
+| Regulärer Abschluss | 3 × 10 × 0 | 0 |
+| Zeitlimit mit einem offenen Job | 3 × 10 × 1 | 30 |
+| Zeitlimit mit 12 offenen Jobs | 3 × 10 × 1 | 30 |
+| Zeitlimit mit 24 offenen Jobs | 3 × 10 × 1 | 30 |
+
+**Beide Zuschläge zusammen.** Sind beim Zeitlimit 12 von 24 Jobs offen,
+fallen 10 Punkte für die offenen Jobs und die vollen 30 Punkte für das
+Zeitlimit an. Die Trainingskosten liegen damit **40 Punkte über den
+globalen Produktionskosten**.
+
+Die beiden Vorgaben sind Modellierungsentscheidungen. Die Rechnung zeigt,
+wie sich daraus die Faktoren 2 und 3 ergeben. Ob diese Gewichtung für die
+Produktionsziele geeignet ist, muss experimentell geprüft werden.
+
+Bei anderen Referenzkosten würde die vorgeschlagene Skalierung die
+folgenden Gewichte ergeben.
 
 | Mittlere Referenzkosten | Maximaler Zuschlag für unfertige Jobs | Fester Zuschlag für Zeitlimit |
 |---:|---:|---:|

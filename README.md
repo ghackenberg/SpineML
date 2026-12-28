@@ -4398,25 +4398,16 @@ nicht automatisch an.
 
 ##### Ab wann gelten die Globalkosten als zu hoch?
 
-Entscheidend ist der Vergleich zweier Läufe desselben Layouts. Ein
-vollständig abgeschlossener Lauf erhält genau dann einen höheren Reward
-als ein am Zeitlimit abgebrochener Lauf, wenn die folgende Ungleichung erfüllt ist.
+Für jedes Fabriklayout lässt sich ein vollständiger Lauf mit einem am
+Zeitlimit abgebrochenen Lauf desselben Layouts vergleichen. Der Anteil
+unfertiger Jobs bezieht sich auf den abgebrochenen Lauf.
 
 ```math
 K_{\text{global, erfolgreich}} < K_{\text{global, Abbruch}} + 20 \cdot \frac{N_{\text{unfertig}}}{N_{\text{gesamt}}} + 30
 ```
 
-Der Jobanteil in der Formel bezieht sich auf den abgebrochenen Lauf.
-Bei Gleichheit erhalten beide Läufe denselben Reward. Ist die linke Seite
-größer, wird der Abbruch höher belohnt. Das ist problematisch, wenn der
-vollständige Produktionsabschluss Vorrang haben soll.
-
-Prüfe die Bedingung in Probeläufen, besonders nach Änderungen der globalen
-Bewertungsgewichte. Wird sie schon bei wenigen offenen Jobs verletzt,
-prüfe zuerst den festen Zeitlimitzuschlag von **30 Punkten**. Werden vor
-allem Abbrüche mit vielen offenen Jobs zu hoch belohnt, prüfe das Gewicht
-von **20 Punkten** für den unfertigen Jobanteil. Vergleiche die angepassten
-Werte anschließend mit denselben Simulations-Seeds.
+Solange diese Ungleichung erfüllt ist, erhält der vollständig abgeschlossene
+Lauf den höheren Reward.
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>

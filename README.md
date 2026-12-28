@@ -4396,7 +4396,13 @@ die Größenordnung der Kosten einzuschätzen. Das Webtraining verwendet
 die festen Hyperparameter 20 und 30 und passt sie bei einem Layoutwechsel
 nicht automatisch an.
 
-##### Ab wann gelten die Globalkosten als zu hoch?
+##### Wie lassen sich die Hyperparameter einstellen?
+
+Die beiden Strafgewichte lassen sich direkt in
+[`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py) ändern.
+Der Faktor `20` in `unfinished_cost` gewichtet den Anteil unfertiger Jobs.
+Der Faktor `30` in `failure_cost` legt den festen Zuschlag beim Zeitlimit fest.
+Im Webinterface gibt es dafür keine Eingabefelder.
 
 Für jedes Fabriklayout lässt sich ein vollständiger Lauf mit einem am
 Zeitlimit abgebrochenen Lauf desselben Layouts vergleichen. Der Anteil

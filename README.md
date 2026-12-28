@@ -4370,50 +4370,23 @@ Zuschlag für die Wartequote im Endreward (`training_wait_weight=0`).
 Verlängert sich durch Warten die Produktionsdauer, kann sich das trotzdem
 auf die globale Bewertung auswirken.
 
-##### Warum gibt es Zuschläge für Zeitlimit und unfertige Jobs?
-
-Bei einem Zeitlimit erfasst `global_cost` nur die Produktion bis zum Abbruch.
-Ein Lauf mit vielen offenen Jobs kann dadurch günstig erscheinen. Der feste
-Zuschlag von **30 Punkten** bewertet das Verfehlen des Zeitziels. Weitere
-**0 bis 20 Punkte** berücksichtigen, wie viel Arbeit noch offen ist.
-
-##### Was ist bei einem neuen Fabriklayout zu prüfen?
-
-**Vorschlag für weitere Versuche.** Eine mögliche Alternative zu festen
-Werten ist, die Zuschläge an den Kosten der Standardheuristik auszurichten.
-Dazu berechnet man vor dem Training für dasselbe Layout den Mittelwert
-der globalen Kosten aus $n$ vollständig abgeschlossenen Referenzläufen
-mit denselben Bewertungsgewichten.
-
-$$
-\overline{K}_{\mathrm{Ref}} = \frac{1}{n}\sum_{i=1}^{n} K_{\mathrm{global},i}
-$$
-
-Für [Example 5](sources/simulationexamples/example_5.py) mit 24 Jobs
-ergaben die [zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
-(Seeds 31 bis 40) im Mittel **11,99 Punkte**. Dieser Mittelwert hilft,
-die Größenordnung der Kosten einzuschätzen. Das Webtraining verwendet
-die festen Hyperparameter 20 und 30 und passt sie bei einem Layoutwechsel
-nicht automatisch an.
-
 ##### Wie lassen sich die Hyperparameter einstellen?
 
-Die beiden Strafgewichte lassen sich direkt in
-[`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py) ändern.
-Der Faktor `20` in `unfinished_cost` gewichtet den Anteil unfertiger Jobs.
-Der Faktor `30` in `failure_cost` legt den festen Zuschlag beim Zeitlimit fest.
-Im Webinterface gibt es dafür keine Eingabefelder.
+### Referenzkosten bestimmen
 
-Für jedes Fabriklayout lässt sich ein vollständiger Lauf mit einem am
-Zeitlimit abgebrochenen Lauf desselben Layouts vergleichen. Der Anteil
-unfertiger Jobs bezieht sich auf den abgebrochenen Lauf.
+Vor dem Training berechnest du ohnehin die durchschnittlichen Globalkosten der heuristischen SPS:
 
 ```math
-K_{\text{global, erfolgreich}} < K_{\text{global, Abbruch}} + 20 \cdot \frac{N_{\text{unfertig}}}{N_{\text{gesamt}}} + 30
+\overline{K}_{\mathrm{Ref}} = \frac{1}{n}\sum_{i=1}^{n} K_{\mathrm{global},i}
 ```
 
-Solange diese Ungleichung erfüllt ist, erhält der vollständig abgeschlossene
-Lauf den höheren Reward.
+### 2. Hinreichende Bedingung für die Hyperparameter
+
+Da die Globalkosten nicht negativ sind und bei einem Zeitlimit mindestens ein Job unfertig ist, können wir folgende hinreichende Bedingung formulieren:
+
+```math
+\boxed{\overline{K}_{\mathrm{Ref}} < \lambda_{\mathrm{Abbruch}} + \frac{\lambda_{\mathrm{unfertig}}}{N_{\mathrm{gesamt}}}}
+```
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>

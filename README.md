@@ -4372,7 +4372,7 @@ auf die globale Bewertung auswirken.
 
 ##### Wie lassen sich die Hyperparameter einstellen?
 
-### Referenzkosten bestimmen
+### 1. Referenzkosten bestimmen
 
 Vor dem Training berechnest du ohnehin die durchschnittlichen Globalkosten der heuristischen SPS:
 
@@ -4387,6 +4387,42 @@ Da die Globalkosten nicht negativ sind und bei einem Zeitlimit mindestens ein Jo
 ```math
 \boxed{\overline{K}_{\mathrm{Ref}} < \lambda_{\mathrm{Abbruch}} + \frac{\lambda_{\mathrm{unfertig}}}{N_{\mathrm{gesamt}}}}
 ```
+
+### 3. Anwendung auf Example 5
+
+Bei [Example 5](sources/simulationexamples/example_5.py) mit 24 Jobs ergaben die
+[zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
+im Mittel 11,9875 Punkte. Mit den Strafgewichten 30 für das Zeitlimit und
+20 für den Anteil unfertiger Jobs ergibt sich
+
+```math
+11{,}9875 < 30 + \frac{20}{24}
+```
+
+```math
+\boxed{11{,}9875 < 30{,}8333}
+```
+
+✅ **Die Bedingung ist erfüllt.**
+
+Damit wird selbst ein Zeitlimit-Abbruch mit nur einem unfertigen Job und
+theoretischen Globalkosten von null schlechter bewertet als der
+durchschnittliche heuristische Referenzwert.
+
+### 4. Anwendung auf andere Fabriklayouts
+
+Für alle vier Layouts gelten dieselben Strafgewichte. Die Fabriken B, C und D
+sind fiktive Rechenbeispiele.
+
+| Fabrik | Referenzkosten | Jobs | Untergrenze der Abbruchkosten | Bedingung |
+|---|---:|---:|---:|:---:|
+| Example 5 | 11,99 | 24 | 30,83 | ✅ |
+| Fabrik B | 25 | 50 | 30,40 | ✅ |
+| Fabrik C | 35 | 100 | 30,20 | ❌ |
+| Fabrik D | 50 | 200 | 30,10 | ❌ |
+
+❌ bedeutet, dass die Untergrenze allein keine sichere Aussage erlaubt.
+Die tatsächlichen Abbruchkosten können trotzdem über den Referenzkosten liegen.
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>

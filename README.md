@@ -4820,30 +4820,19 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
 ### 5. Trainieren, speichern und vergleichen
 
-Die zuvor beschriebenen Trainingsschritte werden im normalen Betrieb von
-der gemeinsamen [Weboberfläche](sources/apps/web_app.py) gestartet und
-überwacht. Installation und Startbefehl stehen unter
-[Installation und Start](#installation-und-start).
-Nach der Fabrikauswahl führt die Oberfläche zu diesen drei Aufgaben:
+So benutzt du die [Weboberfläche](sources/apps/web_app.py):
 
-1. **Heuristikgewichte optimieren.** Der Prozesspool prüft Gewichtssätze
-   und speichert `heuristic_weights.json` und `optimization_report.json`.
-   Die Fabrikdatei bleibt unverändert.
-2. **Passendes Netz bereitstellen.** Ein fertiges Netz wird anhand der
-   Fabrikprüfsumme, Datenaufbereitung und Bewertungsziele erkannt.
-   Die Prüfsumme ist ein Fingerabdruck des Inhalts der Fabrikdatei.
-   Für Example 5 ist bereits eines vorhanden. Andernfalls startet
-   **„Netz trainieren – 1.000 Episoden“** einen neuen Lauf.
-3. **Steuerungen vergleichen.** Sobald optimierte Heuristikgewichte und
-   ein fertiges Netz vorhanden sind, wird **„Steuerungsvergleich“** aktiv.
-   Verglichen werden Zufallssteuerung, Standardheuristik, optimierte
-   Heuristik und das Netz. Passende Heuristikgewichte werden automatisch geladen.
+1. **Fabrik auswählen**, zum Beispiel Example 5.
 
-Die ersten beiden Aufgaben dürfen in beliebiger Reihenfolge erledigt
-werden, aber nicht gleichzeitig. Während eines Auftrags bleiben
-konkurrierende Starts und die Fabrikauswahl gesperrt.
-Die Oberfläche zeigt, welche Voraussetzung noch fehlt.
-Fabrikauswahl, Anzeigen und Aktualisieren starten keine Berechnung.
+2. **Heuristik optimieren:** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
+
+3. **Netz verwenden oder trainieren:** Gibt es ein fertiges Netz, das zur ausgewählten Fabrik und ihren Einstellungen passt, wird es verwendet. Andernfalls kannst du ein neues Netz mit 1.000 Episoden trainieren.
+
+4. **Steuerungen vergleichen:** Wenn Heuristikoptimierung und Netz fertig sind, kannst du Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz vergleichen.
+
+**Optimierung oder Netztraining darf zuerst kommen. Es läuft aber immer nur ein Auftrag gleichzeitig**, damit sie sich nicht die Rechenleistung wegnehmen.
+
+Die Fabrikauswahl allein startet nichts. Eine Berechnung beginnt erst, wenn du den entsprechenden Startknopf drückst.
 
 <a id="training-starten"></a>
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>

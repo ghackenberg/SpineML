@@ -4839,220 +4839,192 @@ Die Fabrikauswahl allein startet nichts. Eine Berechnung beginnt erst, wenn du d
 
 #### Ein neues Netz trainieren
 
-Voraussetzung ist funktionsfähiges CUDA. Die Simulation läuft auf der CPU,
-das Netz auf der GPU; es gibt keinen automatischen CPU-Ersatz für das Netz.
-Der Webstart verwendet 1.000 Episoden, höchstens zwei Worker,
-Lernrate `0.0001` und Minibatchgröße `64`.
-Die [Wartemaske](#welche-aktionen-das-netz-wählen-darf) gehört zur
-Aktionsauswahl. Belohnung und Seeds sind unter
-[RL-Umgebung, Belohnung und Seeds](#reward-und-episodenende) beschrieben;
-Gamma und Lernbaseline unter [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
+1. **Voraussetzung prüfen:** Für das Netz wird eine NVIDIA-GPU mit funktionierendem CUDA benötigt. Die Fabriksimulation läuft auf der CPU. Das Netz läuft auf der GPU und wird nicht automatisch auf die CPU umgestellt.
 
-Der Trainer läuft als eigener Hintergrundprozess.
-Die Oberfläche zeigt Fortschritt, Lernstand, Entwicklungsprüfungen und Protokolle.
-Unter Windows erscheint zusätzlich eine reine Fortschrittskonsole;
-deren Schließen beendet den Trainer nicht.
-Ein Lauf kann viele Stunden dauern. Der Rechner darf nicht in Standby gehen.
+2. **Training starten:** Wähle die Fabrik und klicke auf **„Netz trainieren – 1.000 Episoden“**. Das Webtraining verwendet:
 
-Lerndateien liegen unter `rl_runs/training/<laufname>`,
-Prozessstatus und Startprotokolle unter `rl_runs/training_jobs/<laufname>`.
-Entwicklungsprüfungen und zusätzliche Zwischenstände werden alle
-100 Episoden erstellt. Bei diesem Webauftrag muss der Abschluss aller
-1.000 Episoden bestätigt sein, bevor das Netz für den Vergleich bereit ist.
-Ein bereits vorhandener eigener Lauf kann auch mit einer anderen Episodenzahl
-anerkannt werden, wenn sein gespeichertes Trainingsziel vollständig erreicht
-ist und Fabrik, Eingabeformat und Bewertung passen.
+   - insgesamt **1.000 Episoden**;
+   - höchstens **zwei parallele Simulations-Worker**;
+   - Lernrate **`0.0001`**;
+   - Minibatchgröße **`64`**.
+
+   Gamma, Lernbaseline und Wartemaske werden wie im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung) verwendet. Die [Belohnung und Seeds](#reward-und-episodenende) bleiben für den Lauf fest.
+
+3. **Fortschritt beobachten:** Die Weboberfläche zeigt die Episodenzahl, Prüfungen und Protokolle. Alle 100 Episoden wird der Netzstand auf den Entwicklungs-Seeds geprüft und zusätzlich gespeichert. Aus diesen Prüfläufen wird nicht gelernt.
+
+4. **Abschluss abwarten:** Der Webauftrag muss alle 1.000 Episoden gesammelt und gelernt haben, bevor sein Netz für den Vergleich bereit ist. Auch Zeitlimit-Episoden zählen zum Trainingsziel. Ein bereits vorhandener anderer Lauf kann ebenfalls verwendet werden, wenn sein eigenes Trainingsziel erreicht ist und Fabrik, Eingabeformat und Bewertung passen.
+
+Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fenster mit dem Fortschritt. **Dieses Fenster zeigt nur den Fortschritt; sein Schließen beendet den Trainer nicht.**
 
 <a id="starten-und-sicher-beenden"></a>
 
-**Für ein langes Training muss der Web-Tab offen bleiben.**
-Beim Schließen des letzten zugehörigen Tabs beendet der verwaltete Starter
-nach etwa acht Sekunden auch seine laufenden Aufträge.
-Der letzte vollständige Checkpoint bleibt erhalten.
-`Strg+C` im Starter-Terminal beendet ebenfalls die eigenen Sitzungsprozesse.
-Das übrige Port- und Sitzungsverhalten erklärt
-[Optimierung mit Webinterface](#optimierung-mit-webinterface).
+**Während eines langen Trainings:**
+
+- **Web-Tab offen lassen:** Schließt du den letzten zugehörigen Tab, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
+- **Standby verhindern:** Der Rechner muss während des Trainings eingeschaltet bleiben.
+- **Kontrolliert beenden:** `Strg+C` im Starter-Terminal beendet die Websitzung und ihre Aufträge. Der letzte vollständig gespeicherte Trainingsstand bleibt erhalten.
+- **Umgebung nicht verändern:** Während des Trainings keine Pakete austauschen und keinen zweiten Trainer im selben Laufordner starten.
+
+Startbefehl und Verhalten des Webstarters stehen unter [Optimierung mit Webinterface](#optimierung-mit-webinterface).
 
 <a id="abschluss-und-gespeicherte-dateien"></a>
 
 #### Gespeicherte Dateien
 
-**Fabrikdatei und Netzdatei sind verschieden:** `example_5.py` beschreibt
-Layout und Aufträge; `model.pt` enthält den trainierten Actor.
-Die zusammengehörigen Dateien eines Trainings liegen in einem Laufordner:
+**Die Fabrikdatei beschreibt die Fabrik. Die Netzdatei enthält die gelernten Gewichte.** Das sind zwei verschiedene Dinge:
 
-| Datei                                     | Inhalt und Zweck                                                                                                                                                                                                 |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest.json`                         | Begleitinfos: Fingerabdruck der Fabrikdatei, Eingabeformat, Bewertung, Seeds, Lernparameter, Paketversionen und Rechengerät. `checkpoint_file` verweist auf `model.pt`. Enthält selbst keine Netzgewichte. |
-| `model.pt`                              | Gespeicherte Actor-Gewichte mit den Angaben zum Netzaufbau. Damit kann das Netz wieder aufgebaut werden und Aktionen wählen. Allein reicht die Datei nicht zum Fortsetzen des Trainings.                        |
-| `training_checkpoint.pt`                | Vollständiger Lernstand zum Fortsetzen: Actor-Gewichte, Adams gespeicherte Rechenwerte, Zähler, Lernparameter, Seed-Fortschritt und Zufallszustände.                                                          |
-| `training_report.json`                  | Abschluss oder Fehler mit Episodenzahlen, regulären Abschlüssen, Zeitlimits, Entscheidungen, Adam-Schritten, Loss, Trainingskosten und Laufzeiten.                                                             |
-| `episodes.jsonl`, `collections.jsonl` | Fortschreibbare Protokolle der abgeschlossenen Episoden und Lernsammlungen.                                                                                                                                      |
+```text
+example_5.py → Layout und Aufträge
+model.pt     → trainierter Actor für die Aktionsauswahl
+```
 
-Ein **Checkpoint** ist ein gespeicherter Zwischenstand des Trainings.
-Standardmäßig ersetzt jede fertig gelernte Sammlung den vorherigen Checkpoint.
-Zuerst wird eine Hilfsdatei geschrieben, dann die vollständige Sicherung übernommen.
-`model.pt` wird am Ende oder bei einer abgefangenen Unterbrechung exportiert;
-während des Trainings kann diese Datei noch fehlen.
+Beim Webtraining werden zwei Ordner angelegt:
 
-Beim Laden prüft das Programm Fabrikprüfsumme, Eingabeformat und passende
-Ein-/Ausgabegrößen. Für die Aktionsauswahl ist eine identische Fabrikdatei an einem
-anderen Ort zulässig. Das Netz wird mit dem gespeicherten Aufbau und den
-gespeicherten Gewichten wiederhergestellt, nicht neu trainiert.
-Nur eigene oder vertrauenswürdige Netzdateien laden.
+```text
+rl_runs/training/<laufname>      → Netz, Trainingssicherungen und Lernprotokolle
+rl_runs/training_jobs/<laufname> → Status des Webauftrags und Startprotokolle
+```
 
-Nach dem Lernen ruft `MonteCarloModel.learn()` im `finally`-Block
-`collector.close()` auf. Dadurch werden die Worker-Umgebungen auch bei einem
-Fehler geschlossen.
+Im Trainingsordner stehen diese Dateien:
+
+| Datei | Wofür wird sie gebraucht? |
+| --- | --- |
+| `manifest.json` | Beschreibt die zugehörige Fabrik, Kodierung, Bewertung, Seeds, Lernparameter und Software. Enthält keine Netzgewichte. `checkpoint_file` verweist auf `model.pt`. |
+| `model.pt` | Enthält Netzaufbau und Actor-Gewichte. Damit kann das Netz Aktionen auswählen. |
+| `training_checkpoint.pt` | Speichert den vollständigen Lernstand zum Fortsetzen: Gewichte, Adam-Zustand, Zähler, Lernparameter, Seed-Fortschritt und Zufallszustände. |
+| `training_report.json` | Zeigt, wie der Aufruf endete: Abschluss oder Fehler, Episoden, Zeitlimits, Gewichtsupdates, Kosten und Laufzeiten. |
+| `episodes.jsonl` | Eine Protokollzeile je abgeschlossener Trainingsepisode. |
+| `collections.jsonl` | Eine Protokollzeile je vollständig gelernter Sammlung. |
+
+Ein **Checkpoint** ist ein gespeicherter Trainingsstand. Standardmäßig wird er nach jeder vollständig gelernten Sammlung erneuert. Die neue Datei ersetzt die alte erst, wenn sie vollständig geschrieben wurde.
+
+`model.pt` wird am Ende oder bei einer abgefangenen Unterbrechung gespeichert. Während des Trainings kann diese Datei noch fehlen. **Zum Fortsetzen reicht `model.pt` allein nicht aus.**
+
+Beim Laden prüft das Programm, ob Fabrik, Eingabeformat und Netzgrößen passen. Danach verwendet es die gespeicherten Gewichte; es trainiert nicht neu. Für die reine Aktionsauswahl darf eine inhaltlich identische Fabrikdatei auch an einem anderen Ort liegen.
+
+**Nur eigene oder vertrauenswürdige Netzdateien laden.** Die Worker-Umgebungen werden beim Verlassen der Lernmethode auch im Fehlerfall geschlossen.
 
 ##### Ein abgebrochenes Training fortsetzen
 
-Fortsetzen verwendet den **letzten vollständig gelernten Checkpoint**.
-Es beginnt nicht mit neuen Gewichten. **Den gesamten Laufordner behalten**:
-Benötigt werden `training_checkpoint.pt` und `manifest.json` desselben Laufs.
-Bei Webtrainings werden außerdem `episodes.jsonl` und `collections.jsonl`
-für die Fortführung der Protokolle geprüft. `model.pt` allein reicht nicht aus.
+**Fortsetzen bedeutet: am letzten vollständig gelernten Stand weiterlernen, nicht von vorne beginnen.**
 
-**Resume-Befehl und Bedingungen**
-
-Zuerst den ursprünglichen Trainer und seine Worker kontrolliert beenden.
-Dann den tatsächlichen Laufordner angeben:
+1. **Alten Trainer beenden.** Seine Worker dürfen nicht mehr laufen.
+2. **Den gesamten Laufordner behalten.** `manifest.json` und `training_checkpoint.pt` müssen zum selben Lauf gehören. Bei Webtrainings werden auch `episodes.jsonl` und `collections.jsonl` benötigt.
+3. **Den Lauf mit `--resume` fortsetzen.** Ersetze den Beispielpfad `rl_runs/training/mein_lauf` durch deinen tatsächlichen Trainingsordner:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume rl_runs/reinforce
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume rl_runs/training/mein_lauf
 ```
 
-Die Wiederaufnahme übernimmt die gespeicherten Einstellungen und das
-ursprüngliche Episodenziel. Sind von 1.000 Episoden bereits 38 vollständig
-gelernt, bleiben 962 bis zum ursprünglichen Ziel. Es werden weder weitere
-1.000 Episoden angehängt noch neue Heuristikreferenzen berechnet.
+Die gespeicherten Einstellungen und das ursprüngliche Ziel bleiben erhalten:
 
-Gewichte, Adam-Zustand, Zähler und Zufallszustände werden wiederhergestellt.
-Eine beim Abbruch noch nicht fertig gelernte Sammlung wird neu gesammelt;
-ein laufender Salabim-Thread wird nicht eingefroren.
+```text
+Trainingsziel:       1.000 Episoden
+Vollständig gelernt:    38 Episoden
+Noch zu lernen:        962 Episoden
+```
 
-Die CLI verlangt denselben absoluten Fabrikdateipfad und dieselbe Anzahl
-sichtbarer CUDA-GPUs wie in der Sicherung. Ein anderer Benutzer- oder
-Projektpfad wird nicht automatisch angepasst. Das Manifest nicht bearbeiten,
-um diese Prüfung zu umgehen. Ein Hardwarewechsel garantiert keine bitweise
-gleichen Ergebnisse.
+Es werden keine weiteren 1.000 Episoden angehängt und keine neuen Heuristikreferenzen berechnet. Gewichte, Adam-Zustand, Zähler und Zufallszustände werden geladen. Eine beim Abbruch noch nicht fertig gelernte Sammlung wird neu gesammelt; die laufende Simulation selbst wird nicht eingefroren.
 
-Pro Laufordner darf nur ein Trainingsprozess schreiben. Eine Betriebssystem-
-Sperre verhindert gleichzeitige Starts. Ältere Läufe ohne vollständigen
-Checkpoint lassen sich nicht zuverlässig fortsetzen.
+**Dabei gelten diese Bedingungen:**
 
-`Strg+C` versucht zusätzlich, den Actor für die spätere Aktionsauswahl zu exportieren. Für Resume
-zählt trotzdem der vollständige Trainingscheckpoint. Nach einem Neustart
-muss der Befehl erneut ausgeführt werden. Ein zunächst noch vorhandener alter
-Bericht gehört zum vorherigen Aufruf; der neue Abschlussbericht ersetzt ihn.
-Seine Laufzeit beschreibt nur diesen Aufruf (`timing_scope=current_invocation`).
+- **Gleicher Fabrikpfad:** Für das Fortsetzen verlangt das Programm denselben absoluten Fabrikdateipfad wie in der Sicherung. Ein anderer Projekt- oder Benutzerpfad wird nicht automatisch angepasst.
+- **Gleiche Anzahl sichtbarer CUDA-GPUs:** Diese Anzahl wird beim Laden geprüft. Ein anderer Rechner garantiert trotzdem keinen identischen Trainingsverlauf.
+- **Nur ein Trainer je Laufordner:** Eine Betriebssystem-Sperre verhindert gleichzeitiges Schreiben. Das Manifest nicht verändern, um Prüfungen zu umgehen.
+- **Vollständiger Checkpoint:** Ältere Läufe ohne diese Sicherung können nicht zuverlässig fortgesetzt werden.
+
+`Strg+C` versucht zusätzlich, den Actor als `model.pt` zu speichern. Für die Wiederaufnahme zählt aber `training_checkpoint.pt`. Nach einem Rechnerneustart muss der Resume-Befehl erneut eingegeben werden.
+
+Der neue Abschlussbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur für den neuen Aufruf (`timing_scope=current_invocation`), nicht für die gesamte Trainingsgeschichte.
+
+**Besonderheit bei Webläufen:** Der Resume-Befehl setzt das Lernen fort, setzt aber einen fehlgeschlagenen Status des ursprünglichen Webauftrags nicht automatisch zurück. Deshalb kann die Weboberfläche den Lauf weiterhin als nicht fertig anzeigen.
 
 <a id="auf-getrennten-test-seeds-vergleichen"></a>
 
 #### Steuerungen auf getrennten Testfällen vergleichen
 
-Alle vier Steuerungen werden in echten Salabim-Läufen mit derselben Fabrik,
-Bewertung, Zeitreferenz, Zeitgrenze und den reservierten Test-Seeds geprüft.
-Diese Fälle bleiben von Lernen, Gewichtssuche und Entwicklungsprüfungen getrennt.
-Während der Auswertung werden keine Gewichte verändert.
+**Der Vergleich prüft, wie gut die fertigen Steuerungen dieselbe Fabrik steuern. Dabei wird nicht mehr gelernt.**
 
-Der Webvergleich verwendet das Netz **deterministisch**:
-Es wählt den erlaubten Kandidaten mit dem höchsten Auswahlwert.
-Die gespeicherte Wartemaske bleibt aktiv. Das Ergebnis bewertet deshalb
-**Netz und Maske gemeinsam**, nicht allein die gelernten Gewichte.
-Stochastische Netzergebnisse werden als eigener Versuch geführt.
+1. **Voraussetzungen erfüllen:** Die optimierten Heuristikgewichte und ein passendes fertig trainiertes Netz müssen vorhanden sein. Erst dann wird der Webknopf **„Steuerungsvergleich“** aktiv.
 
-CPU-Steuerungen laufen in einem begrenzten Prozesspool.
-Ein zusätzlicher CUDA-Worker hält das Netz geladen und bearbeitet seine
-Fälle nacheinander. Suchkosten aus der Heuristikoptimierung werden nicht
-mit den neu berechneten Vergleichskosten vermischt.
+2. **Neue Testläufe starten:** Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz werden erneut in Salabim ausgeführt. Alle verwenden dieselbe Fabrik, dieselbe Kostenbewertung, dieselben Zeitreferenzen und dieselbe Simulationszeitgrenze. Die Ergebnisse der Gewichtssuche werden nicht als Vergleichsergebnisse übernommen.
 
-Die Oberfläche zeigt aktive Worker, Seeds, Entscheidungen, Simulationszeit
-und reale Laufzeit. Ein fertiges Einzelergebnis erscheint am Simulationsende.
-Jeder Vergleich erhält einen neuen Ordner unter `rl_runs/comparison`
-mit Plan, übernommenen Gewichten, Fortschritt, Protokoll und Einzelergebnissen.
-Vorhandene Berichte und Modelle bleiben erhalten.
+3. **Getrennte Seeds verwenden:** Der Webvergleich übernimmt die reservierten Test-Seeds des Netzes. Beim mitgelieferten Example-5-Netz sind das `91–100`. Diese Fälle werden nicht für Training, Gewichtssuche oder Entwicklungsprüfungen verwendet.
 
-**Produktionskosten und Gesamtkosten sind zwei verschiedene Angaben.**
-`global_cost` bewertet die Produktionskennzahlen. Die zusätzliche gemeinsame
-Bewertung `total_cost` berücksichtigt auch unfertige Jobs, freiwilliges Warten
-und Zeitlimits. Sie heißt im Code `production_v3` und wird für alle vier
-Steuerungen gleich berechnet:
+4. **Netz deterministisch ausführen:** Es wählt den erlaubten Kandidaten mit dem höchsten Logit. Die gespeicherte Wartemaske bleibt aktiv. Wir bewerten deshalb **Netz und Wartemaske zusammen**, nicht nur die gelernten Gewichte. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
+
+5. **Ergebnisse abwarten:** Die CPU-Steuerungen laufen in einem Prozesspool. Ein zusätzlicher CUDA-Worker hält das Netz geladen und führt dessen Testläufe nacheinander aus. Die Oberfläche zeigt Worker, Seeds, Entscheidungen, simulierte Zeit und reale Laufzeit. Ein fertiges Einzelergebnis erscheint, sobald sein Simulationslauf endet.
+
+Jeder Webvergleich erhält einen neuen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten.
+
+##### Welche Kosten zeigt der Vergleich?
+
+**Produktionskosten und Gesamtkosten sind nicht dasselbe:**
+
+1. **Produktionskosten `global_cost`:** Sie bewerten Produktionsdauer, Verspätung, Transport, Werkzeugwechsel und Qualität, wie unter [Globale Bewertungszahl](#globale-bewertungszahl) erklärt.
+2. **Unfertiger Jobanteil:** Unfertige Jobs geteilt durch alle Jobs. Beispiel: 6 von 24 Jobs sind unfertig → `6 / 24 = 0.25`.
+3. **Freiwilliger Warteanteil:** Wartewahlen trotz einer gültigen Nicht-Warteaktion geteilt durch alle Entscheidungen mit Auswahl. Ohne solche Entscheidungen ist der Anteil `0`.
+4. **Zeitlimit:** `1`, wenn der Lauf mit unfertigen Jobs an der Simulationszeitgrenze abgebrochen wird, sonst `0`.
+
+Daraus werden für alle vier Steuerungen dieselben Gesamtkosten berechnet (`production_v3`):
 
 ```text
 total_cost = global_cost + 20 × unfertiger Jobanteil
                          + freiwilliger Warteanteil + 30 × Zeitlimit
 ```
 
-Der unfertige Jobanteil ist die Zahl unfertiger Jobs geteilt durch die
-Gesamtzahl der Jobs. Der freiwillige Warteanteil ist die Zahl der Wartewahlen
-trotz Nicht-Wartealternative geteilt durch alle Entscheidungen mit Auswahl.
-Ohne solche Entscheidungen ist dieser Anteil `0`. `Zeitlimit` ist `1` bei
-einem Abbruch an der simulierten Zeitgrenze, sonst `0`.
-Anders als diese Vergleichskosten enthält der heutige Trainingsreward
-keinen Zuschlag für den Warteanteil.
+**Der Unterschied zum Training:** In diesen Vergleichskosten zählt der freiwillige Warteanteil mit. Beim Webtraining hat dieser Anteil Gewicht `0` und wird nicht direkt bestraft.
 
-Der Bericht unterscheidet reguläre Abschlüsse, Zeitlimits und technische Fehler:
+##### Wann wird ein Mittelwert angezeigt?
 
-- **Mittlere globale Produktionskosten und Produktionskennzahlen:** Sie werden
-  nur angezeigt, wenn alle vorgesehenen Läufe der Gruppe regulär beendet wurden.
-- **Mittlere Gesamtkosten `total_cost`:** Alle vorgesehenen Fälle müssen vorliegen.
-  Zeitlimit-Läufe können darin mit den oben festgelegten Zuschlägen enthalten sein.
-  Ein technischer Fehler macht auch diesen Mittelwert ungültig.
+Für einen gültigen Gruppenmittelwert muss der Vergleich abgeschlossen sein.
 
-Ein fehlender Mittelwert erscheint als **„—“ mit Begründung**, nicht als
-angeblich günstige `0`. Abschlussquote, fertige Jobs und Zeitlimits bleiben
-zusätzlich sichtbar. Jeder Simulations-Seed wird bei der Mittelung gleich gewichtet.
+- **Produktionskosten und Produktionskennzahlen:** Nur wenn alle vorgesehenen Läufe der Gruppe regulär beendet wurden.
+- **Gesamtkosten:** Auch Zeitlimit-Läufe dürfen enthalten sein. Es müssen aber alle vorgesehenen Fälle vorliegen.
+- **Fehlende Ergebnisse oder technische Fehler:** Dafür gibt es keinen gültigen Gruppenmittelwert. Die Oberfläche zeigt **„—“ mit Begründung**, nicht `0`.
 
-**Direkten Evaluator aufrufen und stochastische Auswahl prüfen**
+Abschlussquote, fertige Jobs und Zeitlimits bleiben zusätzlich sichtbar. Jeder Simulations-Seed zählt bei der Mittelung gleich viel.
 
-Nach beendetem Training lässt sich die interne Auswertung auch direkt starten:
+##### Optional: den Vergleich im Terminal starten
+
+Dieser interne Befehl lädt das gespeicherte Netz und vergleicht es standardmäßig deterministisch mit Zufallssteuerung und Standardheuristik. Er startet kein Training. Ersetze den Beispielpfad durch deinen Trainingsordner:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir rl_runs/reinforce
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir rl_runs/training/mein_lauf --output rl_runs/comparison/mein_vergleich.json
 ```
 
-Der Evaluator lädt `model.pt` und `manifest.json`. Ohne weitere Optionen
-vergleicht er das Netz deterministisch mit Random und Standardheuristik.
-Eine im Actor gespeicherte Wartemaske bleibt auch bei diesem Aufruf aktiv.
-Nur die Aktionsauswahl des Netzes benötigt CUDA. Anders als der Webvergleich kann
-dieser interne Befehl eine vorhandene JSON-Berichtsdatei überschreiben.
-Zum Aufbewahren mehrerer Auswertungen jeweils einen anderen `--output`-Pfad wählen.
+Benötigt werden `model.pt` und `manifest.json`. Für die Netzauswahl wird CUDA verwendet. Die gespeicherte Wartemaske bleibt aktiv.
 
-| Option                                      | Wirkung                                                                                                                                                                                            |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--seeds ...`                             | Andere, vom Lernen und den Heuristikreferenzen getrennte Test-Simulations-Seeds wählen.                                                                                                           |
-| `--stochastic` oder `--explore`         | Netzaktionen aus ihren Auswahlwahrscheinlichkeiten ziehen statt `argmax` zu verwenden.                                                                                                           |
-| `--stochastic --policy-seeds 501 502 503` | Jeden Simulations-Seed mit drei Zufallsfolgen für die Netzauswahl prüfen.                                                                                                                        |
-| `--mask-wait`                             | Zusätzlich Warten ausschließen, wenn eine Nicht-Warteaktion möglich ist, etwa bei einem älteren unmaskierten Netz. Die bereits im Actor gespeicherte Wartemaske braucht diesen Schalter nicht. |
-| `--skip-comparisons`                      | Nur das Netz ausführen.                                                                                                                                                                           |
-| `--output datei.json`                     | Berichtspfad festlegen. Eine vorhandene JSON-Datei unter diesem Pfad wird überschrieben; deshalb für eine neue Auswertung einen neuen Dateinamen wählen.                                        |
-| `--optimized-weights gewichte.json`       | Zusätzlich eine Heuristik mit gespeicherten optimierten Gewichten vergleichen.                                                                                                                    |
+| Option | Bedeutung |
+| --- | --- |
+| `--optimized-weights gewichte.json` | Zusätzlich die Heuristik mit diesen optimierten Gewichten vergleichen. |
+| `--stochastic` oder `--explore` | Netzaktionen aus den Auswahlwahrscheinlichkeiten ziehen, statt den höchsten Wert zu wählen. |
+| `--stochastic --policy-seeds 501 502 503` | Jeden Simulations-Seed mit drei Zufallsfolgen für die Netzauswahl prüfen. |
+| `--seeds ...` | Andere Test-Simulations-Seeds angeben. Nicht die Lern-, Referenz-, Such- oder Entwicklungs-Seeds verwenden. |
+| `--mask-wait` | Warten bei Nicht-Wartealternativen zusätzlich sperren. Bei einer bereits gespeicherten Wartemaske ist das nicht nötig. |
+| `--skip-comparisons` | Nur das Netz prüfen, ohne die anderen Steuerungen. |
+| `--output datei.json` | Speicherort des Berichts festlegen. **Eine vorhandene JSON-Datei wird überschrieben.** |
 
-Ohne `--policy-seeds` wird derselbe Zahlenwert für Simulations- und Policy-Seed
-verwendet; es bleiben trotzdem unterschiedliche Zufallsgeneratoren.
-Die [Seed-Erklärung](#kalibrierung-und-seeds) beschreibt diesen Unterschied.
+Für jede neue Auswertung einen neuen Berichtspfad wählen. Im JSON-Bericht heißt ein ungültiger Mittelwert `null`. Es gelten dieselben Vollständigkeitsregeln wie im Webvergleich.
 
-Fünf Simulations-Seeds und drei Policy-Seeds ergeben 15 Netzläufe, aber nur
-je fünf Random- und Standardheuristikläufe. Die Netzläufe werden zuerst je
-Simulations-Seed gemittelt, danach werden die fünf Umweltfälle gleich gewichtet.
-Das sind nicht 15 unabhängige Fabrikfälle.
+**Beispiel für stochastische Prüfungen:**
 
-Auch im direkten JSON-Bericht bleiben globale Kosten- und Kennzahlenmittel
-bei fehlenden oder zeitlich abgebrochenen Läufen `null`, also ohne gültigen Wert.
-Die Gesamtkosten können Zeitlimit-Läufe einschließen, wenn die Fallgruppe
-vollständig erfasst ist. Es gelten dieselben oben beschriebenen Regeln.
-Teilberichte und technische Fehler bleiben im Bericht nachvollziehbar.
+```text
+5 Simulations-Seeds × 3 Policy-Seeds = 15 Netzläufe
+Zufallssteuerung und Standardheuristik: jeweils 5 Läufe
+```
+
+Zuerst werden die drei Netzläufe je Simulations-Seed gemittelt. Danach zählen die fünf Simulations-Seeds gleich viel. Es sind also fünf Fabrikfälle mit je drei Netzwiederholungen, nicht 15 unterschiedliche Fabrikfälle.
+
+Ohne `--policy-seeds` verwendet der Evaluator denselben Zahlenwert für Simulations- und Policy-Seed. Es bleiben trotzdem zwei getrennte Zufallsgeneratoren; siehe [Seeds](#kalibrierung-und-seeds).
 
 #### Trainiertes Netz im normalen Runner einsetzen
 
-Ein fertiges Netz kann auch über die normale Simulationsschnittstelle
-eingesetzt werden. `TrainedCandidatePolicy` bietet dafür `make_decision()`;
-die Bridge fragt die Policy wie jede andere Steuerung nach Aktionen.
-Intern liefert `predict()` hier einen Kandidatenindex. Die Methode sagt
-keinen zukünftigen Fabrikzustand voraus.
+Ein fertiges Netz kann auch direkt eine Simulation steuern, ohne die Weboberfläche. **Dabei wird das gespeicherte Netz verwendet, nicht neu trainiert.**
 
-**Python-Beispiel für die direkte Verwendung**
+`TrainedCandidatePolicy` verbindet das Netz mit der normalen Steuerungsschnittstelle. Die Bridge fragt es über `make_decision()` nach Aktionen. `predict()` liefert dabei einen Kandidatenindex, keinen vorhergesagten Fabrikzustand.
+
+**Beispiel mit dem mitgelieferten Netz für Example 5:**
 
 ```python
 from SpineML.Control.RLPolicy.Shared.TrainedPolicy import TrainedCandidatePolicy
@@ -5072,377 +5044,253 @@ runner = SimulationRunner(
 metrics = runner.run_policy(policy, seed=83)
 ```
 
-Hier ist `83` der Simulations-Seed. Für eine zufällige Netzauswahl werden
-`deterministic=False` und beispielsweise `seed=501` an die Policy übergeben.
-Dieser Policy-Seed steuert nur ihre Zufallsfolge, nicht den Simulationszufall.
+Das Beispiel macht Folgendes:
 
-`TrainedPolicyFactory` erzeugt für jeden Lauf eine eigene Policy und kann
-in einem Prozesspool verwendet werden. Sie erzeugt eine Steuerung für einen
-neuen Simulationslauf und führt kein zweites Netztraining durch.
-Die Policy überwacht die gespeicherte
-Simulationszeitgrenze. Ein Lauf mit unfertigen Jobs ist kein vollständiges
-Optimierungsergebnis.
+1. **Netz laden:** Der Ordner enthält die gespeicherten Gewichte und Begleitdateien.
+2. **Fabrik laden:** `policy.model_path` verweist auf die geprüfte Fabrikdatei.
+3. **Zeitgrenze übernehmen:** `till` verwendet die für das Netz gespeicherte Simulationszeitgrenze.
+4. **Simulation starten:** `seed=83` bestimmt den Zufall der Fabrik. Das Netz wählt wegen `deterministic=True` jeweils den erlaubten Kandidaten mit dem höchsten Logit.
+
+Für eine stochastische Netzauswahl werden `deterministic=False` und beispielsweise `seed=501` an `TrainedCandidatePolicy` übergeben. Dieser Policy-Seed steuert die Netzauswahl, nicht den Fabrikzufall.
+
+Für einen Prozesspool gibt es `TrainedPolicyFactory`. Sie erstellt je Lauf eine eigene Policy, ohne ein neues Training zu starten. CUDA wird auch hier benötigt. Endet ein Lauf mit unfertigen Jobs, ist das kein vollständiger Fabrikabschluss.
 
 <a id="interne-trainingsparameter"></a>
 
 #### Interne Trainingsbefehle und Parameter für eigene Versuche
 
-Diese Befehle sind für eigene Versuche gedacht. Sie sind keine weiteren
-öffentlichen Startprogramme. Ihre Standardwerte unterscheiden sich vom Webprofil.
-Die Paketinstallation steht ausschließlich unter [Installation und Start](#installation-und-start).
+**Für den normalen Betrieb reicht die Weboberfläche.** Die folgenden Befehle sind für eigene Versuche gedacht. Ihre Standardwerte sind nicht dieselben wie beim Webtraining.
 
-Ein neuer Lauf mit 100 Episoden wird beispielsweise so gestartet:
+Beispiel: einen neuen Lauf mit 100 Episoden starten:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
 ```
 
-Ohne `--model` wird `example_5.py` verwendet. Der Ausgabeordner muss neu
-oder leer sein; vorhandene Modelle werden nicht überschrieben.
-`--help` zeigt die vollständigen Optionen, ohne Simulationen zu starten.
+- **Fabrik:** Ohne `--model` wird `example_5.py` verwendet.
+- **Ausgabeordner:** Er muss neu oder leer sein. Vorhandene Modelle werden nicht überschrieben.
+- **Hilfe:** `--help` zeigt die vollständigen Optionen, ohne eine Simulation zu starten.
 
-| Einstellung                       | CLI-Standard                           | Bedeutung                                                                                                                                                                                                                                                                                     |
-| --------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--episodes`                    | `100`                                | Episoden insgesamt, einschließlich Limitabbrüchen; nicht pro Worker.                                                                                                                                                                                                                        |
-| `--workers`                     | kleinere Zahl aus `4` und CPU-Anzahl | Höchstens so viele Simulationsprozesse anfordern.                                                                                                                                                                                                                                            |
-| `--episodes-per-update`         | `min(workers, episodes)`             | Neue Episoden insgesamt vor einer Lernphase.                                                                                                                                                                                                                                                  |
-| `--batch-size`                  | `64`                                 | Gewünschte Anzahl gespeicherter Einträge aus den gesammelten Episoden pro Lern-Minibatch. Jeder Minibatch führt zu einem Adam-Gewichtsupdate. Ein letzter Rest kann den vorigen Minibatch vergrößern.                                                                                    |
-| `--learning-rate`               | `0.0001`                             | Skaliert Adams Änderungen an den Netzgewichten.                                                                                                                                                                                                                                              |
-| `--gamma`                       | `1.0`                                | `1` gewichtet spätere Belohnungen unverändert; kleinere positive Werte schwächen sie pro Entscheidung ab.                                                                                                                                                                                |
-| `--baseline-mode`               | `none`                               | `past-episode-mean` nutzt den Mittelwert früherer Endbelohnungen; `past-total-return` den Mittelwert früherer Episodenreturns, also je Episode die Summe aller Rewards einschließlich Zwischenrewards. Beide benötigen Gamma 1 und sind unabhängig von den Heuristik-Zeitreferenzen. |
-| `--mask-wait`                   | aus                                    | Schließt Warten bei gültigen Nicht-Wartealternativen in Training und Anwendung aus.                                                                                                                                                                                                         |
-| `--seed`                        | `0`                                  | Zufallsstartwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten; kein Simulations-Seed.                                                                                                                                                                                   |
-| `--train-seeds`                 | `1–10`                              | Simulations-Seeds der Trainingsepisoden.                                                                                                                                                                                                                                                      |
-| `--baseline-seeds`              | `31–40`                             | Separate Heuristikläufe für Zeitreferenzen und automatische Zeitgrenze.                                                                                                                                                                                                                     |
-| `--evaluation-seeds`            | `TEST_SEEDS` der Anwendung           | Reservierte Simulations-Seeds für die spätere Auswertung.                                                                                                                                                                                                                                   |
-| `--max-simulation-time`         | automatisch                            | Zeitgrenze in simulierten Stunden. Ein positiver Wert ersetzt nur die automatische Bestimmung dieser Grenze; die Heuristik-Zeitreferenzen werden weiterhin benötigt.                                                                                                                         |
-| `--limit-safety-factor`         | `2.0`                                | Reservefaktor der automatisch kalibrierten Zeitgrenze; größer als 1.                                                                                                                                                                                                                        |
-| `--device`                      | `cuda`                               | Netzberechnungen auf der NVIDIA-GPU.                                                                                                                                                                                                                                                          |
-| `--checkpoint-every`            | `1`                                  | Abstand der Sicherungen in vollständig gelernten Sammlungen.                                                                                                                                                                                                                                 |
+Die wichtigsten Einstellungen:
 
-Es laufen höchstens `min(workers, episodes, episodes_per_update)` Worker.
-Viele Worker oder lange Episoden können viel RAM benötigen. Der Puffer wächst
-bei Bedarf, aber nicht unbegrenzt. Vor einem langen Lauf Speicher, Kühlung und
-Energiespareinstellungen prüfen. Laufende Trainings nicht durch Paketänderungen
-oder einen zweiten Lauf im selben Ausgabeordner stören.
+| Option | Standard im internen Trainingsbefehl | Bedeutung |
+| --- | --- | --- |
+| `--episodes` | `100` | Trainingsepisoden insgesamt, nicht pro Worker. Auch Zeitlimit-Episoden zählen. |
+| `--workers` | höchstens `4`, begrenzt durch die CPU-Anzahl | Angeforderte parallele Simulationsprozesse. |
+| `--episodes-per-update` | kleinere Zahl aus Workern und Episodenziel | Neue Episoden vor einer Lernphase. |
+| `--batch-size` | `64` | Gewünschte Eintragszahl pro Lern-Minibatch. |
+| `--learning-rate` | `0.0001` | Schrittgröße für die Gewichtsänderungen durch Adam. |
+| `--gamma` | `1.0` | Bei `1` werden spätere Belohnungen nicht abgewertet. |
+| `--baseline-mode` | `none` | Keine Lernbaseline. Andere Möglichkeiten sind `past-episode-mean` und `past-total-return`; beide benötigen Gamma `1`. |
+| `--mask-wait` | aus | Mit diesem Schalter wird Warten bei gültigen Nicht-Wartealternativen gesperrt. |
+| `--seed` | `0` | Startwert des Trainingszufalls, kein Simulations-Seed. |
+| `--train-seeds` | `1–10` | Simulations-Seeds für die Lernerfahrungen. |
+| `--baseline-seeds` | `31–40` | Heuristikläufe für Zeitreferenzen und Zeitgrenze. |
+| `--evaluation-seeds` | `101–105` aus `TEST_SEEDS` der Webanwendung | Zurückgehaltene Test-Seeds. |
+| `--max-simulation-time` | automatisch | Eine manuell gesetzte positive Grenze ersetzt die automatische Zeitgrenze, nicht die Zeitreferenzen. |
+| `--limit-safety-factor` | `2.0` | Reservefaktor für die automatische Zeitgrenze. |
+| `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. |
+| `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen sichern. |
+
+Die tatsächliche Workerzahl ist höchstens `min(workers, episodes, episodes_per_update)`. Im Beispiel laufen daher höchstens vier Simulationen parallel.
+
+**Viele Worker und lange Episoden benötigen viel CPU-RAM.** Vor einem langen Lauf freien Speicher, Kühlung und Standby-Einstellungen prüfen. Die Erklärung von Minibatches, Gamma und Lernbaseline steht im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
 
 <a id="mitgelieferte-modelle"></a>
 <a id="mitgelieferte-modelle-und-entwicklungsstände"></a>
 
 ### 6. Ergebnisse und Grenzen
 
-Für `example_5.py` ist
-[`mc_masked_baseline_1000`](trained_models/monte-carlo/mc_masked_baseline_1000)
-vorhanden. Sein Trainingsbericht nennt **1.000 reguläre Episoden,
-keine Zeitlimits, 500 Sammlungen und 6.246 Gewichtsupdates**.
+#### Welches Netz ist vorhanden?
 
-Nach dem Training wurden auf den **Entwicklungs-Seeds 41 und 42**
-jeweils 24 von 24 Jobs beendet:
+Für Example 5 wird das Netz [`mc_masked_baseline_1000`](trained_models/monte-carlo/mc_masked_baseline_1000) mitgeliefert. Sein [Trainingsbericht](trained_models/monte-carlo/mc_masked_baseline_1000/training_report.json) enthält:
 
-| Netzauswahl                   | Mittlere Gesamtkosten über diese beiden Entwicklungsfälle |
-| ----------------------------- | ----------------------------------------------------------: |
-| Deterministisch               |                                                  `10,637` |
-| Stochastisch, Policy-Seed 501 |                                                  `11,265` |
+- **1.000 regulär beendete Trainingsepisoden**;
+- **keine Zeitlimit-Episoden**;
+- **500 gelernte Sammlungen**;
+- **6.246 Gewichtsupdates**.
 
-Diese Werte stammen aus
-[Manifest](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json),
-[Trainingsbericht](trained_models/monte-carlo/mc_masked_baseline_1000/training_report.json)
-und den Entwicklungsprüfungen mit
-[deterministischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
-und [stochastischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_stochastic.json).
-Sie ersetzen **keinen unabhängigen Abschlussvergleich** auf den
-zurückgehaltenen Test-Seeds. Die Wirkung der festen Wartemaske ist im
-Ergebnis enthalten und darf nicht als reiner Lerneffekt ausgegeben werden.
+Die zugehörigen Einstellungen stehen im [Manifest](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json).
 
-Für die Einordnung gelten diese Grenzen:
+#### Was zeigen die Entwicklungsprüfungen?
 
-- Das Netz ist an seine gespeicherte Fabrikkonfiguration und Datenaufbereitung
-  gebunden. Das Example-5-Netz wird nicht auf Example 1 oder 2 übertragen.
-  Die wiederverwendbare Schnittstelle ist keine Garantie für ein
-  layoutübergreifend einsetzbares Netz oder beliebige Salabim-Modelle.
-- Kodiert werden die von der Bridge bereitgestellten fachlichen Daten,
-  nicht jedes interne Salabim-Attribut. Zukünftige Zufallsergebnisse und
-  nicht beobachtete Restdauern sind darin nicht enthalten.
-- Skalierung und begrenzte `float32`-Genauigkeit können Unterschiede
-  verkleinern. Die Zahlenkodierung ist keine verlustfreie Kopie.
-- Kapazitätsprüfungen und Reservierungen verhindern die untersuchten
-  Blockaden, aber nicht nachweislich jede mögliche Blockade.
-- Mehr Training oder technisch fehlerfreie Läufe garantieren keine
-  bessere Steuerung. Entscheidend ist der vollständige
-  [Vergleich](#auf-getrennten-test-seeds-vergleichen) mit den anderen Steuerungen.
+Nach dem Training wurden die Entwicklungs-Seeds **41 und 42** geprüft. Beide Auswahlmodi beendeten auf jedem Seed **24 von 24 Jobs**:
 
-Der ebenfalls mitgelieferte ältere Stand
-[`mc_201`](trained_models/monte-carlo/mc_201) ist im
-[Entwicklungsanhang](#run-201-historischer-abschluss) eingeordnet.
+| Netzauswahl | Mittlere Gesamtkosten über die beiden Seeds |
+| --- | ---: |
+| Deterministisch | `10,637` |
+| Stochastisch mit Policy-Seed `501` | `11,265` |
+
+Die Einzelwerte stehen in den Berichten mit [deterministischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json) und [stochastischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_stochastic.json).
+
+**Diese Ergebnisse stammen aus Entwicklungsprüfungen, nicht aus dem abschließenden Vergleich auf den Test-Seeds.** Außerdem war die Wartemaske aktiv. Die Werte zeigen deshalb die Leistung von Netz und Maske gemeinsam. „24 Jobs beendet“ bedeutet nicht, dass alle Produkte intakt waren; Ausschuss und Herabstufungen werden in den Produktionskosten berücksichtigt.
+
+#### Was lässt sich daraus noch nicht behaupten?
+
+1. **Ein Netz für jede Fabrik:** Das Werkzeug kann verschiedene unterstützte Fabriken verwenden. Ein trainiertes Netz ist aber an seine Fabrik und Kodierung gebunden. Das Example-5-Netz wird nicht einfach für Example 1 oder 2 übernommen.
+2. **Vollständige Kenntnis der Fabrik:** Der Actor erhält die von der Bridge bereitgestellten Daten, nicht alle internen Salabim-Werte. Zukünftige Zufallsergebnisse und nicht beobachtete Restdauern kennt er nicht.
+3. **Verlustfreie Zahlenkodierung:** Skalierung und begrenzte `float32`-Genauigkeit können kleine Unterschiede verkleinern.
+4. **Garantie gegen jede Blockade:** Die Kapazitätsprüfungen und Reservierungen sichern die untersuchten Fälle ab, beweisen aber nicht, dass jede mögliche Blockade ausgeschlossen ist.
+5. **Überlegenheit durch mehr Training:** Mehr Episoden garantieren keine bessere Steuerung. Dafür brauchen wir den vollständigen [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen) auf getrennten Testfällen.
+
+Der ältere mitgelieferte Stand [`mc_201`](trained_models/monte-carlo/mc_201) gehört zur [Entwicklungsgeschichte](#run-201-historischer-abschluss), nicht zu diesen Ergebnissen.
 
 ### Anhang: Entwicklungsgeschichte
 
-**Frühere Versuche, Fehlerbehebungen und archivierte Befehle**
-
-Dieser Anhang hält die früheren Befunde nachvollziehbar.
-Für den normalen Betrieb gelten die sechs Abschnitte oben.
+**Dieser Anhang beschreibt frühere Versuche und Fehlerbehebungen. Er ist keine zusätzliche Startanleitung.** Für den normalen Betrieb gelten die Abschnitte oben.
 
 <a id="monte-carlo-fehlerbehebungen"></a>
 <a id="monte-carlo-fehlerbehebungen-und-aktueller-prüfstand"></a>
 
 #### Fehlerbehebungen aus der Entwicklung
 
-Die folgenden Angaben dokumentieren frühere Fehlerbehebungen.
-Alte Prüfskripte sind archiviert; ihre Links zeigen auf den damaligen Quellstand.
-Sie sind keine zusätzlichen Startprogramme und keine Live-Statusanzeige.
+Die verlinkten alten Tests zeigen den damaligen Quellstand. Sie sind archiviert und gehören nicht zu den Startprogrammen des bereinigten Projekts.
 
 ##### Der RAM-Fehler und die Wiederaufnahme
 
-Beim ersten Versuch unseres 50-Episoden-Piloten waren 20 Episoden gesammelt.
-Vollständig gelernt und sicher gespeichert waren aber erst **18 Episoden**.
-Die zwei weiteren Episoden lagen noch vor ihrer abgeschlossenen Lernphase.
+1. **Ausgangslage:** Beim geplanten 50-Episoden-Pilot waren 20 Episoden gesammelt. Erst **18 Episoden** waren vollständig gelernt und gespeichert.
+2. **Fehler:** `buffer.hasnull()` ließ Tianshou die Pufferdaten prüfen. Dabei erzeugte `deepcopy` eine große zusätzliche Kopie im CPU-Arbeitsspeicher:
 
-Dann scheiterte die Prüfung auf fehlende oder ungültige Pufferwerte.
-`buffer.hasnull()` rief die Tianshou-Prüfung auf. Diese legte mit `deepcopy`
-große zusätzliche Datenkopien im Arbeitsspeicher an. Die Fehlermeldung lautete:
+   ```text
+   MemoryError: Unable to allocate 604. MiB for an array
+   with shape (1733, 35, 2609) and data type float32
+   ```
 
-```text
-MemoryError: Unable to allocate 604. MiB for an array
-with shape (1733, 35, 2609) and data type float32
-```
+   Die Kopie enthielt 1.733 Entscheidungseinträge mit jeweils einer Store-Matrix aus 35 Zeilen und 2.609 Spalten. Sie benötigte rund **604 MiB CPU-RAM**, nicht GPU-Speicher.
 
-Diese eine Kopie betraf 1733 Entscheidungseinträge. Jeder enthielt eine
-Store-Matrix mit 35 Zeilen und 2609 Zahlenspalten. Schon diese Kopie benötigte
-rund 604 MiB. Der Fehler betraf **CPU-RAM**, nicht den GPU-Speicher.
+3. **Behebung:** Statt der großen Gesamtprüfung werden kleinere Gruppen mit jeweils bis zu 16 Einträgen geprüft. Auch Folgebeobachtungen sowie `NaN`, `None` und `NaT` bleiben in der Prüfung enthalten. Die 16 Einträge sind nur eine technische Prüfgröße, **nicht die Lern-Minibatchgröße**. Lernparameter und Episodenlimits wurden dafür nicht geändert.
+4. **Fortsetzung:** Der sichere Stand mit 18 gelernten Episoden wurde geladen. Die zwei noch nicht gelernten Episoden wurden erneut gesammelt. Danach erreichte der Pilot mit unveränderten Lernparametern 50 reguläre Abschlüsse.
 
-Die Fehlerbehebung ersetzte die große Gesamtprüfung durch kleinere Prüfgruppen
-mit denselben belegten Einträgen.
-Auch die daraus abgeleiteten Folgebeobachtungen werden geprüft. Die bisherige
-Erkennung von `NaN`, `None` und `NaT` bleibt erhalten. Das sind unter anderem
-Kennzeichnungen für ungültige Zahlen, fehlende Werte und fehlende Zeitwerte.
-
-**Die 16 Einträge einer Prüfgruppe sind kein Lernparameter.** Die Lern-
-Minibatchgröße wurde nicht geändert. Ebenso wurde keine neue Episoden-,
-Entscheidungs- oder Puffergrenze eingeführt.
-
-Wir haben den Fehlversuch archiviert und den sicheren Stand mit 18 gelernten
-Episoden geladen. Die zwei noch nicht gelernten Episoden wurden nicht einfach
-als Erfolg mitgezählt. Mit unveränderten Lernparametern erreichte die Fortsetzung
-schließlich 50 reguläre Abschlüsse.
-
-Die Änderung vermeidet diese konkrete große Kopie. Sie garantiert nicht, dass
-der Arbeitsspeicher bei jedem zukünftigen Lauf ausreicht. Lange Sammlungen,
-Pufferwachstum und andere Kopien benötigen weiterhin RAM.
+Damit wurde diese große zusätzliche Kopie vermieden. Lange Sammlungen und große Puffer benötigen trotzdem weiterhin viel RAM.
 
 <a id="welche-probleme-wir-behoben-oder-abgesichert-haben"></a>
 
 ##### Weitere technische Absicherungen
 
-- Bei der Auswertung entfallen zusätzliche Rohdaten-Debugkopien.
-  Das Netz erhält weiterhin dieselbe kodierte Beobachtung.
-  [Damals verwendeter Test](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_debug_info.py).
-- Bei einem technischen Evaluator-Timeout wird nur dessen eigener
-  Prozessbaum beendet. Bleibt die Bereinigung unklar, startet der
-  Vergleich keinen weiteren Evaluator. Andere Python-Prozesse werden
-  nicht pauschal beendet.
-  [Damals verwendete Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_process.py).
-- Die Prüfung des Vergleichs erkennt fehlende, doppelte und unvollständige
-  Fälle. Sie verhindert günstige Mittelwerte nur aus den erfolgreichen
-  Restläufen; siehe die heutige
-  [Ergebnisbewertung](#auf-getrennten-test-seeds-vergleichen).
-- Für die Aktionsauswahl kann eine identische Fabrikdatei an einem anderen Ort
-  liegen. Die Inhaltsprüfung bleibt aktiv.
-  [Damals verwendete Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_training_context_paths.py).
+- **Weniger RAM bei der Auswertung:** Zusätzliche Rohdaten-Debugkopien entfallen. Die Netzeingabe bleibt gleich. [Damals verwendeter Test](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_debug_info.py).
+- **Gezielte Prozessbereinigung:** Bei einem technischen Evaluator-Timeout wird nur dessen eigener Prozessbaum beendet. Bleibt die Bereinigung unklar, startet kein weiterer Evaluator. Andere Python-Prozesse werden nicht pauschal beendet. [Damals verwendete Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_evaluation_process.py).
+- **Vollständige Vergleichsgruppen:** Fehlende, doppelte oder unvollständige Fälle werden erkannt. Günstige Restläufe allein ergeben keinen gültigen Mittelwert; siehe [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen).
+- **Prüfung der Fabrikdatei:** Für die Aktionsauswahl ist eine identische Datei an einem anderen Ort erlaubt. Der Inhalt wird weiterhin geprüft. [Damals verwendete Tests](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/tests/test_training_context_paths.py).
 
 <a id="zeitgrenzen-was-geändert-wurde-und-was-nicht"></a>
 
 ##### Frühere externe Zeitbudgets
 
-Ein früherer Evaluator hatte ein reales Budget von 1.800 Sekunden.
-Das war kein allgemeines 30-Minuten-Limit des Netztrainings.
-Die simulierte Episodenzeitgrenze und `response_timeout` sind
-unter [Zeitreferenzen und Seeds](#kalibrierung-und-seeds) erklärt.
+Ein früherer Evaluator hatte ein Budget von **1.800 realen Sekunden**. Das war kein allgemeines 30-Minuten-Limit für das Netztraining. Simulierte Zeitgrenze und technisches Warten sind unter [Zeitreferenzen und Seeds](#kalibrierung-und-seeds) getrennt erklärt.
 
 <a id="tests-und-verbleibende-grenzen"></a>
 
 ##### Damaliger Teststand
 
-Der dokumentierte Stand umfasste 146 erfolgreiche automatisierte Tests,
-unter anderem für RAM-Prüfgruppen, Zeitkalibrierung, Prozessbereinigung,
-Modellpfade und Auswertungsgruppen. Frühere Zahlen wie 60, 99, 106 und 135
-gehören zu älteren Prüfständen. Diese Entwicklungstests liegen heute
-außerhalb des Betriebsprojekts.
+Der dokumentierte Entwicklungsstand umfasste **146 erfolgreiche automatisierte Tests**, unter anderem für RAM-Prüfgruppen, Zeitkalibrierung, Prozessbereinigung, Modellpfade und Vergleichsgruppen. Diese Entwicklungstests liegen außerhalb des bereinigten Betriebsprojekts. Die Zahl ist kein neuer Testlauf des aktuellen Projekts.
 
 <a id="historische-trainingsversuche"></a>
 
 #### Frühere Trainingsversuche und ihre Grenzen
 
-Die folgenden Versuche gehören zur Entwicklung des Verfahrens.
-Ihre Ergebnisse sind keine aktuelle Rangfolge der Steuerungen.
-Vollständige Originalberichte bleiben im externen Dokumentationsarchiv erhalten.
+Diese kleinen Versuche sollten Ursachen des häufigen Wartens untersuchen. **Sie sind keine aktuelle Rangliste der Steuerungen.** Die Originalberichte wurden außerhalb des Projekts archiviert.
 
-Die stochastischen Kostenmittel der folgenden Tabelle gehören zu den
-Entwicklungs-Seeds 41 und 42 mit Policy-Seed 501. Ein kurzer deterministischer
-Diagnoseverlauf zeigt nur die ersten aufgezeichneten Aktionen, nicht das
-Ergebnis einer vollständigen Episode. Daraus lassen sich noch keine
-vollständigen Produktionskosten berechnen.
+Die stochastischen Kostenmittel gehören zu den Entwicklungs-Seeds **41 und 42**, jeweils mit Policy-Seed **501**:
 
-| Versuch                          | Umfang und damaliger Befund                                                                                                                                                                                                                                                                                                 |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gamma `1` gegen `0.999`      | Vier Episoden je Variante, 48 Adam-Schritte. Stochastische Kostenmittel `17,1529` gegen `16,4710`. In den beiden kurzen deterministischen Diagnoseverläufen wurden 24 Jobs freigegeben und danach 176-mal `wait_main_robot` gewählt, ohne Jobabschluss. Das belegt keine Lösung des Warteproblems durch Gamma.     |
-| Return-Baseline                  | Zwölf Episoden je Variante, 148 Adam-Schritte. Ohne Baseline `16,0444`, mit `past-episode-mean` `16,4306`. Deterministisches Warten blieb bestehen; die kleine Prüfung zeigte keinen überzeugenden Gesamtnutzen dieser damaligen Variante.                                                                         |
-| Konstanter Warteabzug `0.0001` | Zwölf Episoden. Stochastisches Kostenmittel von `16,044357` auf `17,260220` gestiegen, also um etwa 7,58 %. Das deterministische Warten verlagerte sich vom Job zum Hauptroboter; in den aufgezeichneten Diagnoseverläufen wurde kein Job beendet.                                                                    |
-| Progressiver Warteabzug          | Grundbetrag `0.0001`, Multiplikator höchstens zehn pro Wartefolge desselben Objekts. Stochastisches Mittel `14,988773` statt `17,260220` im konstanten Pilot, rund 13,16 % niedriger. Deterministische vollständige Prüfungen erreichten trotzdem das Zeitlimit: Seed 41 mit 9/24, Seed 42 mit 0/24 fertigen Jobs. |
+| Versuch | Stochastischer Befund | Deterministischer Befund |
+| --- | --- | --- |
+| Gamma `1` gegen `0.999`: vier Episoden je Variante, 48 Adam-Schritte | Mittlere Kosten `17,1529` gegen `16,4710`. | In beiden kurzen Diagnosen wurden 24 Jobs freigegeben und danach 176-mal `wait_main_robot` gewählt. Kein Job war bis dahin beendet. |
+| Return-Baseline: zwölf Episoden je Variante, 148 Adam-Schritte | Ohne Baseline `16,0444`, mit `past-episode-mean` `16,4306`. | Das wiederholte Warten blieb bestehen. |
+| Konstanter Warteabzug `0.0001`: zwölf Episoden | Die mittleren Kosten stiegen von `16,044357` auf `17,260220`, also um etwa 7,58 %. | Das Warten verlagerte sich vom Job zum Hauptroboter. In den kurzen Diagnosen wurde kein Job beendet. |
+| Progressiver Warteabzug: Grundbetrag `0.0001`, höchstens zehnfach je Wartefolge desselben Objekts | Mittlere Kosten `14,988773` statt `17,260220` im konstanten Pilot, rund 13,16 % niedriger. | Vollständige Prüfläufe endeten trotzdem am Zeitlimit: Seed 41 mit 9/24, Seed 42 mit 0/24 fertigen Jobs. |
 
-Ein kleiner Vorversuch mit einem Netz-Seed ist kein belastbarer Langzeitvergleich.
-Auch ein günstigeres stochastisches Mittel beweist weder eine verlässliche
-deterministische Steuerung noch allgemeine Überlegenheit.
-Der damals diskutierte feste 50-Episoden-Vergleich der Warteabzüge wurde nicht gestartet.
+**Kurze Diagnosen sind keine vollständigen Episoden.** Aus ihnen werden keine vollständigen Produktionskosten abgeleitet. Die kleinen Versuche zeigten auch nicht, dass Gamma oder die damaligen Warteabzüge das Warteproblem zuverlässig lösten.
+
+Ein niedrigeres stochastisches Mittel aus einem kleinen Versuch beweist keine allgemeine Überlegenheit. Der besprochene feste 50-Episoden-Vergleich der Warteabzüge wurde nicht gestartet.
 
 <a id="historischer-1000er-plan"></a>
 
 ##### Frühere 1.000er-Planung
 
-Die frühere Übergabe plante lange Versuche mit progressivem Warteabzug.
-Die damals geforderten Episoden- und Sammlungsprotokolle,
-100er-Zwischenstände und Entwicklungsprüfungen sind inzwischen umgesetzt.
-Das [Webtraining](#wenn-ein-neues-netz-trainiert-werden-muss)
-verwendet ein anderes, dort beschriebenes Profil.
+Der frühere Plan sah lange Versuche mit progressivem Warteabzug vor. Das [Webtraining](#wenn-ein-neues-netz-trainiert-werden-muss) verwendet stattdessen das oben beschriebene Profil. Die geforderten Episodenprotokolle, Sammlungsprotokolle und Prüfungen alle 100 Episoden wurden umgesetzt.
 
 <a id="pufferabsicherung-und-pilot"></a>
 
 ##### Pufferabsicherung und Pilot
 
-Die gemeinsame Absicherung betrifft Generator, Policy und Bridge:
-Ablegen und Verarbeiten reservieren tatsächlich benötigte Zielkapazität vor
-der Zustellung. Während der Verarbeitung hält die Maschine ihre Ausgabereservierung.
-Bereits vorgemerkte Aktionen reduzieren die verfügbare Kapazität im kopierten
-Snapshot sofort. Bei Ankunft wird die Reservierung entfernt, damit der Job nicht
-doppelt gezählt wird; eine beliebige Zustandsmeldung entfernt sie nicht einfach.
-Eine neue Aktionsanforderung kann verbliebene eigene Reservierungen aufräumen.
+**Was wurde abgesichert?** Generator und Bridge berücksichtigen reservierte Pufferplätze. Vorgemerkte Ablage- und Verarbeitungsaktionen belegen die benötigte Zielkapazität bereits vor ihrer Ausführung. Während der Verarbeitung hält die Maschine ihre Ausgabereservierung. Bei der Ankunft wird die Reservierung entfernt, damit der Job nicht doppelt zählt.
 
-Die Bridge prüft den vollständigen Aktionssatz vor der Zustellung.
-Ungültige Sätze führen zu einem Fehler, nicht zu einer heimlich ersetzten Route.
-Eine Pick-Prüfung reserviert aber nicht schon jeden späteren Ablageplatz.
-Diese Absicherung ist deshalb **keine allgemeine Garantie gegen Deadlocks**.
+Die Bridge prüft den ganzen Aktionssatz vor der Übergabe an Salabim. Eine ungültige Auswahl erzeugt einen Fehler; sie wird nicht heimlich durch eine andere Route ersetzt. Eine Abholaktion reserviert aber nicht schon jeden später benötigten Ablageplatz. **Das ist keine Garantie gegen jede Blockade.** Die gemeinsamen Regeln stehen beim [ActionGenerator](#actiongenerator).
 
-Beim damaligen erneuten Test unveränderter Pilotgewichte wurden auf beiden
-Entwicklungs-Seeds 21 von 24 Jobs vor dem Zeitlimit beendet.
-Auf Seed 42 schafften Standardheuristik und Zufallssteuerung dagegen 24/24 Jobs
-nach 774 beziehungsweise 964 simulierten Stunden.
-Unvollständige Teilkosten sind mit diesen vollständigen Läufen nicht als fairer
-Kostenmittelwert vergleichbar.
+**Was zeigten die damaligen Läufe?**
 
-Der anschließend frisch gestartete Pilot war auf 24 Episoden geplant und wurde
-auf Wunsch bei **20 gespeicherten Episoden, zehn Sammlungen und 246 Adam-Schritten**
-gestoppt. Er ist nicht als abgeschlossener 24er-Pilot zu lesen.
-Die letzte vollständig beobachtete deterministische Prüfung bei Episode 16,
-Seed 41, beendete 0/24 Jobs und wählte 1.570-mal `wait_main_robot`.
-Ein gesonderter Diagnoseeingriff mit fünf erzwungenen Pick-Entscheidungen
-konnte 24/24 Jobs beenden. Das war eine manuelle Intervention in einen
-nachgespielten Verlauf, keine Leistung der unveränderten trainierten Policy.
+- **Unveränderte Pilotgewichte:** Auf beiden Entwicklungs-Seeds wurden 21/24 Jobs vor dem Zeitlimit beendet. Auf Seed 42 schafften Standardheuristik und Zufallssteuerung 24/24 Jobs nach 774 beziehungsweise 964 simulierten Stunden. Teilkosten unfertiger Läufe sind kein fairer Vergleich mit vollständigen Läufen.
+- **Neuer Pilot:** Geplant waren 24 Trainingsepisoden. Gestoppt wurde nach **20 gespeicherten Episoden, zehn Sammlungen und 246 Adam-Schritten**. Der Pilot wurde also nicht vollständig bis 24 Episoden durchgeführt.
+- **Letzte vollständig beobachtete deterministische Prüfung:** Bei Episode 16 und Seed 41 wurden 0/24 Jobs beendet und 1.570-mal `wait_main_robot` gewählt.
+- **Manueller Diagnoseeingriff:** Fünf erzwungene Abholentscheidungen ermöglichten in einem nachgespielten Verlauf 24/24 Abschlüsse. **Das war nicht die Leistung der unveränderten Policy.**
 
-Die damalige Zeitgrenze von 1.622 Stunden entstand aus zehn vollständigen
-Heuristikläufen mit Endzeiten zwischen 715 und 811 Stunden:
-`ceil(811 × 2) = 1622`. Nach späterer Pufferabsicherung wurde lokal auch
-eine Grenze von 1.570 Stunden kalibriert.
-Neue Läufe kalibrieren neu; alte Netze und Wiederaufnahmen behalten ihren gespeicherten Kontext.
-Details stehen unter [Kalibrierung und Seeds](#kalibrierung-und-seeds).
+**Wie entstand die damalige Zeitgrenze?** Zehn vollständige Heuristikläufe endeten zwischen 715 und 811 simulierten Stunden:
+
+```text
+Zeitgrenze = ceil(811 × 2) = 1.622 simulierte Stunden
+```
+
+Nach späterer Pufferabsicherung wurde auch eine Grenze von 1.570 Stunden kalibriert. Für einen neuen Lauf wird neu kalibriert; beim Fortsetzen bleiben die gespeicherten Werte erhalten. Die Regel steht unter [Kalibrierung und Seeds](#kalibrierung-und-seeds).
 
 <a id="gesamtkosten-und-fruehere-rewardvarianten"></a>
 <a id="gemeinsame-gesamtkosten-und-frühere-rewardvarianten"></a>
 
 ##### Frühere Rewardvarianten
 
-Die heutige gemeinsame Gesamtkostenformel steht beim
-[Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen).
-Hier geht es um frühere Varianten der Trainingsbelohnung.
-Ihre unterschiedlich berechneten Kosten dürfen nicht zu einer gemeinsamen
-Rangliste der Steuerungen vermischt werden.
+**Die folgenden Varianten sind nicht die Belohnung des Webtrainings.** Die geltenden Formeln stehen bei [Belohnung und Episodenende](#reward-und-episodenende) und beim [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen).
 
-Frühere Kostenreward-Versuche ergänzten die
-[heutigen Trainingskosten](#reward-und-episodenende) um
-`b × freiwilliger Warteanteil`.
-Die Pläne stellten `b=1` und `b=0.1` gegenüber;
-aus solchen Plänen allein folgt noch kein Ergebnis.
+1. **Direkter Warteabzug:** Frühere Versuche bestraften freiwilliges Warten trotz Nicht-Wartealternative. Der Abzug war konstant oder stieg bei Wiederholungen desselben Objekts an. Erzwungenes Warten blieb straffrei. Diese Abzüge änderten den Reward, nicht die globalen Produktionskosten, und wurden aus dem Betriebscode entfernt.
+2. **Warteanteil in den Trainingskosten:** Frühere Pläne verglichen Gewichte `b=1` und `b=0.1` für `b × freiwilliger Warteanteil`. Ein Plan allein ist noch kein Messergebnis. Beim Webtraining ist dieses Gewicht `0`.
+3. **Ältere Kostenbewertung `completion_v2`:** Sie verwendete `1 - Basisendbelohnung + 0.0001 × freiwillige Wartewahlen`.
+4. **Veraltete Version `legacy`:** Solche Konfigurationen und Sicherungen ohne Kostenversion werden nicht mehr für Training oder Auswertung geladen. Das mitgelieferte Modell verwendet `production_v3`.
 
-Die veraltete Reward-Version `legacy` wurde entfernt. Gespeicherte
-Konfigurationen mit dieser Version oder ohne Kostenversion werden nicht
-mehr für Training oder Auswertung geladen. Der aktuelle gespeicherte
-Modellstand verwendet `production_v3` und bleibt ladbar.
-Bei `production_v3` ohne Kostenreward gilt am Zeitlimit
-`-0.5 - 0.5 × unfertiger Jobanteil`.
-Diese Modi werden beim Webtraining nicht verwendet.
+Für `production_v3` ohne den Kostenreward gibt es am Zeitlimit noch die Regel `-0.5 - 0.5 × unfertiger Jobanteil`. **Dieser Modus wird nicht beim Webtraining verwendet.**
 
-Optionale direkte Warteabzüge wurden nur bei freiwilligem Warten trotz
-gültiger Nicht-Wartealternative berechnet: konstant oder mit einem
-begrenzten Wiederholungsfaktor je Objekt. Erzwungenes Warten blieb straffrei.
-Solche Abzüge verändern den Trainingsreward, nicht die globalen Produktionskosten.
-
-Die ältere Bewertung `completion_v2` verwendete dagegen
-`1 - Basisendbelohnung + 0.0001 × freiwillige Wartewahlen`.
-Die Zuschläge garantieren bei beliebig großen Produktionskosten keinen
-mathematischen Vorrang erfolgreicher Läufe. Abschlussquote und Produktionskennzahlen
-müssen deshalb zusätzlich zu den Gesamtkosten berichtet werden.
+Werte aus unterschiedlichen Kostenformeln dürfen nicht als gemeinsame Rangliste dargestellt werden. Abschlussquote und Produktionskennzahlen gehören deshalb immer zur Einordnung.
 
 <a id="run-201-historischer-abschluss"></a>
 
 ##### Run 201: historischer Abschluss
 
-Der frühere Lauf `mc_201` wurde mit 1.000 Episoden abgeschlossen:
-993 regulär, sieben am Zeitlimit, 500 Sammlungen und 12.961 Gradientenupdates.
-Er verwendete Gamma 1, keine Return-Baseline, keinen Warteabzug und
-eine gespeicherte Simulationszeitgrenze von 1.622 Stunden.
+Der frühere Lauf `mc_201` erreichte sein Ziel von **1.000 Episoden**:
 
-Die alten Statusaufnahmen mit zwölf beziehungsweise 38 Episoden beschreiben
-frühere Zwischenstände, nicht den Abschluss.
-Die Trainingszahlen sagen nicht, wie gut die Steuerung auf unangetasteten Testfällen ist.
+- **993 reguläre Abschlüsse und sieben Zeitlimit-Episoden**;
+- **500 Sammlungen und 12.961 Gewichtsupdates**;
+- Gamma `1`, keine Lernbaseline und kein direkter Warteabzug;
+- gespeicherte Simulationszeitgrenze **1.622 Stunden**.
 
-Der damalige stochastische Auswertungsplan sah zehn Simulations-Seeds 91–100
-mit drei Policy-Seeds 501–503 vor: 30 Netzläufe plus je zehn Läufe mit Zufall
-und Standardheuristik, zusammen 50 Läufe.
-Zuerst sollten die Policy-Wiederholungen je Simulations-Seed gemittelt werden,
-danach die zehn Simulations-Seeds gleichgewichtet.
-Dieser historische Plan ist nicht der heutige deterministische Vierervergleich
-mit optimierter Heuristik in der Weboberfläche.
+Alte Angaben mit zwölf oder 38 Episoden waren Zwischenstände. Diese Trainingszahlen sind noch kein Beleg für die Qualität auf getrennten Testfällen.
+
+Der damalige Vergleichsplan sah vor:
+
+```text
+10 Simulations-Seeds (91–100) × 3 Policy-Seeds (501–503) = 30 Netzläufe
+10 Zufallsläufe + 10 Standardheuristikläufe              = 20 weitere Läufe
+Zusammen                                               = 50 Läufe
+```
+
+Die Netzwiederholungen sollten zuerst je Simulations-Seed gemittelt werden. Dieser alte stochastische Plan ist nicht der deterministische Vierervergleich mit optimierter Heuristik in der Weboberfläche.
 
 <a id="historische-vergleichsplaene"></a>
 
 ##### Frühere Vergleichspläne
 
-Ein noch älterer Plan sollte fünf separat trainierte Netze mit einer
-Simulationszeitgrenze von 10.000 Stunden vergleichen.
-Der Pilot verwendete Seeds 61 und 62; für einen anschließenden Hauptvergleich
-waren 61–80 vorgesehen. Der erste Pilot wurde technisch gestoppt,
-bevor der erste Seed vollständig ausgewertet war.
-Daraus ergibt sich keine abgeschlossene Rangfolge der fünf Netze.
+Ein noch älterer Plan sollte fünf getrennt trainierte Netze mit einer Simulationszeitgrenze von 10.000 Stunden vergleichen. Für den Pilot waren die Seeds 61 und 62 vorgesehen, für den Hauptvergleich 61–80.
 
-Den heutigen gemeinsamen Vierervergleich beschreibt
-[Trainieren, speichern und vergleichen](#vergleichsergebnisse-im-browser-ansehen).
+Der erste Pilot wurde technisch gestoppt, bevor der erste Seed vollständig ausgewertet war. **Daraus gibt es keine abgeschlossene Rangfolge der fünf Netze.** Der normale Ablauf steht unter [Trainieren, speichern und vergleichen](#vergleichsergebnisse-im-browser-ansehen).
 
-Die Originalnotizen und Protokolle wurden außerhalb des Projekts archiviert.
-Sie sind keine Startvoraussetzungen. Diese README bleibt die zentrale Dokumentation.
+Die Originalnotizen und Protokolle sind außerhalb des Projekts archiviert. Sie werden zum Starten des Werkzeugs nicht benötigt. Diese README ist die zentrale Anleitung.
 
 <a id="optionale-installation-und-cli-test"></a>
 
 #### Früherer Umgebungs-Prüfhelfer
 
-**Historischer Prüfhelfer:** `run_rl_episode.py` wurde mit den alten Diagnosewerkzeugen
-archiviert. Der Befehl darunter ist deshalb kein aktueller Startbefehl.
-Für eine normale visuelle Simulation heute `sources/tools/start_simulation.py` verwenden.
-Die Erklärung der Gymnasium-Anbindung und des sauberen `close()` gilt weiterhin.
+**`run_rl_episode.py` ist archiviert und kein aktuelles Startprogramm.** Damit wurde früher die Gymnasium-Verbindung zur Simulation geprüft, ohne ein Netz zu trainieren.
 
-Damals konnte man nur die Verbindung zur Simulation testen, ohne ein neuronales
-Netz zu installieren oder zu trainieren. Die damalige Paketgruppe `rl` enthielt dafür
-Gymnasium und die Simulationsanbindung, aber nicht die Trainingspakete.
-Im heutigen Projekt installiert `pip install -e .` alle nötigen Bibliotheken;
-`rl` und `rl-training` sind nur noch gleichbedeutende Kompatibilitätsnamen.
-Der folgende Block bleibt als Dokumentation des früheren Prüfhelfers erhalten:
+- `--policy random` wählte zufällig eine Nicht-Warteaktion und wartete nur, wenn keine solche Aktion möglich war. Diese Auswahl war nicht identisch mit der eigenständigen `RandomPolicy` des Vergleichs.
+- `--policy heuristic` verwendete die Heuristik.
+- Ohne eigene Vorgabe galt eine Grenze von 10.000 simulierten Stunden.
 
-```console
-.\.venv\Scripts\python.exe -m pip install -e ".[rl]"
-.\.venv\Scripts\python.exe sources/tools/run_rl_episode.py --seed 1 --output rl_environment_result.json
-```
+Die früher getrennten Paketgruppen `rl` und `rl-training` sind nur noch Kompatibilitätsnamen. `pip install -e .` installiert die nötigen Bibliotheken gemeinsam.
 
-`--policy random` wählt unter den RL-Kandidaten zufällig eine Nicht-Warteaktion
-und wartet nur, wenn keine solche Aktion vorhanden ist. `--policy heuristic`
-nutzt die Heuristik. Die Zufallsauswahl dieses Umgebungswerkzeugs ist nicht
-identisch mit der eigenständigen `RandomPolicy` des Steuerungsvergleichs.
-
-Der archivierte Helfer verwendete ohne Vorgabe 10.000 simulierte Stunden.
-Er ist nicht Teil des Webablaufs.
+**Für den normalen Betrieb:** Die Weboberfläche wird über `sources/tools/start_web.py` gestartet, eine visuelle Simulation über `sources/tools/start_simulation.py`. Die genauen Befehle stehen unter [Installation und Start](#installation-und-start).

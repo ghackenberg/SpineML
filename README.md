@@ -4603,33 +4603,79 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    `buffer.sample(0)` liest dafür **alle belegten Einträge aller
    Worker-Teilpuffer**; leere Reserveplätze werden nicht gelesen.
 
-   Der Return fasst die Belohnungen vom jeweiligen Eintrag bis zum
-   Episodenende zusammen. Beim heutigen `gamma=1` wird nichts zeitlich
-   abgewertet. Ohne Zwischenstrafen ergibt sich zum Beispiel:
+   **Was bedeutet Return?**
+
+   Für jede gespeicherte Entscheidung fragen wir: **Wie viel Belohnung kam
+   nach dieser Aktion bis zum Ende derselben Episode zusammen?** Diese Summe
+   heißt **Return**.
+
+   Beim Webtraining gilt `gamma=1`: Eine spätere Belohnung wird mit ihrem
+   vollen Wert addiert, nicht abgeschwächt. Die Zwischenschritte haben Reward
+   `0`; erst am Ende gibt es die Abschlussbelohnung.
+
+   **Rechenbeispiel mit drei Entscheidungen, keine Messwerte:**
 
    ```text
-   Gespeicherte Belohnungen:  [0,   0,   0.8]
+   Gespeicherte Rewards: [0, 0, 0.8]
+
+   Return der ersten Entscheidung:       0 + 0 + 0.8 = 0.8
+   Return der zweiten Entscheidung:          0 + 0.8 = 0.8
+   Return der letzten Entscheidung:              0.8
+
    Zusätzlich berechnete Returns: [0.8, 0.8, 0.8]
    ```
 
-   Die ursprünglichen Rewards bleiben erhalten.
+   **Die gespeicherten Rewards werden nicht durch die Returns ersetzt.**
+   Jeder Eintrag erhält seinen Return als zusätzlichen Wert.
    **Erst nach der Return-Berechnung werden die Einträge gemischt.**
 
-   Das Webtraining verwendet außerdem `past-total-return` als **Lernbaseline**.
-   Dieser Vergleichswert ist der Mittelwert der aufsummierten Rewards aller
-   früheren Trainingsepisoden.
+   **Was bedeutet Lernbaseline?**
+
+   Das Webtraining verwendet `past-total-return` als **Lernbaseline**.
+   Damit fragen wir: **War diese Episode besser oder schlechter als die
+   bisherigen Trainingsepisoden im Durchschnitt?**
+
+   Für jede frühere Episode werden ihre Rewards zu einem Gesamtreturn addiert.
+   Die Lernbaseline ist der Mittelwert dieser früheren Episodenergebnisse.
+   Wieder ein **reines Rechenbeispiel**:
+
+   ```text
+   Gesamtreturn einer früheren Episode:  0.4
+   Gesamtreturn einer weiteren Episode: 0.6
+
+   Lernbaseline = (0.4 + 0.6) / 2 = 0.5
+   ```
+
+   Für eine neue Episode entsteht daraus:
 
    ```text
    Lerngewicht = Return − Lernbaseline
+
+   Return 0.8 → Lerngewicht = 0.8 − 0.5 = +0.3
+   Return 0.2 → Lerngewicht = 0.2 − 0.5 = −0.3
    ```
 
-   Am Trainingsanfang ist die Baseline `0`. Für eine Sammlung und alle
-   zugehörigen Gewichtsupdates bleibt sie gleich. Erst danach fließen die
-   gerade gesammelten Episoden in den Mittelwert für die nächste Sammlung ein.
+   - **Positiv:** besser als der bisherige Durchschnitt → die gewählten
+     Aktionen werden beim Lernen tendenziell wahrscheinlicher.
+   - **Negativ:** schlechter als der Durchschnitt → die gewählten Aktionen
+     werden tendenziell unwahrscheinlicher.
 
-   Die Lernbaseline ändert nur das Lernsignal, weder Reward noch Produktionskosten.
-   Anders als die Heuristik-Zeitreferenzen dient sie nicht dazu, Zeitkennzahlen
-   durch einen Referenzwert zu teilen.
+   **Wann wird die Lernbaseline aktualisiert?**
+
+   - **Trainingsanfang:** Die Baseline ist `0`, weil noch keine früheren
+     Episodenergebnisse vorliegen.
+   - **Aktuelle Sammlung und Lernen:** Der Vergleichswert stammt nur aus
+     früheren Sammlungen. Er bleibt gleich, bis alle Gewichtsupdates der
+     aktuellen Sammlung abgeschlossen sind.
+   - **Danach:** Die gerade gelernten Episoden fließen in den Mittelwert ein.
+     Dieser neue Mittelwert wird für die nächste Sammlung verwendet.
+
+   **Die gespeicherten Rewards und Produktionskosten werden dabei nicht verändert.**
+   Nur für die Loss-Berechnung verwenden wir `Return − Lernbaseline`.
+
+   Diese **Lernbaseline ist etwas anderes als die Referenzwerte aus den
+   Heuristikläufen**. Sie stammt ausschließlich aus früheren eigenen
+   Trainingsepisoden, nicht aus Heuristikläufen.
 5. **REINFORCE → Actor: den Loss der Minibatches berechnen.**
 
    Tianshou mischt die vorbereiteten Einträge und teilt sie mit

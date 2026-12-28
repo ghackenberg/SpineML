@@ -4692,16 +4692,40 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    in Salabim wird dabei keine Aktion noch einmal ausgeführt.
    Für den Loss zählt die aktuelle Wahrscheinlichkeit der **damals gespeicherten Aktion**.
 
-   Beispiel: Im Eintrag steht Kandidat `1`, sein Return ist `0.8`.
-   Der Actor gibt diesem Kandidaten jetzt Wahrscheinlichkeit `0.30`.
-   Bei einer Lernbaseline von `0.5` ist sein Lerngewicht `0.3`:
+   **Ein positives Lerngewicht bedeutet: Das Ergebnis war besser als der
+   bisherige Durchschnitt.**
+
+   Rechenbeispiel für einen gespeicherten Eintrag mit Kandidat `1`:
 
    ```text
-   Lerngewicht = 0.8 − 0.5 = 0.3
-   Loss-Beitrag = −0.3 × ln(0.30) ≈ 0.361
+   Return:        0.8
+   Lernbaseline:  0.5
+   Lerngewicht:  +0.3
    ```
 
-   `ln` ist der natürliche Logarithmus.
+   REINFORCE verwendet das als Signal: **Die damals gewählte Aktion soll bei
+   einer ähnlichen Eingabe tendenziell wahrscheinlicher werden.**
+
+   **Warum passt dazu die Loss-Formel?** `ln` ist der natürliche Logarithmus.
+
+   ```text
+   Bei Wahrscheinlichkeit 0.30:
+   Loss-Beitrag = −0.3 × ln(0.30) ≈ 0.361
+
+   Bei Wahrscheinlichkeit 0.60:
+   Loss-Beitrag = −0.3 × ln(0.60) ≈ 0.153
+   ```
+
+   **Eine höhere Wahrscheinlichkeit ergibt hier einen kleineren Loss.**
+   Der Optimierer versucht, den Loss zu verkleinern, und verändert dafür
+   die Netzgewichte.
+
+   Die `0.60` ist nur ein Vergleichswert, kein vorhergesagtes Trainingsergebnis.
+   Im Minibatch wirken viele solcher Beiträge zusammen.
+
+   **Das positive Lerngewicht beweist außerdem nicht, dass die einzelne Aktion
+   optimal war – es stammt aus dem Ergebnis der ganzen Episode.**
+
    Der Loss ist die Rechengröße für das Lernen, keine neue Belohnung.
    REINFORCE mittelt die Beiträge aller Einträge zum Minibatch-Loss:
 
@@ -4709,10 +4733,10 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Loss = −Mittelwert(Lerngewicht × ln(Wahrscheinlichkeit der gespeicherten Aktion))
    ```
 
-   Ein positives Lerngewicht liefert ein Signal zugunsten der gespeicherten
-   Aktion, ein negatives dagegen. Ohne Lernbaseline ist das Lerngewicht
-   einfach der Return. Die Loss-Zeile im Diagramm ist ohne Baseline verkürzt
-   dargestellt; das Webtraining verwendet anstelle des Returns `G`
+   Ein negatives Lerngewicht liefert dagegen ein Signal, die gespeicherte
+   Aktion tendenziell unwahrscheinlicher zu machen. Ohne Lernbaseline ist
+   das Lerngewicht einfach der Return. Die Loss-Zeile im Diagramm ist ohne
+   Baseline verkürzt dargestellt; das Webtraining verwendet anstelle des Returns `G`
    das Lerngewicht `G − Lernbaseline`.
    Maßgeblich bleibt der Index aus dem Puffer. Ein möglicherweise erneut
    gezogener Index dieses Policy-Aufrufs wird für den Loss ignoriert.

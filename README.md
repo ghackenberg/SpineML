@@ -4402,13 +4402,9 @@ Entscheidend ist der Vergleich zweier Läufe desselben Layouts. Ein
 vollständig abgeschlossener Lauf erhält genau dann einen höheren Reward
 als ein am Zeitlimit abgebrochener Lauf, wenn die folgende Ungleichung erfüllt ist.
 
-$$
-K_{\text{global, erfolgreich}}
-<
-K_{\text{global, Abbruch}}
-+ 20 \cdot \frac{N_{\text{unfertig}}}{N_{\text{gesamt}}}
-+ 30
-$$
+```math
+K_{\text{global, erfolgreich}} < K_{\text{global, Abbruch}} + 20 \cdot \frac{N_{\text{unfertig}}}{N_{\text{gesamt}}} + 30
+```
 
 Der Jobanteil in der Formel bezieht sich auf den abgebrochenen Lauf.
 Bei Gleichheit erhalten beide Läufe denselben Reward. Ist die linke Seite

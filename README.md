@@ -4383,15 +4383,22 @@ schlechter Qualität kann deshalb höhere Kosten und einen kleineren Reward habe
 
 ##### Wie wird Warten behandelt?
 
-Die **Wartemaske entscheidet bereits vor der Aktionsauswahl**, ob das Netz
-Warten wählen darf:
+**Warten wird im Trainingsreward nicht mit einem zusätzlichen Strafabzug bestraft.**
+`training_wait_weight=0` bedeutet, dass kein zusätzlicher Kostenaufschlag
+für freiwilliges Warten berechnet wird:
 
-- Ist eine andere gültige Aktion möglich, wird Warten gesperrt.
-- Ist ausschließlich Warten möglich, bleibt es erlaubt.
+```text
+Wartezuschlag = training_wait_weight × freiwilliger Warteanteil
+             = 0 × Warteanteil
+             = 0
+```
 
-**Dafür wird kein zusätzlicher Reward-Abzug berechnet.** Auch der Warteanteil
-in den Trainingskosten hat Gewicht `0` (`training_wait_weight=0`).
-Aktionssperre und Belohnungsberechnung sind also zwei verschiedene Dinge.
+**Das betrifft nur diesen Wartezuschlag, nicht den gesamten Reward.**
+
+Warten wird stattdessen schon bei der Aktionsauswahl geregelt:
+
+- Andere gültige Aktion möglich → **Warten wird durch die Wartemaske gesperrt.**
+- Nur Warten möglich → **Warten bleibt erlaubt und erhält keine zusätzliche Strafe.**
 
 ##### Warum gibt es Zuschläge für Zeitlimit und unfertige Jobs?
 

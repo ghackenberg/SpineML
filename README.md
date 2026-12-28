@@ -4723,23 +4723,64 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Die `0.60` ist nur ein Vergleichswert, kein vorhergesagtes Trainingsergebnis.
    Im Minibatch wirken viele solcher Beiträge zusammen.
 
-   **Das positive Lerngewicht beweist außerdem nicht, dass die einzelne Aktion
-   optimal war – es stammt aus dem Ergebnis der ganzen Episode.**
+   **Wie entsteht der Loss des ganzen Minibatches?**
 
-   Der Loss ist die Rechengröße für das Lernen, keine neue Belohnung.
-   REINFORCE mittelt die Beiträge aller Einträge zum Minibatch-Loss:
+   Ein Minibatch enthält mehrere **gespeicherte Entscheidungen**, nicht die
+   Kandidaten einer einzigen Auswahl. Jeder Eintrag hat seine eigene
+   Beobachtung, seine damals gewählte Aktion und sein Lerngewicht.
+   Für jeden Eintrag wird ein Loss-Beitrag wie oben berechnet.
+
+   **Rechenbeispiel mit drei Einträgen, keine Messwerte:** Die Wahrscheinlichkeiten
+   beziehen sich jeweils auf die gespeicherte Aktion bei ihrer eigenen Beobachtung.
+
+   | Eintrag | Lerngewicht | Wahrscheinlichkeit der gespeicherten Aktion | Loss-Beitrag |
+   | --- | ---: | ---: | ---: |
+   | A | `+0.3` | `0.30` | `+0.361` |
+   | B | `+0.3` | `0.60` | `+0.153` |
+   | C | `−0.3` | `0.50` | `−0.208` |
+
+   REINFORCE bildet daraus **einen Mittelwert**. Auch negative Beiträge werden
+   dabei ganz normal mitgerechnet:
 
    ```text
-   Loss = −Mittelwert(Lerngewicht × ln(Wahrscheinlichkeit der gespeicherten Aktion))
+   Minibatch-Loss = (Beitrag A + Beitrag B + Beitrag C) / 3
+                 = (0.361 + 0.153 − 0.208) / 3
+                 ≈ 0.102
    ```
 
-   Ein negatives Lerngewicht liefert dagegen ein Signal, die gespeicherte
-   Aktion tendenziell unwahrscheinlicher zu machen. Ohne Lernbaseline ist
-   das Lerngewicht einfach der Return. Die Loss-Zeile im Diagramm ist ohne
-   Baseline verkürzt dargestellt; das Webtraining verwendet anstelle des Returns `G`
-   das Lerngewicht `G − Lernbaseline`.
-   Maßgeblich bleibt der Index aus dem Puffer. Ein möglicherweise erneut
-   gezogener Index dieses Policy-Aufrufs wird für den Loss ignoriert.
+   **Für diesen gemeinsamen Loss folgen ein `backward()` und ein Adam-Schritt.**
+   Es gibt also nicht drei getrennte Gewichtsupdates für die drei Einträge,
+   sondern ein gemeinsames Update für den ganzen Minibatch.
+   Die Zahl `0.102` ist keine neue Belohnung, sondern die Rechengröße für dieses Lernen.
+
+   **Trotz des gemeinsamen Mittelwerts wirkt jeder Eintrag mit seinem eigenen Lerngewicht:**
+
+   - **A und B sind positiv:** Ihre Beiträge liefern ein Signal zugunsten
+     der jeweils gespeicherten Aktion.
+   - **C ist negativ:** Sein Return war kleiner als die Lernbaseline,
+     beispielsweise `0.2 − 0.5 = −0.3`. Sein Beitrag liefert das Signal,
+     die dort gespeicherte Aktion bei dieser Beobachtung seltener zu wählen.
+
+   PyTorch berechnet die Gradienten des gemeinsamen Loss durch alle
+   Einzelbeiträge. Es behandelt deshalb nicht alle Aktionen gleich, nur
+   weil der Mittelwert positiv ist. Die Beiträge wirken zusammen auf dieselben Netzgewichte.
+
+   **Warum ist das noch kein Beweis für eine optimale Einzelaktion?**
+   Bei `gamma=1` und nur einer Abschlussbelohnung bekommen alle Entscheidungen
+   derselben Episode denselben Return und dasselbe Lerngewicht.
+   Eine insgesamt gute Episode kann trotzdem eine ungünstige Entscheidung enthalten.
+   Positiv bedeutet hier also: **„Diese Aktion gehörte zu einer insgesamt
+   überdurchschnittlichen Episode“**, nicht: „Sie war die beste mögliche Aktion.“
+
+   **Welche Aktion gehört zu welchem Beitrag?**
+   Es zählt immer der Aktionsindex im jeweiligen Puffereintrag.
+   Steht dort Kandidat `1`, wird die aktuelle Wahrscheinlichkeit von Kandidat `1`
+   für genau diesen Beitrag verwendet. Schlägt `policy(minibatch)` zusätzlich
+   eine neue Aktion vor, ersetzt diese nicht die gespeicherte Aktion.
+
+   **Hinweis zum Diagramm:** Ohne Lernbaseline wäre das Lerngewicht einfach
+   der Return `G`. Deshalb steht in der verkürzten Loss-Zeile des Diagramms `G`.
+   Beim Webtraining verwenden wir stattdessen `G − Lernbaseline`.
 6. **REINFORCE → Adam: die Netzgewichte anpassen.**
 
    `self.optim.step(loss)` führt intern diese Schritte aus:

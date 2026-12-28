@@ -4773,10 +4773,29 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    überdurchschnittlichen Episode“**, nicht: „Sie war die beste mögliche Aktion.“
 
    **Welche Aktion gehört zu welchem Beitrag?**
-   Es zählt immer der Aktionsindex im jeweiligen Puffereintrag.
-   Steht dort Kandidat `1`, wird die aktuelle Wahrscheinlichkeit von Kandidat `1`
-   für genau diesen Beitrag verwendet. Schlägt `policy(minibatch)` zusätzlich
-   eine neue Aktion vor, ersetzt diese nicht die gespeicherte Aktion.
+
+   Beim Lernen wird **keine neue Aktion in Salabim ausgeführt**. Das Netz bewertet die gespeicherte Beobachtung erneut.
+
+   Beispiel:
+
+   ```text
+   Während der Simulation:
+   Das Netz hat Kandidat 1 gewählt.
+   Im Puffer stehen die Beobachtung und der Aktionsindex 1.
+
+   Beim späteren Lernen:
+   Dieselbe Beobachtung läuft erneut durch das Netz.
+
+   Aktuelle Wahrscheinlichkeiten:
+   Kandidat 0 → 20 %
+   Kandidat 1 → 60 %
+   Kandidat 2 → 20 %
+
+   Für den Loss dieses Puffereintrags verwenden wir 60 %,
+   weil damals Kandidat 1 gewählt wurde.
+   ```
+
+   Falls der Policy-Aufruf zusätzlich einen neuen Kandidaten zieht, wird dieser beim Lernen ignoriert. **Wir lernen aus der damals ausgeführten Aktion – nicht aus einer neu vorgeschlagenen.**
 
 6. **REINFORCE → Adam: die Netzgewichte anpassen.**
 

@@ -4334,139 +4334,164 @@ Kommunikation liefert eine Fehlermeldung.**
 
 #### Belohnung beim Webtraining
 
-Die Simulation erzeugt das Produktionsergebnis; die Belohnungsberechnung
-bewertet es. Solange die Episode läuft, ist der Reward `0`.
-Beim letzten Schritt verwendet das Webtraining:
+Während der Episode erhält der Actor bei jedem Schritt den Reward $0$.
+Erst am Ende bewertet die RL-Umgebung den Produktionslauf. Je kleiner die
+Trainingskosten sind, desto größer ist die Endbelohnung.
 
-```text
-training_cost = global_cost + 20 × unfertiger Jobanteil + 30 × Zeitlimit
-reward = 1 / (1 + training_cost)
-```
+$$
+K_{\mathrm{Training}} = K_{\mathrm{global}} + 20 \cdot \frac{U}{N} + 30 \cdot I_{\mathrm{Zeitlimit}}
+$$
 
-1. **`global_cost`:** Die gemeinsame [Bewertung der Produktionskennzahlen](#globale-bewertungszahl),
-   zum Beispiel von Produktionsdauer, Verspätung und Qualität.
+$$
+R_{\mathrm{Ende}} = \frac{1}{1 + K_{\mathrm{Training}}}
+$$
 
-2. **Unfertiger Jobanteil:** Liegt zwischen `0` und `1`. Sind zum Beispiel
-   10 von 20 Jobs noch unfertig, beträgt dieser Anteil `10 / 20 = 0.5`.
-
-3. **`Zeitlimit`:** Ist `1`, wenn die Episode wegen der Simulationszeitgrenze
-   abgebrochen wird, sonst `0`.
-
-4. **Faktoren `20` und `30`:** Fest gewählte Trainingszuschläge, nicht die
-   bei der Heuristikoptimierung gesuchten lokalen Gewichte.
-
-5. **Auswirkung:** Ein Zeitlimit-Abbruch mit unfertigen Jobs erhöht die
-   Trainingskosten und verringert damit den Reward.
-
-Bei vollständig abgeschlossenen Jobs gilt beispielsweise:
-
-```text
-global_cost = 3  →  reward = 0.25
-global_cost = 1  →  reward = 0.50
-```
-
-Kleinere Kosten ergeben eine höhere Endbelohnung.
+| Größe | Bedeutung |
+|---|---|
+| $K_{\mathrm{global}}$ | [Globale Bewertungszahl](#globale-bewertungszahl) aus Produktionsdauer, Verspätung, Transportzeit, Werkzeugwechselzeit und Qualität |
+| $U/N$ | Anteil der noch unfertigen Jobs $U$ an allen Jobs $N$ |
+| $I_{\mathrm{Zeitlimit}}$ | $1$ bei Abbruch wegen der simulierten Zeitgrenze, $0$ bei regulärem Abschluss |
 
 ##### Wann ist eine Episode regulär beendet?
 
-**Regulär beendet bedeutet: Alle Jobs haben ihren Prozess beendet.**
-Das bedeutet nicht, dass alle Produkte intakt sind. Ein Job kann
-unterschiedlich enden:
-
-- **Intakt:** Das gewünschte Produkt wurde hergestellt.
-- **Herabgestuft:** Der Job wurde mit einem geringerwertigen Produkt abgeschlossen.
-- **Ausschuss:** Der Job wurde als Ausschuss ausgeschleust.
-
-Alle drei Fälle können einen Jobprozess beenden. Herabstufung und Ausschuss
-werden aber in `global_cost` berücksichtigt. Ein regulärer Abschluss mit
-schlechter Qualität kann deshalb höhere Kosten und einen kleineren Reward haben.
+Eine Episode endet regulär, sobald alle Jobs ihren Prozess beendet haben.
+Auch ein herabgestuftes Produkt oder ein als Ausschuss ausgeschleuster Job
+kann abgeschlossen sein. Die Qualitätsverluste gehen in die globale
+Bewertung ein. Bei regulärem Abschluss entfallen beide Zuschläge.
 
 ##### Wie wird Warten behandelt?
 
-**Warten wird im Trainingsreward nicht mit einem zusätzlichen Strafabzug bestraft.**
-`training_wait_weight=0` bedeutet, dass kein zusätzlicher Kostenaufschlag
-für freiwilliges Warten berechnet wird:
-
-```text
-Wartezuschlag = training_wait_weight × freiwilliger Warteanteil
-             = 0 × Warteanteil
-             = 0
-```
-
-**Das betrifft nur diesen Wartezuschlag, nicht den gesamten Reward.**
-
-Warten wird stattdessen schon bei der Aktionsauswahl geregelt:
-
-- Andere gültige Aktion möglich → **Warten wird durch die Wartemaske gesperrt.**
-- Nur Warten möglich → **Warten bleibt erlaubt und erhält keine zusätzliche Strafe.**
+Die **Wartemaske** sperrt Warten, sobald für das betreffende Objekt mindestens
+eine gültige produktive Aktion verfügbar ist. Andernfalls bleibt Warten
+erlaubt. Es gibt weder einen direkten Abzug pro Warteschritt noch einen
+Zuschlag für die Wartequote im Endreward (`training_wait_weight=0`).
+Verlängert sich durch Warten die Produktionsdauer, kann sich das trotzdem
+auf die globale Bewertung auswirken.
 
 ##### Warum gibt es Zuschläge für Zeitlimit und unfertige Jobs?
 
-Bei einem Zeitlimit bewertet `global_cost` nur die Produktion bis zum Abbruch.
-Ein Lauf mit wenig Produktion kann deshalb geringe Produktionskosten haben,
-obwohl viele Jobs unfertig geblieben sind. Die Trainingskosten ergänzen
-deshalb zwei Zuschläge:
+Bei einem Zeitlimit erfasst `global_cost` nur die Produktion bis zum Abbruch.
+Ein Lauf mit vielen offenen Jobs kann dadurch günstig erscheinen. Der feste
+Zuschlag von **30 Punkten** bewertet das Verfehlen des Zeitziels. Weitere
+**0 bis 20 Punkte** berücksichtigen, wie viel Arbeit noch offen ist.
 
-1. **Zeitlimit-Abbruch: zusätzlich 30 Punkte.** Dieser Betrag wird beim
-   Abbruch einmal addiert, auch wenn nur noch ein Job offen ist.
-2. **Unfertige Jobs: zusätzlich 0 bis 20 Punkte.** Je größer der unfertige
-   Jobanteil, desto höher dieser Zuschlag.
+In [`example_5.py`](sources/simulationexamples/example_5.py) gibt es 24 Jobs.
+Jeder offene Job erhöht die Kosten um $20/24 \approx 0{,}83$ Punkte.
+Für das folgende Rechenbeispiel setzen wir die globalen Kosten in allen
+drei Fällen auf 10 Punkte, um die Wirkung der Zuschläge zu zeigen.
 
-**Rechenbeispiel für `example_5.py` mit 24 Jobs:**
-
-```text
-Beim Zeitlimit sind 6 von 24 Jobs unfertig.
-
-Unfertiger Jobanteil:       6 / 24 = 0.25
-Zuschlag für offene Jobs:   20 × 0.25 = 5
-Zuschlag für das Zeitlimit: 30 × 1 = 30
-
-Trainingskosten = global_cost + 5 + 30
-                = global_cost + 35
-```
-
-Jeder offene Job trägt hier `20 / 24 ≈ 0,83` Punkte bei. Sind beim Zeitlimit
-alle 24 Jobs noch offen, ergeben beide Zuschläge zusammen 50 Punkte.
+| Ergebnis | Offene Jobs | Zuschlag für offene Jobs | Zuschlag für Zeitlimit | Trainingskosten | Endreward |
+|---|---:|---:|---:|---:|---:|
+| Regulär beendet | 0 von 24 | 0 | 0 | 10 | 1/11 ≈ 0,0909 |
+| Zeitlimit | 6 von 24 | 5 | 30 | 45 | 1/46 ≈ 0,0217 |
+| Zeitlimit | 24 von 24 | 20 | 30 | 60 | 1/61 ≈ 0,0164 |
 
 ##### Wie wurden 20 und 30 gewählt, und wann müssen sie überprüft werden?
 
 Die [ursprünglichen Versuchsnotizen](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/docs/training/TOTAL_COST_V3.md)
-halten `20` und `30` als **fest gewählte Versuchsgewichte** fest. Eine
-rechnerische Herleitung aus dem Layout oder eine Optimierung dieser Werte
-ist dort nicht dokumentiert.
+dokumentieren 20 und 30 als **heuristisch gewählte Hyperparameter**.
+Das Webtraining verwendet diese Werte für jedes Layout. Es berechnet sie
+weder aus den Referenzläufen noch bei der Optimierung der Heuristik.
 
-Zur Einordnung: In der
-[deterministischen Prüfung nach 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
-wurden auf beiden Prüf-Seeds alle 24 Jobs abgeschlossen. Die Produktionskosten
-betrugen rund **10,69 Punkte bei Seed 41** und **10,59 Punkte bei Seed 42**.
-Der feste Abbruchzuschlag von 30 Punkten ist in diesen Beispielen größer
-als die Produktionskosten eines vollständigen Laufs.
+In der [deterministischen Prüfung nach 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json)
+schloss der Actor auf beiden Entwicklungs-Seeds alle 24 Jobs ab.
+Die globalen Kosten betrugen 10,69 Punkte bei Seed 41 und 10,59 Punkte
+bei Seed 42. Diese späteren Ergebnisse zeigen die Größenordnung der
+Zuschläge. Sie waren **keine Grundlage für die ursprüngliche Wahl**.
 
-**Das ist keine allgemeine Garantie.** Bei einem anderen Kostenmaßstab kann
-ein abgebrochener Lauf trotz Zuschlägen günstiger bewertet werden als ein
-vollständiger Lauf.
+##### Wie könnte man die Zuschläge aus Referenzkosten ableiten?
 
-Für ein neues Layout können `20` und `30` zunächst als Ausgangspunkt für
-Probeläufe dienen. Besonders bei veränderten globalen Bewertungsgewichten
-oder ungewöhnlich hohen Produktionskosten sollte man prüfen:
+**Vorschlag für weitere Versuche.** Eine mögliche Alternative zu festen
+Werten ist, die Zuschläge an den Kosten der Standardheuristik auszurichten.
+Dazu berechnet man vor dem Training für dasselbe Layout den Mittelwert
+der globalen Kosten aus $n$ vollständig abgeschlossenen Referenzläufen
+mit denselben Bewertungsgewichten.
 
-1. Welche **Trainingskosten** haben vollständig abgeschlossene Episoden?
-2. Welche **Trainingskosten** haben Episoden, die am Zeitlimit enden?
-3. Werden Läufe mit vielen offenen Jobs regelmäßig günstiger bewertet,
-   sollten die Zuschläge für einen neuen Trainingsversuch neu abgestimmt werden.
+$$
+\overline{K}_{\mathrm{Ref}} = \frac{1}{n}\sum_{i=1}^{n} K_{\mathrm{global},i}
+$$
 
-Die Zuschläge werden **nicht automatisch angepasst**.
+Dieser Mittelwert dient hier als Kostenmaßstab. Die Lernbaseline von
+REINFORCE hat eine andere Aufgabe. Sie mittelt vergangene Episodenreturns
+und wird zur Berechnung des Lernsignals verwendet.
+
+**Warum der Multiplikator 2?** Eine mögliche Vorgabe lautet, dass bei
+50 % offenen Jobs allein der Zuschlag für unfertige Jobs so hoch sein soll
+wie die mittleren Kosten eines vollständigen Referenzlaufs. Daraus folgt
+
+$$
+0{,}5 \cdot \lambda_{\mathrm{unfertig}} = \overline{K}_{\mathrm{Ref}}
+$$
+
+$$
+\lambda_{\mathrm{unfertig}} = 2 \cdot \overline{K}_{\mathrm{Ref}}
+$$
+
+Für den **angenommenen** Referenzwert von 10 Punkten ergibt sich
+
+$$
+\lambda_{\mathrm{unfertig}} = 2 \cdot 10 = 20.
+$$
+
+Die Tabelle zeigt nur den anteiligen Zuschlag vor Addition des Zeitlimitzuschlags.
+
+| Unfertige Jobs | Zuschlag in Punkten | Verhältnis zu den Referenzkosten |
+|---:|---:|---:|
+| 0 % | 0 | 0 % |
+| 25 % | 5 | 50 % |
+| 50 % | 10 | 100 % |
+| 75 % | 15 | 150 % |
+| 100 % | 20 | 200 % |
+
+**Warum der Multiplikator 3?** Eine zweite mögliche Vorgabe lautet, dass
+der feste Zuschlag für das Zeitlimit den maximalen Zuschlag für unfertige
+Jobs um 50 % übersteigen soll. So fällt das Verfehlen des Zeitziels auch
+dann deutlich ins Gewicht, wenn nur noch ein Job offen ist.
+
+$$
+\lambda_{\mathrm{Abbruch}} = 1{,}5 \cdot \lambda_{\mathrm{unfertig}}
+$$
+
+$$
+\lambda_{\mathrm{Abbruch}} = 3 \cdot \overline{K}_{\mathrm{Ref}}
+$$
+
+Bei 10 Referenzpunkten sind das $3 \cdot 10 = 30$ Punkte. Die beiden
+50-%-Vorgaben sind Modellierungsentscheidungen. Die Rechnung erklärt,
+wie daraus 2 und 3 folgen. Ob diese Gewichtung für die Produktionsziele
+geeignet ist, muss experimentell geprüft werden.
+
+| Mittlere Referenzkosten | Maximaler Zuschlag für unfertige Jobs | Fester Zuschlag für Zeitlimit |
+|---:|---:|---:|
+| 5 | 10 | 15 |
+| 10 | 20 | 30 |
+| 15 | 30 | 45 |
+| 50 | 100 | 150 |
+
+##### Was ist bei einem neuen Fabriklayout zu prüfen?
+
+Für ein neues Layout kann man zunächst mit 20 und 30 starten. Das Webtraining
+normiert die Zeitkennzahlen bereits anhand der Referenzläufe für das jeweilige
+Layout. Auch der Anteil offener Jobs berücksichtigt die Auftragszahl.
+Eine größere Fabrik allein erfordert daher keine höheren Zuschläge.
+
+Wenn sich die globalen Bewertungsgewichte ändern oder die normalisierten
+Produktionskosten ungewöhnlich hoch ausfallen, können die festen Zuschläge
+zu gering sein. Vergleiche dann die Trainingskosten vollständiger Läufe mit
+denen von Läufen am Zeitlimit. Erhalten Episoden mit vielen offenen Jobs
+regelmäßig einen höheren Reward als vollständige Episoden, lohnt sich eine
+Sensitivitätsanalyse. Dafür kann man die festen Werte und die vorgeschlagene
+Skalierung auf denselben Seeds testen und Abschlussquote, offene Jobs und
+globale Produktionskosten getrennt auswerten.
 
 ##### Wo wird die Belohnung im Code berechnet?
 
-- [`GlobalSimulationEvaluation`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py)
-  berechnet `global_cost` aus den Produktionskennzahlen.
-- [`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py) ergänzt die
-  Zuschläge und berechnet aus den Trainingskosten den Reward.
+- [`training_jobs.py`](sources/apps/_internal/training/training_jobs.py) legt die Einstellungen des Webtrainings fest.
+- [`GlobalSimulationEvaluation.py`](sources/SpineML/GlobalEvaluation/GlobalSimulationEvaluation.py) berechnet `global_cost` aus den Produktionskennzahlen.
+- [`TotalCost.py`](sources/SpineML/GlobalEvaluation/TotalCost.py) ergänzt die Zuschläge und berechnet die Endbelohnung.
+- [`SpineRLEnv.py`](sources/SpineML/Control/RLPolicy/Shared/SpineRLEnv.py) gibt sie beim letzten Schritt der Episode zurück.
 
-Frühere Rewardvarianten sind im
-[Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten) beschrieben,
-nicht als Teil des hier erklärten Webtrainings.
+Frühere Rewardvarianten sind im [Entwicklungsanhang](#gesamtkosten-und-fruehere-rewardvarianten) beschrieben.
 
 <a id="zusammenspiel-von-trainer-netz-und-rl-umgebung"></a>
 <a id="was-ist-tianshou-was-ist-unsere-anbindung"></a>

@@ -4799,20 +4799,11 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
 6. **REINFORCE → Adam: die Netzgewichte anpassen.**
 
-   `self.optim.step(loss)` führt intern diese Schritte aus:
+   **Pro Minibatch erfolgt ein Gewichtsupdate des Actors.** Aus den gespeicherten Entscheidungen wird ein gemeinsamer Loss berechnet. PyTorch berechnet daraus die Gradienten, und Adam passt die Netzgewichte an. Dadurch verändern sich die Auswahlwahrscheinlichkeiten und damit die Strategie des Actors.
 
-   - `zero_grad()`: Gradienten des vorherigen Minibatches leeren.
-   - `loss.backward()`: neue Gradienten berechnen; die Gewichte bleiben noch gleich.
-   - Adam-`step()`: Gewichte und Biaswerte anhand der Gradienten und Lernrate ändern.
-
-   **Ein Minibatch führt zu einem Gewichtsupdate.**
-   Eine Lernphase enthält deshalb meist mehrere Gewichtsupdates,
-   nicht genau eines pro Episode oder Sammlung.
-   Für den nächsten Minibatch werden bereits die aktualisierten Gewichte verwendet.
-   Schritte 5 und 6 wiederholen sich, bis die Sammlung einmal verarbeitet ist.
-
-   Die zugehörigen Formeln werden nach dem vollständigen Ablauf unter
-   [Gradienten und Adam](#gradienten-und-adam-im-detail) erklärt.
+   ```text
+   Ein Minibatch → ein gemeinsamer Loss → ein Gewichtsupdate
+   ```
 
    <a id="wiederholungen-innerhalb-der-abfolge"></a>
 7. **Trainer → Puffer: Platz für die nächste Sammlung freigeben.**
@@ -4824,90 +4815,6 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    `keep_statistics=True` behält Episodenstatistiken, nicht alte Lerndaten.
    Ist das gesamte Episodenziel noch nicht erreicht, beginnt die nächste
    Epoche mit dem aktualisierten Actor.
-
-<a id="gradienten-und-adam-im-detail"></a>
-
-#### Wie Gradienten und Adam die Gewichte ändern
-
-Der vollständige Sammel- und Lernzyklus ist oben beschrieben. Hier folgen
-die mathematischen Einzelheiten zu Schritt 6; dabei wird keine neue
-Simulation ausgeführt.
-
-Wir betrachten nur einen Netzparameter `w`, also ein Gewicht oder einen Bias.
-`L` bezeichnet den gemeinsamen Loss des Minibatches.
-
-**1. Alte Gradienten leeren**
-
-PyTorch würde neue Gradienten sonst zu vorhandenen addieren.
-`zero_grad()` leert deshalb diese Angaben vor der neuen Berechnung.
-Ein leerer Gradient kann technisch `None` sein, nicht nur die Zahl `0`.
-Weder `w` noch Adams gespeicherte Rechenwerte werden damit gelöscht.
-
-**2. Die Änderung des Loss berechnen**
-
-`loss.backward()` berechnet die Ableitung für jeden Parameter:
-
-```text
-g = ∂L / ∂w
-```
-
-`g` beantwortet vereinfacht die Frage:
-„Wie verändert sich der Loss, wenn ich dieses Gewicht ein wenig verändere?“
-PyTorch verfolgt dafür die Netzberechnungen rückwärts und verwendet die Kettenregel.
-
-Für unseren REINFORCE-Loss mit `N` Einträgen ergibt sich:
-
-```text
-g = -(1/N) * Summe_i [(q_i / p_i) * (∂p_i / ∂w)]
-```
-
-`p_i` ist die Wahrscheinlichkeit der gespeicherten Aktion von Eintrag `i`.
-`q_i` ist sein Lerngewicht, im Webtraining Return minus Lernbaseline.
-Die Lerngewichte gelten dabei als feste Zahlen.
-`backward()` ändert noch keine Gewichte.
-
-**3. Mit Adam das Gewicht anpassen**
-
-Adam merkt sich pro Parameter zwei geglättete Verläufe:
-`m` für die bisherigen Gradienten und `v` für ihre Quadrate.
-„Geglättet“ bedeutet: Der neue Wert berücksichtigt auch vorherige Werte.
-Ein neuer Optimierer beginnt mit `m_0 = v_0 = 0`.
-
-Für den Gradienten `g_t` des aktuellen Minibatches rechnet Adam:
-
-```text
-m_t = beta1 * m_(t-1) + (1 - beta1) * g_t
-v_t = beta2 * v_(t-1) + (1 - beta2) * g_t²
-
-m_hat = m_t / (1 - beta1^t)
-v_hat = v_t / (1 - beta2^t)
-
-w_t = w_(t-1) - alpha * m_hat / (sqrt(v_hat) + epsilon)
-```
-
-- `t` zählt die Adam-Updates, nicht die Episoden.
-- `alpha` ist die Lernrate.
-- `beta1=0.9` und `beta2=0.999` legen bei uns fest, wie stark frühere Werte einfließen.
-- `m_hat` und `v_hat` gleichen aus, dass die Verläufe mit Nullen begonnen haben.
-- `epsilon=0.00000001` stabilisiert die Division.
-
-`m` und `v` bleiben nach dem Minibatch erhalten.
-Adam verwendet beim nächsten Update also auch die bisherige Entwicklung.
-Hier ist kein zusätzlicher Gewichtszerfall eingeschaltet: `weight_decay=0`.
-Siehe die [mathematische Adam-Beschreibung von PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html).
-
-Ein erfundenes Beispiel für das **erste** Update eines Gewichts:
-`w_0=0.5`, `g_1=0.2`, `alpha=0.0001`.
-Nach der Startkorrektur gilt `m_hat=0.2` und `v_hat=0.04`.
-Daraus folgt ungefähr:
-
-```text
-w_1 = 0.5 - 0.0001 * 0.2 / (0.2 + epsilon) ≈ 0.4999
-```
-
-Adam berechnet damit eine Gewichtsänderung mit dem Ziel, den Loss zu verringern.
-Das garantiert nicht, dass der gemessene Loss nach jedem einzelnen Update
-sinkt oder jede einzelne zuvor gewählte Aktion wahrscheinlicher wird.
 
 <a id="vergleichsergebnisse-im-browser-ansehen"></a>
 

@@ -573,7 +573,6 @@ def _streamlit_app():
     from apps._internal import factory_catalog
     from apps._internal.comparison import comparison_jobs as comparison_controller
     from apps._internal.training import training_jobs as training_controller
-    from apps._internal.optimization.optimization_export import build_optimization_export, weights_export
 
     st.set_page_config(page_title="SpineML · Optimierung und Steuerungsvergleich", layout="wide")
     st.title("SpineML · Optimierung und Steuerungsvergleich")
@@ -730,7 +729,7 @@ def _streamlit_app():
 
         optimization_progress()
 
-    st.header("2 · Ergebnisse und Gewichte speichern")
+    st.header("2 · Optimierungsergebnisse")
     if state.get("elapsed_seconds") is not None and not state["running"]:
         elapsed_display.caption(
             f"Gesamtlaufzeit: {state['elapsed_seconds']:.1f} Sekunden "
@@ -739,13 +738,12 @@ def _streamlit_app():
     if state["error"]:
         st.error(state["error"])
     elif state["result"] is not None and state.get("run_report") is not None:
-        st.success("Heuristikoptimierung abgeschlossen")
+        st.success("Optimierte Heuristik bereit.")
         global_costs_per_candidate(state["costs"])
         st.subheader("Mittlere Kennzahlen je Gewichtssatz")
         mean_metrics_per_candidate(state["metrics"])
         st.subheader("Abweichung vom ersten Gewichtssatz")
         metric_deviation_from_candidate_1(state["metrics"])
-        st.write("Beste Heuristikgewichte", state["result"].best_weights)
         st.write(
             "Bester mittlerer globaler Kostenwert der Gewichtssuche",
             state["result"].best_mean_global_cost,
@@ -754,50 +752,13 @@ def _streamlit_app():
             "Zeitreferenzwerte der Gewichtssuche",
             state["baseline_reference_values"],
         )
-        try:
-            saved_weights = weights_export(state)
-            saved_results = build_optimization_export(state)
-        except (TypeError, ValueError, KeyError) as error:
-            st.warning(f"Das Ergebnis ist noch nicht vollständig exportierbar: {error}")
-        else:
-            st.caption("Die JSON-Datei enthält die tatsächlich optimierten Heuristikgewichte "
-                       "mit ihrer Herkunft, keine neuronalen Netzgewichte.")
-            if state.get("artifact_directory"):
-                st.success("Gewichte und vollständiger Bericht wurden auf diesem PC gespeichert.")
-                st.code(state["artifact_directory"], language=None)
-            st.caption("Der gemeinsame Vergleich unten übernimmt diese Gewichte direkt; "
-                       "ein erneutes Hochladen der gerade berechneten JSON-Datei ist nicht nötig.")
-            st.download_button(
-                "Optimierte Gewichte speichern (JSON)",
-                data=json.dumps(saved_weights, ensure_ascii=False, indent=2, allow_nan=False),
-                file_name=f"heuristic_weights_{selected_model_path.stem}.json",
-                mime="application/json", key="optimization_weights_download",
-            )
-            st.download_button(
-                "Optimierungsergebnisse speichern (JSON)",
-                data=json.dumps(saved_results, ensure_ascii=False, indent=2, allow_nan=False),
-                file_name=f"heuristic_results_{selected_model_path.stem}.json",
-                mime="application/json", key="optimization_results_download",
-            )
     elif not state["running"] and not state["error"]:
-        cached_weights, cached_path = factory_catalog.reuse_saved_weights(
+        cached_weights, _ = factory_catalog.reuse_saved_weights(
             selected_model_path, project_root=root, global_weights=global_weights)
         if cached_weights is not None:
-            st.success("Passende gespeicherte Heuristikgewichte wurden wiedergefunden.")
-            st.write("Gespeicherte Heuristikgewichte", cached_weights["best_weights"])
-            st.caption(f"Datei: {cached_path}. Diese Gewichte werden für die weiteren Schritte wiederverwendet.")
-            st.download_button("Gespeicherte Heuristikgewichte (JSON)",
-                               json.dumps(cached_weights, ensure_ascii=False, indent=2, allow_nan=False),
-                               file_name=f"heuristic_weights_{selected_model_path.stem}.json", mime="application/json",
-                               key="cached_optimization_weights_download")
-            cached_report = Path(cached_path).with_name("optimization_report.json")
-            if cached_report.is_file():
-                st.download_button("Gespeicherten Optimierungsbericht herunterladen (JSON)", cached_report.read_bytes(),
-                                   file_name=f"heuristic_results_{selected_model_path.stem}.json", mime="application/json",
-                                   key="cached_optimization_report_download")
+            st.success("Optimierte Heuristik bereit.")
         else:
-            st.info("Nach einer abgeschlossenen Optimierung erscheinen hier die Ergebnisse "
-                    "und die Downloads für Gewichte und vollständigen Bericht.")
+            st.info("Für diese Fabrik liegen noch keine passenden optimierten Heuristikgewichte vor.")
 
     st.header("3 · Passendes neuronales Netz")
     trained_model = render_training_stage(selected_model_path, optimization_state=state,

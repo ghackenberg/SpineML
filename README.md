@@ -4830,9 +4830,16 @@ So benutzt du die [Weboberfläche](sources/apps/web_app.py):
 
 4. **Steuerungen vergleichen:** Wenn Heuristikoptimierung und Netz fertig sind, kannst du Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz vergleichen.
 
-**Optimierung oder Netztraining darf zuerst kommen. Es läuft aber immer nur ein Auftrag gleichzeitig**, damit sie sich nicht die Rechenleistung wegnehmen.
+Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
 
-Die Fabrikauswahl allein startet nichts. Eine Berechnung beginnt erst, wenn du den entsprechenden Startknopf drückst.
+Zum Beispiel:
+
+1. Du wählst **Example 1** aus. Noch läuft keine Berechnung.
+2. Du klickst auf **„Gewichtsoptimierung starten“**. Währenddessen ist der Start des Netztrainings gesperrt.
+3. Sobald die Optimierung fertig ist, kannst du das Netztraining starten.
+4. Wenn beides fertig ist, kannst du den Steuerungsvergleich starten.
+
+**Du darfst auch zuerst das Netz trainieren und danach die Heuristik optimieren.** Nur gleichzeitig lässt die Weboberfläche diese Vorgänge nicht laufen.
 
 <a id="training-starten"></a>
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>

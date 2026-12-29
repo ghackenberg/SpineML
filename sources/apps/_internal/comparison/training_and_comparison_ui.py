@@ -665,25 +665,6 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.error(f"Diese Auswertung kann nicht gestartet werden: {error}")
         st.button("Steuerungsvergleich", key="control_comparison_start", disabled=True)
         return None
-    seeds = plan["test_seeds"]
-    st.caption("Das fertige Netz entscheidet deterministisch mit seiner gespeicherten Aktionsmaske. "
-               "Beim Vergleich wird nicht trainiert.")
-    with st.expander("Vergleichsbedingungen und Laufdetails"):
-        st.button("Laufstatus aktualisieren", key="control_comparison_refresh_jobs")
-        for warning in plan.get("warnings", []):
-            st.warning(warning)
-        context = plan.get("artifact_context", {})
-        weight_source = "Aktuelle Optimierung"
-        if weight_file:
-            weight_source = str(weight_file)
-        st.json({"Fertiges Netz": str(trained_model / "model.pt"),
-                 "Fabrik": plan.get("model_file"), "Test-Seeds": seeds,
-                 "Heuristikgewichte": weight_source,
-                 "Globale Bewertungsgewichte": context.get("global_weights"),
-                 "Zeitreferenzen": context.get("baseline_reference_values"),
-                 "Simulationszeitgrenze (h)": plan.get("simulated_time_limit_hours",
-                                                        context.get("environment", {}).get("max_simulation_time")),
-                 "CPU-Worker": cpu_workers, "CUDA-Worker": 1})
     if not weights_missing:
         st.caption(f"{plan['expected_runs']} Vergleichsläufe mit denselben Test-Seeds, Bewertungsgewichten "
                    "und Zeitgrenzen. Fortschritt und Ergebnisse erscheinen hier.")

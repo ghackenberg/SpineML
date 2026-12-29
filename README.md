@@ -3973,7 +3973,7 @@ Für das parallele Sammeln laufen mehrere Python-Prozesse. Ein solcher
 Prozess heißt hier **Worker**. Jeder Worker enthält eine eigene `SpineRLEnv`
 und führt darin eine Episode nach der anderen aus.
 
-`_EpisodeInfo` und `EpisodeSeedWrapper` sind **Zusatzschichten um deine
+`_EpisodeInfo` und `EpisodeSeedWrapper` sind **Zusatzschichten um die
 eigentliche RL-Umgebung `SpineRLEnv`**. Sie starten keine eigenen zusätzlichen
 Simulationen.
 
@@ -4374,7 +4374,7 @@ auf die globale Bewertung auswirken.
 
 ### 1. Referenzkosten bestimmen
 
-Vor dem Training berechnest du ohnehin die durchschnittlichen Globalkosten der heuristischen SPS:
+Vor dem Training werden die durchschnittlichen Globalkosten der heuristischen SPS berechnet:
 
 ```math
 \overline{K}_{\mathrm{Ref}} = \frac{1}{n}\sum_{i=1}^{n} K_{\mathrm{global},i}
@@ -4820,26 +4820,26 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
 ### 5. Trainieren, speichern und vergleichen
 
-So benutzt du die [Weboberfläche](sources/apps/web_app.py):
+Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 1. **Fabrik auswählen**, zum Beispiel Example 5.
 
 2. **Heuristik optimieren:** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
 
-3. **Netz verwenden oder trainieren:** Gibt es ein fertiges Netz, das zur ausgewählten Fabrik und ihren Einstellungen passt, wird es verwendet. Andernfalls kannst du ein neues Netz mit 1.000 Episoden trainieren.
+3. **Netz verwenden oder trainieren:** Gibt es ein fertiges Netz, das zur ausgewählten Fabrik und ihren Einstellungen passt, wird es verwendet. Andernfalls kann ein neues Netz mit 1.000 Episoden trainiert werden.
 
-4. **Steuerungen vergleichen:** Wenn Heuristikoptimierung und Netz fertig sind, kannst du Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz vergleichen.
+4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, können Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz verglichen werden.
 
 Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
 
 Zum Beispiel:
 
-1. Du wählst **Example 1** aus. Noch läuft keine Berechnung.
-2. Du klickst auf **„Gewichtsoptimierung starten“**. Währenddessen ist der Start des Netztrainings gesperrt.
-3. Sobald die Optimierung fertig ist, kannst du das Netztraining starten.
-4. Wenn beides fertig ist, kannst du den Steuerungsvergleich starten.
+1. Nach der Auswahl von **Example 1** läuft noch keine Berechnung.
+2. Ein Klick auf **„Gewichtsoptimierung starten“** startet die Optimierung. Währenddessen ist der Start des Netztrainings gesperrt.
+3. Sobald die Optimierung fertig ist, kann das Netztraining gestartet werden.
+4. Sobald beides fertig ist, kann der Steuerungsvergleich gestartet werden.
 
-**Du darfst auch zuerst das Netz trainieren und danach die Heuristik optimieren.** Nur gleichzeitig lässt die Weboberfläche diese Vorgänge nicht laufen.
+**Die Reihenfolge von Netztraining und Heuristikoptimierung ist frei wählbar.** Die Weboberfläche lässt jedoch nur einen dieser Rechenvorgänge gleichzeitig zu.
 
 <a id="training-starten"></a>
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>
@@ -4848,7 +4848,7 @@ Zum Beispiel:
 
 1. **Voraussetzung prüfen:** Für das Netz wird eine NVIDIA-GPU mit funktionierendem CUDA benötigt. Die Fabriksimulation läuft auf der CPU. Das Netz läuft auf der GPU und wird nicht automatisch auf die CPU umgestellt.
 
-2. **Training starten:** Wähle die Fabrik und klicke auf **„Netz trainieren – 1.000 Episoden“**. Das Webtraining verwendet:
+2. **Training starten:** Nach der Fabrikauswahl startet ein Klick auf **„Netz trainieren – 1.000 Episoden“** das Training. Das Webtraining verwendet:
 
    - insgesamt **1.000 Episoden**;
    - höchstens **zwei parallele Simulations-Worker**;
@@ -4867,10 +4867,10 @@ Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden d
 
 **Während eines langen Trainings:**
 
-- **Web-Tab offen lassen:** Schließt du den letzten zugehörigen Tab, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
+- **Web-Tab:** Der letzte zugehörige Tab muss während des Trainings offen bleiben. Wird er geschlossen, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
 - **Standby verhindern:** Der Rechner muss während des Trainings eingeschaltet bleiben.
 - **Kontrolliert beenden:** `Strg+C` im Starter-Terminal beendet die Websitzung und ihre Aufträge. Der letzte vollständig gespeicherte Trainingsstand bleibt erhalten.
-- **Umgebung nicht verändern:** Während des Trainings keine Pakete austauschen und keinen zweiten Trainer im selben Laufordner starten.
+- **Laufumgebung:** Während des Trainings müssen die installierten Pakete unverändert bleiben. Im selben Laufordner darf kein zweiter Trainer gestartet werden.
 
 Startbefehl und Verhalten des Webstarters stehen unter [Optimierung mit Webinterface](#optimierung-mit-webinterface).
 
@@ -4891,7 +4891,7 @@ model.pt     → trainierter Actor für die Aktionsauswahl
 trained_models/monte-carlo/mc_masked_baseline_1000/
 ```
 
-Bei einem neuen Training legt die Weboberfläche automatisch eigene Ordner für Netzdateien, Sicherungen und Protokolle an. Für die Verwendung des mitgelieferten Netzes brauchst du diese Ordner nicht.
+Bei einem neuen Training legt die Weboberfläche automatisch eigene Ordner für Netzdateien, Sicherungen und Protokolle an. Für die Verwendung des mitgelieferten Netzes sind diese Ordner nicht erforderlich.
 
 Im jeweiligen Netzordner stehen diese Dateien:
 
@@ -4918,7 +4918,7 @@ Beim Laden prüft das Programm, ob Fabrik, Eingabeformat und Netzgrößen passen
 
 1. **Alten Trainer beenden.** Seine Worker dürfen nicht mehr laufen.
 2. **Den gesamten Laufordner behalten.** `manifest.json` und `training_checkpoint.pt` müssen zum selben Lauf gehören. Bei Webtrainings werden auch `episodes.jsonl` und `collections.jsonl` benötigt.
-3. **Den Lauf mit `--resume` fortsetzen.** Ersetze den Beispielpfad `rl_runs/training/mein_lauf` durch deinen tatsächlichen Trainingsordner:
+3. **Den Lauf mit `--resume` fortsetzen.** Der Beispielpfad `rl_runs/training/mein_lauf` ist durch den tatsächlichen Trainingsordner zu ersetzen:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume rl_runs/training/mein_lauf
@@ -4995,7 +4995,7 @@ Abschlussquote, fertige Jobs und Zeitlimits bleiben zusätzlich sichtbar. Jeder 
 
 ##### Optional: den Vergleich im Terminal starten
 
-Dieser interne Befehl lädt das gespeicherte Netz und vergleicht es standardmäßig deterministisch mit Zufallssteuerung und Standardheuristik. Er startet kein Training. Ersetze den Beispielpfad durch deinen Trainingsordner:
+Dieser interne Befehl lädt das gespeicherte Netz und vergleicht es standardmäßig deterministisch mit Zufallssteuerung und Standardheuristik. Er startet kein Training. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir rl_runs/training/mein_lauf --output rl_runs/comparison/mein_vergleich.json

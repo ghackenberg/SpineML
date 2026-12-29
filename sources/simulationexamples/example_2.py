@@ -6,7 +6,7 @@ from SpineML import (
 )
 
 EXAMPLE_TITLE = "Verteilte Zweikorridor-Fabrik"
-EXAMPLE_DESCRIPTION = "Zwei Seitenkorridore, vier Maschinen, zwei Endprodukte und acht Jobs."
+EXAMPLE_DESCRIPTION = "Zwei Seitenkorridore, acht Maschinen, zwei Endprodukte und acht Jobs."
 
 basic = MachineType("EX2 Grundbearbeitung")
 finishing = MachineType("EX2 Endbearbeitung")
@@ -48,6 +48,16 @@ Machine("EX2 Ferne Grundmaschine", basic, far, False, 3, 2,
         tool_types=[rough_tool], defect_probability=0.0)
 # A und B benötigen verschiedene Endwerkzeuge; die Reihenfolge beeinflusst Rüstzeiten.
 Machine("EX2 Ferne Endmaschine", finishing, far, True, 3, 2,
+        tool_types=[finish_tool, finish_tool_b], defect_probability=0.0)
+
+# Eine zweite Maschine je Typ und Korridor bietet weitere Ausweichmöglichkeiten.
+Machine("EX2 Zweite nahe Grundmaschine", basic, near, True, 3, 2,
+        tool_types=[rough_tool], defect_probability=0.0)
+Machine("EX2 Zweite nahe Endmaschine", finishing, near, False, 3, 2,
+        tool_types=[finish_tool, finish_tool_b], defect_probability=0.0)
+Machine("EX2 Zweite ferne Grundmaschine", basic, far, False, 3, 2,
+        tool_types=[rough_tool], defect_probability=0.0)
+Machine("EX2 Zweite ferne Endmaschine", finishing, far, True, 3, 2,
         tool_types=[finish_tool, finish_tool_b], defect_probability=0.0)
 
 if __name__ == "__main__":

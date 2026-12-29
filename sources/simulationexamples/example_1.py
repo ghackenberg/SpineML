@@ -7,8 +7,8 @@ from SpineML import (
 
 EXAMPLE_TITLE = "Kompakte Spine-Fabrik"
 EXAMPLE_DESCRIPTION = (
-    "Ein Seitenkorridor, zwei Bearbeitungsalternativen und sieben Jobs "
-    "mit unterschiedlichen Fristen."
+    "Ein Seitenkorridor, vier Maschinen, zwei Bearbeitungsalternativen "
+    "und sieben Jobs mit unterschiedlichen Fristen."
 )
 
 basic = MachineType("EX1 Grundbearbeitung")
@@ -28,10 +28,15 @@ Order("EX1 Eilauftrag", 3, 4, 50, finished, scenario)
 
 layout = Layout("EX1 Kompakte Spine", 1, 1, 8)
 corridor = Corridor("EX1 Seitenkorridor", 3, 1, 1, layout)
-# Beide Maschinen teilen einen Arm; die zweite liegt weiter vom Korridorlager weg.
+# Links teilen zwei Maschinen einen Arm; die schnelle Maschine liegt weiter hinten.
 Machine("EX1 Nahmaschine", basic, corridor, True, 2, 1,
         tool_types=[tool], defect_probability=0.0)
 Machine("EX1 Schnellmaschine", precision, corridor, True, 2, 1,
+        tool_types=[tool], defect_probability=0.0)
+# Rechts gibt es dieselben Alternativen mit einem eigenen Roboterarm.
+Machine("EX1 Rechte Nahmaschine", basic, corridor, False, 2, 1,
+        tool_types=[tool], defect_probability=0.0)
+Machine("EX1 Rechte Schnellmaschine", precision, corridor, False, 2, 1,
         tool_types=[tool], defect_probability=0.0)
 
 if __name__ == "__main__":

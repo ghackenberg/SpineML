@@ -553,7 +553,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
                 model_file, project_root=root, global_weights=global_weights)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Die Startbedingungen konnten nicht geprüft werden: {error}")
-        st.button("Steuerungsvergleich", key="control_comparison_start", disabled=True)
+        st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
         return None
     blocked = []
     for job in jobs:
@@ -597,7 +597,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
     if optimization_running or weights_missing or trained_model is None or trainings:
         st.caption("Der Steuerungsvergleich wird erst freigegeben, wenn die Heuristikoptimierung "
                    "abgeschlossen und ein passendes fertiges Netz vorhanden ist.")
-        st.button("Steuerungsvergleich", key="control_comparison_start", disabled=True)
+        st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
         return None
     selected_models = [trained_model]
     modes = ("deterministic",)
@@ -611,7 +611,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         plan = comparison_controller.build_comparison_plan(selected_models, **options)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Diese Auswertung kann nicht gestartet werden: {error}")
-        st.button("Steuerungsvergleich", key="control_comparison_start", disabled=True)
+        st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
         return None
     if not weights_missing:
         st.caption(f"{plan['expected_runs']} Vergleichsläufe mit denselben Test-Seeds, Bewertungsgewichten "

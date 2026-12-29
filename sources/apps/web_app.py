@@ -671,6 +671,7 @@ def _streamlit_app():
     elapsed_display = st.empty()
     st.button(
         "Gewichtsoptimierung starten",
+        type="primary",
         disabled=state["running"] or training_busy or comparison_busy,
         on_click=_start_optimization,
         args=(state, str(selected_model_path)),

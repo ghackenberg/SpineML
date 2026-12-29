@@ -23,8 +23,8 @@ Die [Trainingsanleitung](#installation-und-start) beschreibt den Start mit neuen
 
 Das aktuelle [Monte-Carlo-Modell mit 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000)
 ist bereits für `example_5.py` trainiert und wird dort wiederverwendet.
-Für eine ausgewählte Fabrik ohne passendes fertiges Netz kann der Nutzer in
-derselben Oberfläche ausdrücklich ein neues 1.000-Episoden-Training starten.
+In derselben Oberfläche kann ausdrücklich ein neues 1.000-Episoden-Training
+gestartet werden, auch wenn bereits ein passendes Netz vorhanden ist.
 Ein Fabrikwechsel allein startet kein Training.
 
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
@@ -4825,7 +4825,7 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 2. **Heuristik optimieren:** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
 
-3. **Netz verwenden oder trainieren:** Gibt es ein fertiges Netz, das zur ausgewählten Fabrik und ihren Einstellungen passt, wird es verwendet. Andernfalls kann ein neues Netz mit 1.000 Episoden trainiert werden.
+3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Über den Trainingsknopf kann auch ein neues Netz mit 1.000 Episoden trainiert werden. Das vorhandene Netz bleibt erhalten.
 
 4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, können Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz verglichen werden.
 
@@ -4855,6 +4855,8 @@ Zum Beispiel:
    - Minibatchgröße **`64`**.
 
    Gamma, Lernbaseline und Wartemaske werden wie im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung) verwendet. Die [Belohnung und Seeds](#reward-und-episodenende) bleiben für den Lauf fest.
+
+   Ist bereits ein passendes Netz vorhanden, heißt der Knopf **„Neues Netz trainieren – 1.000 Episoden“**. Das neue Netz wird separat gespeichert. Erst nach erfolgreichem Abschluss wird es für weitere Vergleiche verwendet; bis dahin bleibt das bisherige Netz verfügbar.
 
 3. **Fortschritt beobachten:** Die Weboberfläche zeigt die Episodenzahl, Prüfungen und Protokolle. Alle 100 Episoden wird der Netzstand auf den Entwicklungs-Seeds geprüft und zusätzlich gespeichert. Aus diesen Prüfläufen wird nicht gelernt.
 

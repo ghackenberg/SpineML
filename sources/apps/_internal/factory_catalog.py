@@ -126,10 +126,17 @@ def reuse_saved_weights(model_file, *, project_root=None, global_weights=None):
     return None, None
 
 
-def _saved_model_order(path):
+def _saved_model_order(path, root):
     priority = 1
     if path.parent.name == "mc_masked_baseline_1000":
         priority = 0
+    if path.parent.parent == root / "rl_runs/training":
+        try:
+            job = _read_json(root / "rl_runs/training_jobs" / path.parent.name / "execution.json")
+            if job.get("controller") == "web_training" and job.get("status") == "finished":
+                priority = -1
+        except (OSError, UnicodeError, ValueError, TypeError):
+            pass
     newest_first = -path.stat().st_mtime
     return priority, newest_first, str(path)
 
@@ -139,7 +146,11 @@ def _manifest_paths(root):
     paths.extend((root / "rl_runs/training").glob("**/manifest.json"))
     paths.extend((root / "rl_runs").glob("*/manifest.json"))
     paths = list(set(paths))
-    paths.sort(key=_saved_model_order)
+
+    def model_order(path):
+        return _saved_model_order(path, root)
+
+    paths.sort(key=model_order)
     return paths
 
 

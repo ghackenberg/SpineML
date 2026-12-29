@@ -325,10 +325,13 @@ def _launch_console(plan, directory):
 
 
 def start_training(model_file, *, project_root=None, workers=2,
-                   optimization_provenance=None, global_weights=None, show_console=True):
+                   optimization_provenance=None, global_weights=None, show_console=True,
+                   allow_retraining=False):
     """Create exactly one fresh training job on an explicit UI button click."""
     if type(show_console) is not bool:
         raise ValueError("show_console muss True oder False sein.")
+    if type(allow_retraining) is not bool:
+        raise ValueError("allow_retraining muss True oder False sein.")
     plan = build_training_plan(model_file, project_root=project_root, workers=workers)
     _validate_provenance(optimization_provenance, plan)
     plan["optimization_provenance"] = optimization_provenance
@@ -343,15 +346,15 @@ def start_training(model_file, *, project_root=None, workers=2,
                     break
         if busy:
             raise TrainingBusyError("Es läuft bereits ein Training oder Vergleich, oder der Prozessstatus ist unklar.")
-        # A browser can still show an old start button after another job has
-        # finished. Recheck under the same lock used for all GPU job starts.
+        # Ein altes Browserfenster darf nicht versehentlich ein zweites Netz
+        # trainieren. Ein bewusst gewähltes neues Training bleibt möglich.
         from apps._internal.factory_catalog import find_trained_model
 
         # A finished network is reusable independently of the heuristic search.
         # Search/test-seed compatibility is checked when planning a comparison.
         finished_model = find_trained_model(plan["model_file"], project_root=root,
                                            global_weights=global_weights)
-        if finished_model is not None:
+        if finished_model is not None and not allow_retraining:
             raise TrainingBusyError(f"Ein passendes fertig trainiertes Netz ist bereits vorhanden: {finished_model}. "
                                     "Dieses Netz verwenden; kein neues 1.000er-Training gestartet.")
         stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(plan["model_file"]).stem)[:50]

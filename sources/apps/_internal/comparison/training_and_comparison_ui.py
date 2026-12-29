@@ -182,33 +182,38 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
             continue
         matching.append(job)
     if trained_model is not None:
-        st.success("Passendes Netz bereits trainiert – dieser Trainingsschritt wird übersprungen.")
-        st.caption(f"Verwendet wird der geprüfte gespeicherte Netzstand für {Path(model_file).name}; kein zusätzliches Training.")
+        st.success("Passendes trainiertes Netz vorhanden.")
+        st.caption("Das vorhandene Netz kann direkt verwendet werden. Ein neues Training ist optional; "
+                   "das bisherige Netz bleibt erhalten.")
         with st.expander("Gespeichertes neuronales Netz"):
             st.code(str(Path(trained_model) / "model.pt"), language=None)
     else:
         st.info("Für diese Fabrikkonfiguration und Bewertungsgrundlage ist noch kein passendes fertiges Netz vorhanden.")
-        optimization_running = bool(optimization_state and optimization_state.get("running"))
-        st.caption("Das Netztraining ist unabhängig von der Heuristikoptimierung. "
-                   "Du kannst die Reihenfolge frei wählen; zur Schonung der Rechenressourcen läuft nur eine Aufgabe gleichzeitig.")
-        if optimization_running:
-            st.info("Die Heuristikoptimierung läuft. Das Netztraining ist bis zu ihrem Ende gesperrt.")
-        if busy:
-            st.warning("Ein Training läuft bereits oder sein Prozessstatus ist unklar. Kein zweiter Start.")
-        st.caption("Der Start trainiert ein neues Monte-Carlo-Netz mit insgesamt 1.000 Episoden. "
-                   "Der Lauf kann viele Stunden dauern. Fortschritt erscheint hier und in einem separaten CMD-Protokollfenster.")
-        if st.button("Netz trainieren – 1.000 Episoden", key="training_stage_start", type="primary",
-                     disabled=optimization_running or busy or comparison_busy):
-            try:
-                launched = training_controller.start_training(
-                    model_file, project_root=root, workers=min(2, max(1, int(cpu_workers))),
-                    optimization_provenance=None, global_weights=global_weights, show_console=True)
-                st.session_state["training_stage_job_directory"] = launched["directory"]
-                st.session_state["training_stage_last_status_" + str(launched["directory"])] = launched.get("status", "starting")
-            except (OSError, ValueError, TypeError, RuntimeError) as error:
-                st.error(f"Training nicht gestartet: {error}")
-            else:
-                st.rerun()
+    optimization_running = bool(optimization_state and optimization_state.get("running"))
+    if optimization_running:
+        st.info("Die Heuristikoptimierung läuft. Das Netztraining ist bis zu ihrem Ende gesperrt.")
+    if busy:
+        st.warning("Ein Training läuft bereits oder sein Prozessstatus ist unklar. Kein zweiter Start.")
+    if comparison_busy:
+        st.info("Der Steuerungsvergleich läuft. Das Netztraining ist bis zu seinem Ende gesperrt.")
+    st.caption("Der Start trainiert ein neues Monte-Carlo-Netz mit insgesamt 1.000 Episoden und speichert es separat. "
+               "Der Lauf kann viele Stunden dauern. Fortschritt erscheint hier und in einem separaten CMD-Protokollfenster.")
+    button_label = "Netz trainieren – 1.000 Episoden"
+    if trained_model is not None:
+        button_label = "Neues Netz trainieren – 1.000 Episoden"
+    if st.button(button_label, key="training_stage_start", type="primary",
+                 disabled=optimization_running or busy or comparison_busy):
+        try:
+            launched = training_controller.start_training(
+                model_file, project_root=root, workers=min(2, max(1, int(cpu_workers))),
+                optimization_provenance=None, global_weights=global_weights, show_console=True,
+                allow_retraining=trained_model is not None)
+            st.session_state["training_stage_job_directory"] = launched["directory"]
+            st.session_state["training_stage_last_status_" + str(launched["directory"])] = launched.get("status", "starting")
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Training nicht gestartet: {error}")
+        else:
+            st.rerun()
     if matching:
         directory = matching[0].get('directory')
     else:

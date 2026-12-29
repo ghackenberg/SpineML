@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 from pathlib import Path
 import sys
@@ -410,12 +410,10 @@ def _live_details(report, report_path, st):
 
 def _render_report(report_path, st, pd):
     st.button("Jetzt aktualisieren")
-    st.caption(f"Berichtsdatei: {report_path}")
     try:
         raw = report_path.read_bytes()
         report = json.loads(raw.decode("utf-8-sig"))
         view = build_comparison_view(report)
-        modified = datetime.fromtimestamp(report_path.stat().st_mtime, timezone.utc).astimezone()
     except FileNotFoundError:
         st.info("Die Auswertung hat noch keine Berichtsdatei geschrieben. Später aktualisieren.")
         st.stop()
@@ -437,20 +435,9 @@ def _render_report(report_path, st, pd):
     st.subheader(title)
     mode_name, mode_code, mode_file = _selection_mode(report)
     st.markdown(f"**Netz-Auswahlmodus: {mode_name}**")
-    if mode_code == "deterministic":
-        st.caption("Das Netz wählt immer den gültigen Kandidaten mit der höchsten Wahrscheinlichkeit. "
-                   "Die Netzauswahl benötigt keinen Policy-Zufall; die Simulation bleibt zufallsbehaftet.")
-    elif mode_code == "stochastic":
-        st.caption("Das Netz zieht Aktionen aus seinen gelernten Wahrscheinlichkeiten. "
-                   "Die Policy-Seeds machen diese Ziehungsfolgen wiederholbar.")
-    st.caption("Alle Tabellen und Diagramme darunter gehören zu diesem gemeinsamen Bericht. "
-               "Unterschiedliche Netze und Auswahlmodi stehen in getrennten Zeilen und werden nicht vermischt.")
-    if isinstance(report.get("checkpoint"), str):
-        st.caption(f"Gespeichertes Netz: {report['checkpoint']}")
-    st.caption(f"Letzte Dateiänderung: {modified:%d.%m.%Y %H:%M:%S %Z}. "
-               "Der Status stammt aus der Datei; die Seite überprüft keinen laufenden Prozess.")
-    progress = view["recorded_runs"] / view["expected_runs"]
-    st.progress(progress, text=f"{view['recorded_runs']} von {view['expected_runs']} Simulationen erfasst")
+    if view["status"] == "in_progress" and not interrupted:
+        progress = view["recorded_runs"] / view["expected_runs"]
+        st.progress(progress, text=f"{view['recorded_runs']} von {view['expected_runs']} Simulationen erfasst")
     first, second, third = st.columns(3)
     first.metric("Regulär beendete Simulationen", view["completed_runs"])
     second.metric("Simulationen mit Zeitlimit", view["truncated_runs"])

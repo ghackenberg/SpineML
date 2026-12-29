@@ -311,6 +311,9 @@ def _live_details(report, report_path, st):
                                    progress=progress_data)
     else:
         live = build_live_progress(report, log_text, execution=execution, log_mtime=log_mtime)
+    if (report.get("status") == "finished" and not report.get("interrupted")
+            and live.get("status") not in ("failed", "incomplete")):
+        return
     st.subheader("Aktueller Testlauf")
     if report.get("format_version") == 2:
         active = live.get("active_cases", [])
@@ -463,40 +466,8 @@ def _render_report(report_path, st, pd):
                            "Für sie wird kein Kostenmittelwert aus den übrigen Läufen gebildet.")
                 break
 
-    st.subheader("Welche Läufe gehören zum Vergleich?")
     seeds = view["test_seeds"]
     st.write(f"Simulations-Seeds: {', '.join(map(str, seeds))}.")
-    if view["policy_seeds"] is not None:
-        draws = len(view["policy_seeds"])
-        if report.get('format_version') == 2:
-            subject = 'Jeder stochastische Netzmodus'
-        else:
-            subject = 'Monte Carlo'
-        st.write(f"{subject} wird je Simulations-Seed mit {draws} Aktions-Zufallsfolgen "
-                 f"ausgeführt (Policy-Seeds: {', '.join(map(str, view['policy_seeds']))}). "
-                 "Zuerst werden diese Wiederholungen je Simulations-Seed gemittelt, "
-                 "danach die Simulations-Seeds gleich gewichtet.")
-        st.caption(f"Das sind {len(seeds)} verschiedene Umweltfälle, nicht "
-                   f"{len(seeds) * draws} unabhängige Fabrikfälle. "
-                   "Random und Standardheuristik haben je eine Aktions-Zufallsfolge pro Umweltfall.")
-    st.caption("Random wählt zufällig unter Nicht-Warteaktionen; Warten ist nur die Ausweichaktion. "
-               "Reguläres Episodenende bedeutet nicht automatisch, dass alle Produkte intakt sind.")
-    context = report.get("artifact_context", {})
-    limit = context.get("environment", {}).get("max_simulation_time")
-    if limit is not None:
-        st.caption(f"Gemeinsame Grenze: {limit:g} simulierte Stunden je Episode. "
-                   "Kostenbewertung und Referenzwerte stammen unverändert aus dem Trainingskontext.")
-    if report.get("format_version") == 2:
-        with st.expander("Gemeinsame Vergleichsbedingungen und eingesetzte Steuerungen"):
-            st.json({"Fabrik": report.get("model_file", context.get("model_file")),
-                     "Test-Seeds": seeds, "Globale Bewertungsgewichte": context.get("global_weights"),
-                     "Zeitreferenzen": context.get("baseline_reference_values"),
-                     "Kostenformat": report.get("cost_version", context.get("environment", {}).get("cost_version", "legacy")),
-                     "Simulationszeitgrenze": limit, "Steuerungen": report.get("controllers"),
-                     "Optimierte Heuristik": report.get("optimized_weights_source")})
-        st.caption("Gemeinsames Kostenformat: " + str(report.get("cost_version") or
-                   context.get("environment", {}).get("cost_version", "legacy")) +
-                   ". Es gilt unverändert für alle Steuerungen; es werden keine Ranglisten aus alten Berichten vermischt.")
 
     def frame(rows, columns=None):
         value = pd.DataFrame(rows)

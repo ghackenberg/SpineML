@@ -12,7 +12,7 @@ SOURCES_DIRECTORY = Path(__file__).resolve().parents[3]
 if str(SOURCES_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
-from apps._internal.comparison.comparison_report import build_comparison_view, records_csv
+from apps._internal.comparison.comparison_report import build_comparison_view
 from apps._internal.comparison.comparison_progress import build_live_progress, read_log_tail
 
 
@@ -420,7 +420,7 @@ def _render_report(report_path, st, pd):
     else:
         title = STATUS[view["status"]]
     st.subheader(title)
-    mode_name, mode_code, mode_file = _selection_mode(report)
+    mode_name = _selection_mode(report)[0]
     st.markdown(f"**Netz-Auswahlmodus: {mode_name}**")
     if view["status"] == "in_progress" and not interrupted:
         progress = view["recorded_runs"] / view["expected_runs"]
@@ -523,22 +523,6 @@ def _render_report(report_path, st, pd):
     else:
         st.caption("Ein Seed-Mittel erscheint nur, wenn alle zugehörigen Wiederholungen regulär beendet sind. "
                    "Teilweise verfügbare Seed-Ergebnisse sind Diagnosewerte, kein Gesamtranking.")
-
-    st.subheader("Ergebnisse herunterladen")
-    st.download_button("Originalbericht (JSON)", raw, file_name=f"evaluation_{mode_file}.json",
-                       mime="application/json")
-    for name, rows in (("gesamtvergleich", view["policies"]), ("je_seed", view["per_seed"]),
-                       ("einzellaeufe", view["runs"])):
-        exported = []
-        for row in rows:
-            exported_row = dict(row)
-            exported_row["nn_selection_mode"] = mode_code
-            if "statistics_valid" in row:
-                exported_row["statistics_reason"] = _statistics_reason(row, statistics_status)
-            exported.append(exported_row)
-        st.download_button(f"{name.replace('_', ' ').capitalize()} (CSV)",
-                           records_csv(exported).encode("utf-8-sig"), file_name=f"{name}_{mode_file}.csv",
-                           mime="text/csv", key=f"download_{name}")
 
 
 def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_workers=2,

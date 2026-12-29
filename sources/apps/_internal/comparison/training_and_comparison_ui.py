@@ -38,7 +38,6 @@ LABELS = {
 }
 STATUS = {"in_progress": "Auswertung läuft laut Bericht", "failed": "Auswertung fehlgeschlagen",
           "finished": "Auswertung beendet"}
-MANUAL_REPORT = "__manual_report_path__"
 
 
 def _automatic_optimization_weights(root, model_file, state=None, global_weights=None):
@@ -243,20 +242,6 @@ def _selection_mode(report):
     return "Nicht angegeben", "unspecified", "auswahlmodus_unbekannt"
 
 
-def _report_option_label(value: str) -> str:
-    if value == MANUAL_REPORT:
-        return "Anderen Berichtspfad eingeben …"
-    path = Path(value)
-    try:
-        report = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(report, dict):
-            raise ValueError("Kein Berichtsobjekt")
-        mode = _selection_mode(report)[0]
-    except (OSError, UnicodeError, ValueError):
-        mode = "Bericht noch nicht lesbar"
-    return f"{mode} · {path.parent.name}"
-
-
 def _statistics_reason(row, status):
     """Explain absent statistics without changing any result or averaging rule."""
     if row.get("statistics_valid"):
@@ -412,7 +397,6 @@ def _live_details(report, report_path, st):
 
 
 def _render_report(report_path, st, pd):
-    st.button("Jetzt aktualisieren")
     try:
         raw = report_path.read_bytes()
         report = json.loads(raw.decode("utf-8-sig"))
@@ -586,6 +570,10 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
     for job in jobs:
         if job.get("blocks_start"):
             blocked.append(job)
+    was_blocked = st.session_state.get("control_comparison_was_blocked", False)
+    st.session_state["control_comparison_was_blocked"] = bool(blocked)
+    if was_blocked != bool(blocked):
+        st.rerun()
     if blocked:
         for job in blocked:
             if job.get("status") == "active":
@@ -649,7 +637,6 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         else:
             report = Path(launched["report_file"])
             st.session_state["control_comparison_new_report_path"] = str(report)
-            st.session_state["control_comparison_saved_report"] = str(report)
             st.session_state["control_comparison_started_notice"] = str(report.parent.name)
             st.rerun()
     notice = st.session_state.pop("control_comparison_started_notice", None)
@@ -664,62 +651,45 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
 
 def render_control_comparison(report_path: Path | None = None, *, model_file=None, optimization_state=None,
                               cpu_workers=2, trained_model=None, global_weights=None):
-    """One interface: launches only on explicit click, never on report selection."""
+    """Aktualisiert den Vergleich automatisch; neue Läufe starten nur per Klick."""
     import pandas as pd
     import streamlit as st
     from apps._internal import factory_catalog
 
-    if trained_model is None and model_file is not None:
-        try:
-            trained_model = factory_catalog.find_trained_model(
-                model_file, project_root=SOURCES_DIRECTORY.parent,
-                global_weights=global_weights)
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.warning(f"Das passende Netz konnte noch nicht zugeordnet werden: {error}")
-    new_report = _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
-                                        cpu_workers=cpu_workers, trained_model=trained_model,
-                                        global_weights=global_weights)
-    history = _matching_report_paths(trained_model, model_file=model_file)
-    requested = new_report or report_path
-    if requested and (not requested.exists() or _belongs_to_model(requested, trained_model, model_file=model_file)):
-        supplied = requested.resolve()
-    elif history:
-        supplied = history[0]
-    else:
-        factory_name = "selected_factory"
-        if model_file:
-            factory_name = Path(model_file).stem
-        supplied = SOURCES_DIRECTORY.parent / "rl_runs/comparison" / factory_name / "evaluation.json"
-    with st.expander("Gespeicherte Vergleiche für die ausgewählte Fabrik", expanded=False):
-        options = []
-        seen_paths = set()
-        for path in [supplied] + history:
-            if path not in seen_paths:
-                options.append(str(path))
-                seen_paths.add(path)
-        if st.session_state.get("control_comparison_saved_report") not in options:
-            st.session_state["control_comparison_saved_report"] = str(supplied)
-        selected = st.selectbox("Gespeicherte Auswertung", options=options,
-                                index=None, format_func=_report_option_label,
-                                key="control_comparison_saved_report")
-        st.button("Berichtsliste aktualisieren", key="control_comparison_refresh_list")
-        selected_path = Path(selected)
-    automatic = st.toggle("Automatisch alle 5 Sekunden aktualisieren", value=True,
-                          key="control_comparison_auto_refresh")
-
-    refresh_interval = None
-    if automatic:
-        refresh_interval = 5
-
-    @st.fragment(run_every=refresh_interval)
-    def results(path):
-        if not path.exists():
+    @st.fragment(run_every=5)
+    def results():
+        current_model = trained_model
+        if current_model is None and model_file is not None:
+            try:
+                current_model = factory_catalog.find_trained_model(
+                    model_file, project_root=SOURCES_DIRECTORY.parent,
+                    global_weights=global_weights)
+            except (OSError, ValueError, TypeError, RuntimeError) as error:
+                st.warning(f"Das passende Netz konnte noch nicht zugeordnet werden: {error}")
+        new_report = _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
+                                            cpu_workers=cpu_workers, trained_model=current_model,
+                                            global_weights=global_weights)
+        history = _matching_report_paths(current_model, model_file=model_file)
+        if new_report:
+            selected_path = new_report.resolve()
+            if selected_path.exists() and _belongs_to_model(selected_path, current_model, model_file=model_file) and history:
+                selected_path = history[0]
+        elif report_path and (not report_path.exists() or _belongs_to_model(report_path, current_model, model_file=model_file)):
+            selected_path = report_path.resolve()
+        elif history:
+            selected_path = history[0]
+        else:
+            factory_name = "selected_factory"
+            if model_file:
+                factory_name = Path(model_file).stem
+            selected_path = SOURCES_DIRECTORY.parent / "rl_runs/comparison" / factory_name / "evaluation.json"
+        if not selected_path.exists():
             st.info("Noch kein passender Steuerungsvergleich gestartet. "
                     "Nach Gewichtsoptimierung und Netzprüfung auf ‚Steuerungsvergleich‘ klicken.")
             return
-        if not _belongs_to_model(path, trained_model, model_file=model_file):
+        if not _belongs_to_model(selected_path, current_model, model_file=model_file):
             st.warning("Dieser Bericht gehört nicht zur ausgewählten Fabrik und ihrem geprüften Netz und wird hier nicht angezeigt.")
             return
-        _render_report(path, st, pd)
+        _render_report(selected_path, st, pd)
 
-    results(selected_path)
+    results()

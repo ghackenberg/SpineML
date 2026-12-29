@@ -19,7 +19,23 @@ _SETTINGS = (
     "evaluation_seeds", "seed", "max_simulation_time", "device", "batch_size",
     "learning_rate", "episodes_per_update", "gamma", "baseline_mode",
     "checkpoint_every",
+    "embedding_dim", "hidden_dim", "unfinished_job_weight", "time_limit_penalty", "development_seeds",
 )
+
+_SETTING_DEFAULTS = {
+    "embedding_dim": 32, "hidden_dim": 64, "unfinished_job_weight": 20.0,
+    "time_limit_penalty": 30.0, "development_seeds": [41, 42], "mask_wait": False,
+}
+
+
+def normalized_training_settings(settings):
+    """Ergänzt neue Standards in einer Kopie; signierte alte Manifeste bleiben unverändert."""
+    values = dict(settings)
+    for name, value in _SETTING_DEFAULTS.items():
+        if isinstance(value, list):
+            value = list(value)
+        values.setdefault(name, value)
+    return values
 
 
 def has_run_data(directory):
@@ -94,8 +110,8 @@ def read_resume_manifest(directory):
         raise ValueError("Lernverfahren und gespeicherte Trainingseinstellungen widersprechen sich.")
     gamma = settings.get("gamma", 1.0)
     if (isinstance(gamma, bool) or not isinstance(gamma, (int, float))
-            or not math.isfinite(gamma) or not 0 < gamma <= 1):
-        raise ValueError("Das gespeicherte gamma muss größer als 0 und höchstens 1 sein.")
+            or not math.isfinite(gamma) or not 0 <= gamma <= 1):
+        raise ValueError("Das gespeicherte gamma muss zwischen 0 und 1 liegen.")
     hyperparameters = manifest.get("hyperparameters", {})
     if (isinstance(hyperparameters, dict) and "gamma" in hyperparameters
             and hyperparameters["gamma"] != gamma):
@@ -103,13 +119,19 @@ def read_resume_manifest(directory):
     baseline_mode = settings.get("baseline_mode", "none")
     if baseline_mode not in ("none", "past-episode-mean", "past-total-return"):
         raise ValueError("Der gespeicherte Return-Baseline-Modus ist nicht unterstützt.")
-    if baseline_mode != "none" and gamma != 1.0:
+    if baseline_mode == "past-episode-mean" and gamma != 1.0:
         raise ValueError("Die gespeicherte Return-Baseline past-episode-mean benötigt gamma=1.")
     for metadata in (hyperparameters, manifest.get("runtime", {})):
         if (isinstance(metadata, dict) and "baseline_mode" in metadata
                 and metadata["baseline_mode"] != baseline_mode):
             raise ValueError("Return-Baseline in Manifest und gespeicherten Trainingseinstellungen widersprechen sich.")
     validate_reward_configuration(settings, manifest.get("artifact_context", {}))
+    for name in ("embedding_dim", "hidden_dim"):
+        value = settings.get(name, _SETTING_DEFAULTS[name])
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"Die gespeicherte Einstellung {name} muss eine positive ganze Zahl sein.")
+        if name in manifest.get("policy_kwargs", {}) and manifest["policy_kwargs"][name] != value:
+            raise ValueError(f"Netzgröße {name} widerspricht den gespeicherten Trainingseinstellungen.")
     for metadata in (hyperparameters, manifest.get("runtime", {}), manifest):
         if not isinstance(metadata, dict):
             continue
@@ -137,6 +159,15 @@ def validate_reward_configuration(settings: Mapping, context: Mapping) -> None:
     reject_legacy_wait_penalty(environment)
     if settings.get("training_wait_weight") != environment.get("training_wait_weight"):
         raise ValueError("Inconsistent training wait weight")
+    for name, default in (("unfinished_job_weight", 20.0), ("time_limit_penalty", 30.0)):
+        value = settings.get(name, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{name} muss endlich und nichtnegativ sein.")
+        saved = environment.get(name, default)
+        if isinstance(saved, bool) or not isinstance(saved, (int, float)) or not math.isfinite(saved) or saved < 0:
+            raise ValueError(f"Der gespeicherte Kontext enthält keinen gültigen Wert für {name}.")
+        if value != saved:
+            raise ValueError(f"Reward-Einstellung {name} stimmt nicht mit dem gespeicherten Kontext überein.")
 
 
 def training_settings(args):
@@ -154,8 +185,7 @@ def training_settings(args):
         settings["development_every"] = args.development_every
     if getattr(args, "two_head", False):
         settings["two_head"] = True
-    if getattr(args, "mask_wait", False):
-        settings["mask_wait"] = True
+    settings["mask_wait"] = bool(getattr(args, "mask_wait", False))
     return settings
 
 
@@ -193,21 +223,38 @@ def validate_resumed_model(model, manifest, observation_space, action_space, net
         raise ValueError("Die Trainingssicherung widerspricht der gespeicherten Einstellung 'gamma'.")
     if getattr(model, "baseline_mode", "none") != manifest["training_settings"].get("baseline_mode", "none"):
         raise ValueError("Die Trainingssicherung widerspricht der gespeicherten Einstellung 'baseline_mode'.")
+    for name in ("embedding_dim", "hidden_dim"):
+        if getattr(model.policy, name) != manifest["training_settings"].get(name, _SETTING_DEFAULTS[name]):
+            raise ValueError(f"Die Trainingssicherung widerspricht der gespeicherten Netzgröße {name!r}.")
 
 
 def checkpoint_callback(args, manifest):
     """Schreibt nur vollständige Sammlungen/Runden; eine alte Sicherung bleibt bis dahin gültig."""
     from SpineML.Control.RLPolicy.Shared.TrainingStateStorage import atomic_write
 
-    def save(model):
+    def save(model, *, force=False):
         completed = model.collections_completed
-        if (completed and completed % getattr(args, "checkpoint_every", 1)
+        if (not force and completed and completed % getattr(args, "checkpoint_every", 1)
                 and model.episodes_collected < args.episodes):
-            return
+            return False
         model.training_run_id = manifest["training_run_id"]
         model.training_signature = training_signature(manifest)
         path = checkpoint_path(args.output, manifest)
         atomic_write(path, model.save_training_checkpoint)
+        with path.open("rb") as stream:
+            checkpoint_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        progress = {
+            "episodes": int(model.episodes_collected), "collections": int(model.collections_completed),
+            "gradient_updates": int(model.gradient_updates), "checkpoint_file": path.name,
+            "training_run_id": manifest["training_run_id"], "training_signature": model.training_signature,
+            "checkpoint_sha256": checkpoint_sha256,
+        }
+
+        def write_progress(target):
+            target.write_text(json.dumps(progress, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+
+        atomic_write(Path(args.output) / "checkpoint_progress.json", write_progress)
         print(f"Trainingsstand gesichert: {model.episodes_collected}/{args.episodes} Episoden ({path.name}).", flush=True)
+        return True
 
     return save

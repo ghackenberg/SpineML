@@ -130,7 +130,7 @@ def _saved_model_order(path, root):
     priority = 1
     if path.parent.name == "mc_masked_baseline_1000":
         priority = 0
-    if path.parent.parent == root / "rl_runs/training":
+    if path.parent.parent in (root / "rl_runs/training", root / "trained_models/monte-carlo"):
         try:
             job = _read_json(root / "rl_runs/training_jobs" / path.parent.name / "execution.json")
             if job.get("controller") == "web_training" and job.get("status") == "finished":
@@ -154,9 +154,9 @@ def _manifest_paths(root):
     return paths
 
 
-def find_trained_model(model_file, *, project_root=None, optimization_provenance=None,
-                       global_weights=None):
-    """Findet ein vollständig trainiertes Netz für genau diese Fabrik und Bewertung."""
+def list_trained_models(model_file, *, project_root=None, optimization_provenance=None,
+                        global_weights=None):
+    """Findet alle vollständig trainierten Netze für diese Fabrik und Bewertung."""
     from apps._internal.comparison.comparison_jobs import build_evaluation_plan
     from SpineML.Control.RLPolicy.Shared.TrainingSetup import validate_training_context
 
@@ -168,7 +168,7 @@ def find_trained_model(model_file, *, project_root=None, optimization_provenance
     configuration = provenance.get("configuration") or {}
     expected_hash = configuration.get("model_sha256")
     if expected_hash is not None and not model_file_matches(factory, expected_hash):
-        return None
+        return []
 
     expected_weights = global_weights
     if expected_weights is None:
@@ -176,6 +176,7 @@ def find_trained_model(model_file, *, project_root=None, optimization_provenance
     search_seeds = set(configuration.get("seeds") or [])
     search_seeds.update(configuration.get("baseline_seeds") or [])
 
+    models = []
     for path in _manifest_paths(root):
         try:
             manifest = _read_json(path)
@@ -190,11 +191,13 @@ def find_trained_model(model_file, *, project_root=None, optimization_provenance
             report = _read_json(path.with_name("training_report.json"))
             # Erst der beendete Hintergrundauftrag bestätigt den Trainingsabschluss.
             job_status = root / "rl_runs/training_jobs" / path.parent.name / "execution.json"
-            if path.parent.parent == root / "rl_runs/training" and job_status.is_file():
+            if job_status.is_file():
                 execution = _read_json(job_status)
                 if execution.get("status") != "finished":
                     continue
                 if execution.get("inputs_unchanged") is False:
+                    continue
+                if execution.get("output_dir") and Path(execution["output_dir"]).resolve() != path.parent.resolve():
                     continue
 
             episodes = report.get("episodes")
@@ -212,7 +215,18 @@ def find_trained_model(model_file, *, project_root=None, optimization_provenance
             if Path(plan["checkpoint"]).stat().st_size == 0:
                 continue
             validate_training_context(context, factory)
-            return path.parent.resolve()
+            models.append(path.parent.resolve())
         except (OSError, UnicodeError, ValueError, TypeError, KeyError, ImportError):
             continue
+    return models
+
+
+def find_trained_model(model_file, *, project_root=None, optimization_provenance=None,
+                       global_weights=None):
+    """Liefert den bevorzugten passenden Netzstand; startet kein Training."""
+    models = list_trained_models(model_file, project_root=project_root,
+                                 optimization_provenance=optimization_provenance,
+                                 global_weights=global_weights)
+    if models:
+        return models[0]
     return None

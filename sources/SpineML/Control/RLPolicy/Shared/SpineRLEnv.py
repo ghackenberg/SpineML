@@ -89,6 +89,8 @@ class SpineRLEnv(gym.Env):
         include_debug_info: bool = True,
         cost_version: str = "production_v3",
         training_wait_weight: float | None = None,
+        unfinished_job_weight: float = 20.0,
+        time_limit_penalty: float = 30.0,
     ):
 
 
@@ -148,6 +150,11 @@ class SpineRLEnv(gym.Env):
         ):
             raise ValueError("training_wait_weight benötigt production_v3 und muss endlich und nichtnegativ sein.")
         self.training_wait_weight = training_wait_weight
+        for name, value in (("unfinished_job_weight", unfinished_job_weight), ("time_limit_penalty", time_limit_penalty)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} muss endlich und nichtnegativ sein.")
+        self.unfinished_job_weight = float(unfinished_job_weight)
+        self.time_limit_penalty = float(time_limit_penalty)
         self.cost_version = cost_version
         self.reward_model = RLReward(global_evaluation)
 
@@ -265,8 +272,10 @@ class SpineRLEnv(gym.Env):
             from SpineML.GlobalEvaluation.TotalCost import cost_reward
             params = (info["global_cost"], info["metrics"], terminated,
                       self.voluntary_wait_count, info["decision_count"])
-            _, base_reward = cost_reward(*params, 0)
-            info["training_cost"], reward = cost_reward(*params, weight)
+            coefficients = dict(unfinished_job_weight=self.unfinished_job_weight,
+                                time_limit_penalty=self.time_limit_penalty)
+            _, base_reward = cost_reward(*params, 0, **coefficients)
+            info["training_cost"], reward = cost_reward(*params, weight, **coefficients)
         self.episode_training_return += reward
         if (terminated or truncated) and getattr(self, "cost_version", "legacy") in ("completion_v2", "production_v3"):
             from SpineML.GlobalEvaluation.TotalCost import total_cost

@@ -13,7 +13,9 @@ SOURCES_DIRECTORY = Path(__file__).resolve().parents[3]
 if sys.path[:1] != [str(SOURCES_DIRECTORY)]:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
-from apps._internal.training.training_checkpoints import has_run_data, read_resume_manifest, training_run_lock, training_settings
+from apps._internal.training.training_checkpoints import (
+    has_run_data, normalized_training_settings, read_resume_manifest, training_run_lock, training_settings,
+)
 
 
 def positive_int(value: str) -> int:
@@ -45,9 +47,9 @@ def nonnegative_float(value: str) -> float:
 
 
 def discount_factor(value: str) -> float:
-    number = positive_float(value)
+    number = nonnegative_float(value)
     if number > 1:
-        raise argparse.ArgumentTypeError("gamma muss größer als 0 und höchstens 1 sein.")
+        raise argparse.ArgumentTypeError("gamma muss zwischen 0 und 1 liegen.")
     return number
 
 
@@ -141,11 +143,13 @@ def parse_arguments():
         help="Nach so vielen vollständig gelernten Sammlungen "
              "den Trainingszustand sichern. Keine feste Zeitspanne. Standard: 1.",
     )
+    common.add_argument("--stop-request-file", type=Path,
+        help="Interne Stoppanforderung der Weboberfläche; pausiert an der nächsten sicheren Sammlungsgrenze.")
 
     common.add_argument(
         "--max-simulation-time", type=positive_float, default=None,
         help="Zeitgrenze pro Episode in simulierten Stunden, nicht in realen Sekunden. Sind am Limit noch "
-             "Jobs unfertig, endet die Episode mit Belohnung -1. Standard: automatisch aus dem längsten "
+             "Jobs unfertig, endet die Episode mit dem eingestellten Kostenreward. Standard: automatisch aus dem längsten "
              "vollständigen Standardheuristik-Lauf mal --limit-safety-factor. Ein positiver Wert überschreibt die Automatik.",
     )
     common.add_argument(
@@ -182,10 +186,14 @@ def parse_arguments():
         "--learning-rate", type=positive_float, default=0.0001,
         help="Positive Lernrate für Adam; skaliert die Anpassungen der Actor-Netzgewichte. Standard: 0.0001.",
     )
+    monte_carlo.add_argument("--embedding-dim", type=positive_int, default=32,
+        help="Größe der gelernten Merkmale je Kontext, Tabellenzeile und Aktionskandidat. Standard: 32.")
+    monte_carlo.add_argument("--hidden-dim", type=positive_int, default=64,
+        help="Größe der verborgenen Schicht zur Kandidatenbewertung. Standard: 64.")
     monte_carlo.add_argument(
         "--gamma", type=discount_factor, default=1.0,
         help="Monte-Carlo-Return: 1 gewichtet die Endbelohnung für alle früheren Entscheidungen gleich; "
-             "ein Wert zwischen 0 und 1 diskontiert sie pro Entscheidungsschritt. "
+             "ein kleinerer Wert diskontiert sie pro Entscheidungsschritt; 0 berücksichtigt nur den unmittelbaren Reward. "
              "Standard: 1.0; kleinere Werte kennzeichnen einen gesonderten Trainingsversuch.",
     )
     monte_carlo.add_argument(
@@ -198,12 +206,18 @@ def parse_arguments():
         help="Nach dieser Gesamtzahl gelernter Episoden an einer Sammlungsgrenze pausieren.")
     monte_carlo.add_argument("--training-wait-weight", type=nonnegative_float,
         help="Endreward 1/(1+Trainingskosten) mit diesem Gewicht für die freiwillige Wartequote.")
+    monte_carlo.add_argument("--unfinished-job-weight", type=nonnegative_float, default=20.0,
+        help="Trainingszuschlag für den Anteil unfertiger Jobs. Standard: 20.")
+    monte_carlo.add_argument("--time-limit-penalty", type=nonnegative_float, default=30.0,
+        help="Trainingszuschlag bei Überschreiten der simulierten Zeitgrenze. Standard: 30.")
     monte_carlo.add_argument("--mask-wait", action="store_true",
         help="Warten bei gültigen produktiven Alternativen in Training und Anwendung ausschließen.")
     monte_carlo.add_argument("--two-head", action="store_true",
         help="Separate Entscheidung für Warten und bedingte Aktionsauswahl trainieren.")
     monte_carlo.add_argument("--development-every", type=positive_int,
-        help="Episoden- und Sammlungshistorie sowie feste Entwicklungsprüfungen im Abstand N Episoden (Seeds 41/42).")
+        help="Episoden- und Sammlungshistorie sowie feste Entwicklungsprüfungen im Abstand N Episoden.")
+    monte_carlo.add_argument("--development-seeds", type=nonnegative_int, nargs="+", default=[41, 42],
+        help="Getrennte Simulations-Seeds für Zwischenprüfungen ohne Lernen. Standard: 41 und 42.")
     if resume_manifest is not None:
         parser.set_defaults(**resume_manifest["training_settings"])
         parser.set_defaults(
@@ -213,14 +227,14 @@ def parse_arguments():
 
     # Liest alle Argumente ein und speichert ihre Werte in args.
     args = parser.parse_args()
+    if args.training_wait_weight is None and (args.unfinished_job_weight != 20.0 or args.time_limit_penalty != 30.0):
+        args.training_wait_weight = 0.0
     if args.mask_wait and (args.two_head or args.training_wait_weight):
         parser.error("--mask-wait benötigt einen einfachen Actor ohne freiwillige Wartekosten.")
-    if args.training_wait_weight is not None and args.gamma != 1:
-        parser.error("Kostenreward benötigt Gamma 1.")
-    if args.baseline_mode != "none" and args.gamma != 1.0:
+    if args.baseline_mode == "past-episode-mean" and args.gamma != 1.0:
         parser.error("--baseline-mode past-episode-mean benötigt --gamma 1.")
     if resume_manifest is not None:
-        expected = dict(resume_manifest["training_settings"])
+        expected = normalized_training_settings(resume_manifest["training_settings"])
         # Alte undiskontierte Läufe haben gamma noch nicht ausdrücklich gespeichert.
         expected.setdefault("gamma", 1.0)
         # Fehlende Return-Baseline bezeichnet alte Läufe ohne Varianzreduktion.
@@ -232,8 +246,9 @@ def parse_arguments():
             parser.error("Beim Fortsetzen bleiben Episodenziel, Seeds und Trainingsparameter unverändert; bitte nur --resume verwenden.")
         if args.output.resolve() != args.resume.resolve():
             parser.error("--output muss beim Fortsetzen der vorhandene Trainingsordner sein.")
-        if args.model.resolve() != Path(resume_manifest["artifact_context"]["model_file"]).resolve():
-            parser.error("Beim Fortsetzen wird dieselbe Fabrikdatei wie im ursprünglichen Lauf verwendet.")
+        from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+        if not model_file_matches(args.model, resume_manifest["artifact_context"]["model_sha256"]):
+            parser.error("Beim Fortsetzen muss der Inhalt der Fabrikdatei zum ursprünglichen Lauf passen.")
         stored_factor = resume_manifest.get("baseline", {}).get("limit_calibration", {}).get("safety_factor")
         if args.limit_safety_factor is not None and args.limit_safety_factor != stored_factor:
             parser.error("Beim Fortsetzen bleibt der gespeicherte Kalibrierungsfaktor unverändert; bitte nur --resume verwenden.")
@@ -279,12 +294,7 @@ def _configure_seed_groups(parser, args, configuration):
         if (args.stop_after >= args.episodes or args.stop_after % args.episodes_per_update
                 or args.checkpoint_every != 1):
             parser.error("--stop-after requires an earlier collection boundary and checkpoint-every 1")
-    if args.development_every:
-        if args.checkpoint_every != 1 or args.development_every % args.episodes_per_update:
-            parser.error("Entwicklungsintervall muss auf Sammlungsgrenze liegen und checkpoint-every 1 verwenden.")
-        if {41, 42}.intersection(args.train_seeds + args.baseline_seeds + args.evaluation_seeds):
-            parser.error("Entwicklungsseeds 41 und 42 müssen reserviert bleiben.")
-    groups = [args.train_seeds, args.baseline_seeds, args.evaluation_seeds]
+    groups = [args.train_seeds, args.baseline_seeds, args.evaluation_seeds, args.development_seeds]
 
     for seeds in groups:
         if not seeds or len(set(seeds)) != len(seeds):
@@ -294,6 +304,8 @@ def _configure_seed_groups(parser, args, configuration):
                 parser.error("Simulations-Seeds müssen ganze Zahlen zwischen 0 und 2**64-1 sein.")
     if set(args.evaluation_seeds) & (set(args.train_seeds) | set(args.baseline_seeds)):
         parser.error("Test-Seeds müssen von Trainings- und Baseline-Seeds getrennt sein.")
+    if set(args.development_seeds) & (set(args.train_seeds) | set(args.baseline_seeds) | set(args.evaluation_seeds)):
+        parser.error("Entwicklungs-Seeds müssen von Trainings-, Baseline- und Test-Seeds getrennt sein.")
     if args.resume is None:
         if set(args.train_seeds) & set(args.baseline_seeds):
             parser.error("Baseline-Seeds müssen von Trainings-Seeds getrennt sein.")
@@ -421,6 +433,8 @@ def _run_training(parser, args):
         "cost_version": "production_v3",
         "max_simulation_time": args.max_simulation_time,
         "response_timeout": 120.0,
+        "unfinished_job_weight": args.unfinished_job_weight,
+        "time_limit_penalty": args.time_limit_penalty,
     }
 
 

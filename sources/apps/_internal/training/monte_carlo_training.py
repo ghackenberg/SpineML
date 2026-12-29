@@ -26,9 +26,10 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
 
 
     environment_creators = []
+    model_file = getattr(args, "model", None) or context["model_file"]
     for worker_number in range(active_workers):
         environment_creators.append(EnvironmentCreator(
-            context["model_file"],     # Pfad zur Fabrikkonfigurationsdatei.
+            model_file,                # Lokale Fabrikdatei; beim Fortsetzen bleibt der signierte Kontext unverändert.
             context,                  # Trainingsdictionary mit Fabrikkonfiguration, Bewertung, Umgebungseinstellungen und Netzeingabebeschreibung; keine Netzgewichte.
             context["environment"],   # RL-Umgebungseinstellungen: Zeitgrenze, Antwortwartezeit und Eingabekapazitäten.
             tuple(args.train_seeds),  # Simulations-Seeds für die Trainingsepisoden, z. B. (1, 2, 3).
@@ -78,6 +79,8 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
                 baseline_mode=getattr(args, "baseline_mode", "none"),
                 batch_size=args.batch_size,
                 episodes_per_update=args.episodes_per_update,
+                embedding_dim=getattr(args, "embedding_dim", 32),
+                hidden_dim=getattr(args, "hidden_dim", 64),
                 device=args.device,
                 seed=args.seed,
             )
@@ -95,16 +98,19 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
             "gpu_name": torch.cuda.get_device_name(model.device),
             "gamma": float(getattr(model, "gamma", 1.0)),
             "baseline_mode": getattr(model, "baseline_mode", "none"),
-            **reward_metadata(getattr(args, "training_wait_weight", None)),
+            **reward_metadata(getattr(args, "training_wait_weight", None),
+                              getattr(args, "unfinished_job_weight", 20.0),
+                              getattr(args, "time_limit_penalty", 30.0)),
         })
     else:
         runtime, manifest = write_manifest(args, context, baseline_report, model, active_workers)
     model.training_run_id = manifest["training_run_id"]
-    save_checkpoint = checkpoint_callback(args, manifest)
+    save_progress = checkpoint_callback(args, manifest)
+    history = None
     if getattr(args, "development_every", None):
         from apps._internal.training.training_history import TrainingHistory
-        save_checkpoint = TrainingHistory(args, manifest, save_checkpoint)
-        model.episode_observer = save_checkpoint.episode
+        history = TrainingHistory(args, manifest, save_progress)
+        model.episode_observer = history.episode
     reports = MonteCarloReports(args, runtime, baseline_report, started_at)
 
     print(f"Tianshou REINFORCE: Ziel {args.episodes} Episoden, davon {model.episodes_collected} gelernt; bis zu {active_workers} "
@@ -120,15 +126,24 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
         pass
 
     stop = getattr(args, "stop_after", None)
-    if stop is not None:
-        original_callback = save_checkpoint
+    stop_file = getattr(args, "stop_request_file", None)
 
-        def save_checkpoint(current):
-            if current.episodes_collected > stop:
-                raise ValueError("Checkpoint beyond requested stop")
-            original_callback(current)
-            if current.episodes_collected == stop:
-                raise PlannedStop
+    def save_checkpoint(current):
+        requested = stop_file is not None and stop_file.is_file()
+        planned_stop = stop is not None and current.episodes_collected == stop
+        if stop is not None and current.episodes_collected > stop:
+            raise ValueError("Checkpoint beyond requested stop")
+        force = requested or planned_stop
+        if history is not None:
+            saved = history(current, force=force)
+        else:
+            saved = save_progress(current, force=force)
+        # Die Anforderung kann auch während einer Entwicklungsprüfung eintreffen.
+        requested = stop_file is not None and stop_file.is_file()
+        if requested and not saved:
+            save_progress(current, force=True)
+        if requested or planned_stop:
+            raise PlannedStop
 
     planned = False
     interrupted = False
@@ -136,20 +151,30 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
         try:
             model.learn(args.episodes, resume=resuming, checkpoint_callback=save_checkpoint)
         except PlannedStop:
-            planned = True
+            planned = stop is not None and model.episodes_collected == stop
             interrupted = True
-            print(f"Vergleichsziel {stop} erreicht.", flush=True)
+            if planned:
+                print(f"Vergleichsziel {stop} erreicht.", flush=True)
+            else:
+                print("Training nach vollständig gelernter und gesicherter Sammlung pausiert.", flush=True)
         except KeyboardInterrupt:
             interrupted = True
-            print("Training unterbrochen; aktuellen Netzstand speichern ...", flush=True)
-        model.save(output / "model.pt")
+            # Eine unterbrochene Sammlung kann bereits Episoden oder Updates enthalten.
+            # Nur der letzte vollständige Checkpoint darf als Lernfortschritt gelten.
+            model = MonteCarloModel.load_training_checkpoint(
+                checkpoint_path(output, manifest),
+                environment_creators=environment_creators, device=args.device,
+            )
+            if history is not None:
+                history.restore(model)
+            print("Training unterbrochen; letzter vollständig gesicherter Lernstand wird verwendet.", flush=True)
+        from SpineML.Control.RLPolicy.Shared.TrainingStateStorage import atomic_write
+
+        atomic_write(output / "model.pt", model.save)
         report = reports.finished_report(model, interrupted)
-        if getattr(args, "development_every", None):
+        if history is not None:
             import json
             from SpineML.GlobalEvaluation.TotalCost import aggregate
-            history = save_checkpoint
-            if stop is not None:
-                history = original_callback
             episodes = []
             for line in history.episodes:
                 episodes.append(json.loads(line))
@@ -161,4 +186,7 @@ def train_monte_carlo(args, context: dict, baseline_report: dict, started_at: fl
         raise
     reports.write_report(report)
     print(f"Modell und Berichte gespeichert: {output}", flush=True)
-    print("Das gespeicherte Netz ist für den Steuerungsvergleich in der Weboberfläche bereit.", flush=True)
+    if interrupted:
+        print(f"{model.episodes_collected}/{args.episodes} Episoden gesichert. Das Training kann fortgesetzt werden.", flush=True)
+    else:
+        print("Das gespeicherte Netz ist für den Steuerungsvergleich in der Weboberfläche bereit.", flush=True)

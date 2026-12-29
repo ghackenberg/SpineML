@@ -23,8 +23,8 @@ Die [Trainingsanleitung](#installation-und-start) beschreibt den Start mit neuen
 
 Das aktuelle [Monte-Carlo-Modell mit 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000)
 ist bereits für `example_5.py` trainiert und wird dort wiederverwendet.
-In derselben Oberfläche kann ausdrücklich ein neues 1.000-Episoden-Training
-gestartet werden, auch wenn bereits ein passendes Netz vorhanden ist.
+In derselben Oberfläche können neue Netze mit frei gewähltem Episodenziel und
+einstellbaren Lernparametern trainiert werden. Jedes neue Netz wird separat gespeichert.
 Ein Fabrikwechsel allein startet kein Training.
 
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
@@ -4343,6 +4343,8 @@ $$
 K_{\mathrm{Training}} = K_{\mathrm{global}} + 20 \cdot \frac{U}{N} + 30 \cdot I_{\mathrm{Zeitlimit}}
 $$
 
+Die Werte `20` und `30` sind die Vorgaben und die Einstellungen des mitgelieferten Example-5-Netzes. Für neue Netze können beide Zuschläge im Trainingsformular geändert werden. Sie werden mit dem Lauf gespeichert und beim Fortsetzen unverändert übernommen. Die folgenden Rechenbeispiele verwenden weiterhin die Vorgaben.
+
 $$
 R_{\mathrm{Ende}} = \frac{1}{1 + K_{\mathrm{Training}}}
 $$
@@ -4825,9 +4827,9 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 2. **Heuristik optimieren:** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
 
-3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Über den Trainingsknopf kann auch ein neues Netz mit 1.000 Episoden trainiert werden. Das vorhandene Netz bleibt erhalten.
+3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, können Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz verglichen werden.
+4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, wird ein passendes gespeichertes Netz ausgewählt. Verglichen werden Zufallssteuerung, Standardheuristik, optimierte Heuristik und das ausgewählte Netz.
 
 Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
 
@@ -4847,20 +4849,33 @@ Zum Beispiel:
 
 1. **Voraussetzung prüfen:** Für das Netz wird eine NVIDIA-GPU mit funktionierendem CUDA benötigt. Die Fabriksimulation läuft auf der CPU. Das Netz läuft auf der GPU und wird nicht automatisch auf die CPU umgestellt.
 
-2. **Training starten:** Nach der Fabrikauswahl startet ein Klick auf **„Netz trainieren – 1.000 Episoden“** das Training. Das Webtraining verwendet:
+2. **Training einrichten:** Im Bereich **„Neues Netz trainieren“** werden Modellname und Einstellungen festgelegt:
 
-   - insgesamt **1.000 Episoden**;
-   - höchstens **zwei parallele Simulations-Worker**;
-   - Lernrate **`0.0001`**;
-   - Minibatchgröße **`64`**.
+   | Einstellung | Vorgabe |
+   | --- | --- |
+   | Trainingsepisoden | `1000` |
+   | Parallele Simulations-Worker | `2`, begrenzt durch die CPU-Anzahl |
+   | Episoden pro Lernphase | `2` |
+   | Lernrate und Minibatchgröße | `0.0001` und `64` |
+   | Gamma und Lernbaseline | `1.0` und `past-total-return` |
+   | Merkmale je Tabellenzeile und Größe des Bewertungsnetzes | `32` und `64` |
+   | Wartemaske | eingeschaltet |
+   | Zuschlag für unfertigen Jobanteil und Zeitlimit | `20` und `30` |
+   | Entwicklungsprüfung | alle `100` Episoden, an der nächsten vollständigen Lernphase und am Trainingsende |
+   | Trainingsstand sichern | nach jeder Lernphase |
+   | Zeitreserve gegenüber der Heuristik | Faktor `2` |
 
-   Gamma, Lernbaseline und Wartemaske werden wie im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung) verwendet. Die [Belohnung und Seeds](#reward-und-episodenende) bleiben für den Lauf fest.
+   Trainings-Seed und die vier getrennten Simulations-Seed-Gruppen sind ebenfalls einstellbar. Die [Belohnung und Seeds](#reward-und-episodenende) werden mit dem Lauf gespeichert. `past-episode-mean` benötigt Gamma `1`; `past-total-return` kann auch mit kleinerem Gamma verwendet werden.
 
-   Ist bereits ein passendes Netz vorhanden, heißt der Knopf **„Neues Netz trainieren – 1.000 Episoden“**. Das neue Netz wird separat gespeichert. Erst nach erfolgreichem Abschluss wird es für weitere Vergleiche verwendet; bis dahin bleibt das bisherige Netz verfügbar.
+3. **Training starten:** Erst **„Neues Netz trainieren“** startet die Berechnung. Der Modellordner liegt unter `trained_models/monte-carlo/` und erhält zusätzlich zum gewählten Namen eine eindeutige Kennung. Vorhandene Modelle werden nicht überschrieben.
 
-3. **Fortschritt beobachten:** Die Weboberfläche zeigt die Episodenzahl, Prüfungen und Protokolle. Alle 100 Episoden wird der Netzstand auf den Entwicklungs-Seeds geprüft und zusätzlich gespeichert. Aus diesen Prüfläufen wird nicht gelernt.
+   Der zugehörige Webauftrag wird unter `rl_runs/training_jobs/` gespeichert. Diese Status- und Startdaten bleiben für die Wiederaufnahme über die Oberfläche erhalten; die Netzdateien liegen im Modellordner.
 
-4. **Abschluss abwarten:** Der Webauftrag muss alle 1.000 Episoden gesammelt und gelernt haben, bevor sein Netz für den Vergleich bereit ist. Auch Zeitlimit-Episoden zählen zum Trainingsziel. Ein bereits vorhandener anderer Lauf kann ebenfalls verwendet werden, wenn sein eigenes Trainingsziel erreicht ist und Fabrik, Eingabeformat und Bewertung passen.
+4. **Fortschritt beobachten:** Angezeigt werden gesicherte gelernte Episoden, verbleibende Episoden, reale Laufzeit und Protokolle. Die Diagramme zeigen Trainingsreward, Produktionskosten, fertige und unfertige Jobs sowie Prüfungen auf den Entwicklungs-Seeds. Aus den Prüfungen wird nicht gelernt. Die Test-Seeds bleiben für den Endvergleich zurückgehalten; eine erfolgreiche Entwicklungsprüfung beweist keine Übertragbarkeit auf andere Layouts.
+
+5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Unter **„Training fortsetzen“** wird der unterbrochene Lauf mit seinen gespeicherten Einstellungen und seinem bisherigen Lernstand wiederaufgenommen. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
+
+6. **Modell für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeichertes Netz für den Steuerungsvergleich“**. Frühere fertige Netze bleiben auswählbar. Trainingsrewards verschiedener Reward-Einstellungen sind nicht direkt vergleichbar; für den Steuerungsvergleich gelten gemeinsame Produktionskennzahlen und Kosten.
 
 Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fenster mit dem Fortschritt. **Dieses Fenster zeigt nur den Fortschritt; sein Schließen beendet den Trainer nicht.**
 
@@ -5273,6 +5288,8 @@ Die erste Sammlung enthielt `945` Entscheidungseinträge und verwendete zunächs
 
 **Warum bleiben alle sechs Dateien erhalten?** `manifest.json` und `model.pt` werden zur Anwendung des Netzes verwendet. Der vollständige Checkpoint ermöglicht die Wiederaufnahme, der Trainingsbericht bestätigt den Abschluss für die Weboberfläche. Beim Fortsetzen eines Webtrainings werden zusätzlich die beiden JSONL-Protokolle auf Vollständigkeit geprüft. Sie sind deshalb nicht bloß entbehrliche Textkopien.
 
+Neue Läufe schreiben zusätzlich `checkpoint_progress.json`. Diese kleine Datei ordnet die angezeigte Episodenzahl der gesicherten Trainingsdatei zu. Sie ersetzt nicht `training_checkpoint.pt`.
+
 **Nur eigene oder vertrauenswürdige Netzdateien laden.** Die Worker-Umgebungen werden beim Verlassen der Lernmethode auch im Fehlerfall geschlossen.
 
 ##### Ein abgebrochenes Training fortsetzen
@@ -5281,10 +5298,10 @@ Die erste Sammlung enthielt `945` Entscheidungseinträge und verwendete zunächs
 
 1. **Alten Trainer beenden.** Seine Worker dürfen nicht mehr laufen.
 2. **Den gesamten Laufordner behalten.** `manifest.json` und `training_checkpoint.pt` müssen zum selben Lauf gehören. Bei Webtrainings werden auch `episodes.jsonl` und `collections.jsonl` benötigt.
-3. **Den Lauf mit `--resume` fortsetzen.** Der Beispielpfad `rl_runs/training/mein_lauf` ist durch den tatsächlichen Trainingsordner zu ersetzen:
+3. **In der Weboberfläche „Training fortsetzen“ wählen.** Alternativ kann ein interner CLI-Lauf mit `--resume` weiterlernen. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume rl_runs/training/mein_lauf
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume trained_models/monte-carlo/mein_lauf --model sources/simulationexamples/example_5.py
 ```
 
 Die gespeicherten Einstellungen und das ursprüngliche Ziel bleiben erhalten:
@@ -5299,7 +5316,7 @@ Es werden keine weiteren 1.000 Episoden angehängt und keine neuen Heuristikrefe
 
 **Dabei gelten diese Bedingungen:**
 
-- **Gleicher Fabrikpfad:** Für das Fortsetzen verlangt das Programm denselben absoluten Fabrikdateipfad wie in der Sicherung. Ein anderer Projekt- oder Benutzerpfad wird nicht automatisch angepasst.
+- **Gleiche Fabrik:** Der Inhalt der Fabrikdatei muss zur gespeicherten Prüfsumme passen. Ein anderer lokaler Pfad kann mit `--model` angegeben werden; das gespeicherte Manifest wird dafür nicht verändert.
 - **Gleiche Anzahl sichtbarer CUDA-GPUs:** Diese Anzahl wird beim Laden geprüft. Ein anderer Rechner garantiert trotzdem keinen identischen Trainingsverlauf.
 - **Nur ein Trainer je Laufordner:** Eine Betriebssystem-Sperre verhindert gleichzeitiges Schreiben. Das Manifest nicht verändern, um Prüfungen zu umgehen.
 - **Vollständiger Checkpoint:** Ältere Läufe ohne diese Sicherung können nicht zuverlässig fortgesetzt werden.
@@ -5308,7 +5325,7 @@ Es werden keine weiteren 1.000 Episoden angehängt und keine neuen Heuristikrefe
 
 Der neue Abschlussbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur für den neuen Aufruf (`timing_scope=current_invocation`), nicht für die gesamte Trainingsgeschichte.
 
-**Besonderheit bei Webläufen:** Der Resume-Befehl setzt das Lernen fort, setzt aber einen fehlgeschlagenen Status des ursprünglichen Webauftrags nicht automatisch zurück. Deshalb kann die Weboberfläche den Lauf weiterhin als nicht fertig anzeigen.
+**Webläufe über die Oberfläche fortsetzen:** Dabei wird auch der Status des Webauftrags aktualisiert. Ein direkt eingegebener interner CLI-Befehl aktualisiert diesen Auftragsstatus nicht automatisch.
 
 <a id="auf-getrennten-test-seeds-vergleichen"></a>
 
@@ -5452,11 +5469,14 @@ Die wichtigsten Einstellungen:
 | `--batch-size` | `64` | Gewünschte Eintragszahl pro Lern-Minibatch. |
 | `--learning-rate` | `0.0001` | Schrittgröße für die Gewichtsänderungen durch Adam. |
 | `--gamma` | `1.0` | Bei `1` werden spätere Belohnungen nicht abgewertet. |
-| `--baseline-mode` | `none` | Keine Lernbaseline. Andere Möglichkeiten sind `past-episode-mean` und `past-total-return`; beide benötigen Gamma `1`. |
+| `--baseline-mode` | `none` | Keine Lernbaseline. `past-episode-mean` benötigt Gamma `1`; `past-total-return` unterstützt auch kleinere Gamma-Werte. |
+| `--embedding-dim`, `--hidden-dim` | `32`, `64` | Größe der gelernten Zeilenmerkmale und des Bewertungsnetzes. |
+| `--unfinished-job-weight`, `--time-limit-penalty` | `20`, `30` | Zuschläge für den Trainingsreward, nicht die optimierten Heuristikgewichte. |
 | `--mask-wait` | aus | Mit diesem Schalter wird Warten bei gültigen Nicht-Wartealternativen gesperrt. |
 | `--seed` | `0` | Startwert des Trainingszufalls, kein Simulations-Seed. |
 | `--train-seeds` | `1–10` | Simulations-Seeds für die Lernerfahrungen. |
 | `--baseline-seeds` | `31–40` | Heuristikläufe für Zeitreferenzen und Zeitgrenze. |
+| `--development-seeds` | `41, 42` | Zwischenprüfungen ohne Lernen, getrennt von den anderen Seed-Gruppen. |
 | `--evaluation-seeds` | `101–105` aus `TEST_SEEDS` der Webanwendung | Zurückgehaltene Test-Seeds. |
 | `--max-simulation-time` | automatisch | Eine manuell gesetzte positive Grenze ersetzt die automatische Zeitgrenze, nicht die Zeitreferenzen. |
 | `--limit-safety-factor` | `2.0` | Reservefaktor für die automatische Zeitgrenze. |

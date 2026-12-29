@@ -107,14 +107,14 @@ class MonteCarloModel:
             raise ValueError("learning_rate muss endlich und positiv sein.")
         self.learning_rate = float(learning_rate)
         # Wertet spätere Belohnungen pro Entscheidung ab; 1 lässt sie unverändert.
-        if isinstance(gamma, bool) or not isinstance(gamma, Real) or not 0 < gamma <= 1:
-            raise ValueError("gamma muss endlich und größer als 0 sowie höchstens 1 sein.")
+        if isinstance(gamma, bool) or not isinstance(gamma, Real) or not 0 <= gamma <= 1:
+            raise ValueError("gamma muss endlich und zwischen 0 und 1 sein.")
         self.gamma = float(gamma)
-        if not math.isfinite(self.gamma) or self.gamma <= 0:
-            raise ValueError("gamma muss endlich und größer als 0 sowie höchstens 1 sein.")
+        if not math.isfinite(self.gamma):
+            raise ValueError("gamma muss endlich und zwischen 0 und 1 sein.")
         if not isinstance(baseline_mode, str) or baseline_mode not in ("none", "past-episode-mean", "past-total-return"):
             raise ValueError("Unbekannter baseline_mode.")
-        if baseline_mode != "none" and self.gamma != 1.0:
+        if baseline_mode == "past-episode-mean" and self.gamma != 1.0:
             raise ValueError("Die Episodenmittel-Baseline ist nur für gamma=1 vorgesehen.")
         self.baseline_mode = baseline_mode
         self.baseline_episode_count = 0

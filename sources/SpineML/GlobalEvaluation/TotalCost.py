@@ -16,7 +16,8 @@ def terminal_reward(production_cost, completed, unfinished, success):
     return -0.5 - 0.5 * missing
 
 
-def total_cost(production_cost, metrics, success, voluntary_waits, decisions=None, *, version=VERSION, wait_weight=1.0):
+def total_cost(production_cost, metrics, success, voluntary_waits, decisions=None, *, version=VERSION, wait_weight=1.0,
+               unfinished_job_weight=20.0, time_limit_penalty=30.0):
     """Use production units for v3. Count only decisions with a choice."""
     if version == VERSION:
         if decisions is None or not 0 <= voluntary_waits <= decisions:
@@ -30,9 +31,12 @@ def total_cost(production_cost, metrics, success, voluntary_waits, decisions=Non
             wait_fraction = voluntary_waits / decisions
         if not math.isfinite(wait_weight) or wait_weight < 0:
             raise ValueError("Invalid training wait weight")
-        unfinished_cost = 20 * unfinished / jobs
+        for value in (unfinished_job_weight, time_limit_penalty):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise ValueError("Training cost weights must be finite and nonnegative")
+        unfinished_cost = unfinished_job_weight * unfinished / jobs
         waiting_cost = wait_weight * wait_fraction
-        failure_cost = 30 * int(not success)
+        failure_cost = time_limit_penalty * int(not success)
         return production_cost + unfinished_cost + waiting_cost + failure_cost
     if version != "completion_v2":
         raise ValueError("Unknown cost version")
@@ -41,8 +45,10 @@ def total_cost(production_cost, metrics, success, voluntary_waits, decisions=Non
     return 1.0 - base + WAIT_RATE * voluntary_waits
 
 
-def cost_reward(production_cost, metrics, success, voluntary_waits, decisions, weight):
-    cost = total_cost(production_cost, metrics, success, voluntary_waits, decisions, wait_weight=weight)
+def cost_reward(production_cost, metrics, success, voluntary_waits, decisions, weight, *,
+                unfinished_job_weight=20.0, time_limit_penalty=30.0):
+    cost = total_cost(production_cost, metrics, success, voluntary_waits, decisions, wait_weight=weight,
+                      unfinished_job_weight=unfinished_job_weight, time_limit_penalty=time_limit_penalty)
     return cost, 1.0 / (1.0 + cost)
 
 

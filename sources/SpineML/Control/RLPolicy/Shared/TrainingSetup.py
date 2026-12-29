@@ -34,6 +34,8 @@ _ENVIRONMENT_DEFAULTS = {
     "response_timeout": 120.0,  # Höchstens 120 reale Sekunden auf Nachricht oder Threadende warten; bei Erfolg sofort weiter.
     "cost_version": "production_v3",
     "training_wait_weight": None,
+    "unfinished_job_weight": 20.0,
+    "time_limit_penalty": 30.0,
 }
 
 
@@ -260,6 +262,12 @@ def _environment_config(config: Mapping | None) -> dict:
             raise ValueError(f"{name} muss endlich und positiv sein.")
         values[name] = float(value)
 
+    for name in ("unfinished_job_weight", "time_limit_penalty"):
+        value = values[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{name} muss endlich und nichtnegativ sein.")
+        values[name] = float(value)
+
 
     # Gibt alle geprüften Einstellungen zurück, nicht die Zustandsdaten einer Simulation.
     return values
@@ -362,6 +370,8 @@ def validate_training_context(
         # Fehlende Version bezeichnet einen alten Lauf, nicht das heutige Kosten-Training.
         saved_config.setdefault("cost_version", "legacy")
         saved_config.setdefault("training_wait_weight", None)
+        saved_config.setdefault("unfinished_job_weight", 20.0)
+        saved_config.setdefault("time_limit_penalty", 30.0)
         legacy_fields = {"voluntary_wait_penalty", "voluntary_wait_penalty_mode", "voluntary_wait_penalty_cap"}
         if set(saved_config) - legacy_fields != set(_ENVIRONMENT_DEFAULTS):
             raise ValueError("Der Checkpoint-Kontext muss alle Environment-Einstellungen enthalten.")

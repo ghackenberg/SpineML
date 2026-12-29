@@ -30,9 +30,13 @@ class TrainingHistory:
     def __init__(self, args, manifest, save):
         self.root = Path(args.output)
         self.interval = args.development_every
+        self.total_episodes = args.episodes
+        self.development_seeds = tuple(getattr(args, "development_seeds", (41, 42)))
+        self.stop_file = getattr(args, "stop_request_file", None)
         self.stop_after = getattr(args, 'stop_after', None)
         self.save = save
         self.manifest = manifest
+        self.model_file = str(getattr(args, "model", None) or manifest["artifact_context"]["model_file"])
         self.path = checkpoint_path(self.root, manifest)
         self.pending = []
         self.previous = None
@@ -72,16 +76,42 @@ class TrainingHistory:
                 raise ValueError(f"{path} does not match checkpoint")
         return rows[:count]
 
-    def __call__(self, model):
+    def restore(self, model):
+        """Entfernt nur Logeinträge hinter dem tatsächlich gesicherten Lernstand."""
+        self.episodes = self.history("episodes", model.episodes_collected)
+        self.collections = self.history("collections", model.collections_completed)
+        self.write_logs()
+        self.pending.clear()
+        self.previous = model.gradient_updates
+        self.started = perf_counter()
+
+    def write_logs(self):
+        for name, rows in (("episodes", self.episodes), ("collections", self.collections)):
+            lines = []
+            for row in rows:
+                lines.append(row + "\n")
+            dump(self.root / (name + ".jsonl"), "".join(lines))
+
+    def __call__(self, model, *, force=False):
         n = model.episodes_collected
         k = model.collections_completed
-        evaluate_now = n > 0 and (n % self.interval == 0 or n == self.stop_after)
+        stop_requested = self.stop_file is not None and self.stop_file.is_file()
         if self.previous is None:
             self.episodes = self.history("episodes", n)
             self.collections = self.history("collections", k)
+            previous_episodes = 0
+            if len(self.collections) > 1:
+                previous_episodes = json.loads(self.collections[-2])["episodes"]
         else:
+            previous_episodes = len(self.episodes)
             if len(self.episodes) + len(self.pending) != n or len(self.collections) + 1 != k:
                 raise ValueError("Incomplete collection")
+        # Eine Prüfung beginnt erst an einer vollständigen Sammlungsgrenze.
+        # Beispiel: drei Episoden je Sammlung und Intervall 100 -> Prüfung bei 102.
+        evaluate_now = n > 0 and not stop_requested and (
+            n // self.interval > previous_episodes // self.interval
+            or n == self.stop_after or n == self.total_episodes)
+        if self.previous is not None:
             for episode in self.pending:
                 self.episodes.append(encode(episode))
             collection = dict(collection=k, episodes=n, loss=float(model.last_loss))
@@ -96,19 +126,17 @@ class TrainingHistory:
             if evaluate_now:
                 collection["archive"] = self.archive(n).name
             self.collections.append(encode(collection))
-        for name, rows in (("episodes", self.episodes), ("collections", self.collections)):
-            lines = []
-            for row in rows:
-                lines.append(row + "\n")
-            dump(self.root / (name + ".jsonl"), "".join(lines))
+        self.write_logs()
         # On resume keep the exact saved bytes, especially at an evaluation boundary.
+        saved = self.previous is None and self.path.exists()
         if self.previous is not None or not self.path.exists():
-            self.save(model)
-        if evaluate_now:
-            self.evaluate(n)
+            saved = self.save(model, force=force or evaluate_now)
         self.previous = model.gradient_updates
         self.pending.clear()
+        if evaluate_now:
+            self.evaluate(n)
         self.started = perf_counter()
+        return saved
 
     def archive(self, n):
         return self.root / f"checkpoint_{n:04d}.pt"
@@ -124,6 +152,8 @@ class TrainingHistory:
         if sha != digest(self.path):
             raise ValueError("Archive differs from rolling checkpoint")
         for mode in ("deterministic", "stochastic"):
+            if self.stop_file is not None and self.stop_file.is_file():
+                return
             target = self.root / f"development_{n:04d}_{mode}.json"
             work = target.with_suffix(".partial.json")
             identity = dict(episodes=n, checkpoint_sha256=sha, training_run_id=self.manifest["training_run_id"])
@@ -134,8 +164,10 @@ class TrainingHistory:
             else:
                 cmd = [sys.executable, "-u", str(Path(__file__).resolve().parents[1] / "comparison/evaluate_trained_policy.py"),
                        "--run-dir", str(self.root), "--checkpoint", frozen.name,
-                       "--model", self.manifest["artifact_context"]["model_file"],
-                       "--seeds", "41", "42", "--skip-comparisons", "--output", str(work)]
+                       "--model", self.model_file,
+                       "--seeds"]
+                cmd.extend(str(seed) for seed in self.development_seeds)
+                cmd.extend(["--skip-comparisons", "--output", str(work)])
                 if self.manifest.get("training_settings", {}).get("mask_wait"):
                     cmd.append("--mask-wait")
                 if mode == "stochastic":
@@ -147,7 +179,7 @@ class TrainingHistory:
                 report = json.loads(work.read_text(encoding="utf-8"))
             stochastic = mode == "stochastic"
             expected = []
-            for seed in (41, 42):
+            for seed in self.development_seeds:
                 policy_seed = seed
                 if stochastic:
                     policy_seed = 501

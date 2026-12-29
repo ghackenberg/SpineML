@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import math
+import os
 from pathlib import Path
 import sys
 
@@ -105,6 +107,131 @@ def _matching_report_paths(model_run_dir, *, model_file=None):
     return paths
 
 
+def _seed_values(text):
+    """Akzeptiert beispielsweise '1-30' oder '41, 42'."""
+    seeds = []
+    for entry in text.replace("–", "-").replace(",", " ").split():
+        if "-" in entry:
+            start, end = entry.split("-", 1)
+            start, end = int(start), int(end)
+            if start < 0 or end < start or end - start > 10000:
+                raise ValueError("Ungültiger Seed-Bereich.")
+            seeds.extend(range(start, end + 1))
+        else:
+            seeds.append(int(entry))
+    return seeds
+
+
+def _new_training_form(model_file, st, defaults, blocked):
+    settings = dict(defaults)
+    with st.form("training_settings_" + Path(model_file).stem):
+        name = st.text_input("Name des neuen Modells", value=Path(model_file).stem + "_mc", disabled=blocked)
+        first, second, third = st.columns(3)
+        settings["episodes"] = first.number_input("Trainingsepisoden", min_value=1, value=int(defaults["episodes"]), step=100, disabled=blocked)
+        settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=min(20, os.cpu_count() or 1), value=min(int(defaults["workers"]), os.cpu_count() or 1), help="Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", disabled=blocked)
+        settings["episodes_per_update"] = third.number_input("Episoden pro Lernphase", min_value=1, value=int(defaults["episodes_per_update"]), disabled=blocked)
+        settings["learning_rate"] = first.number_input("Lernrate", min_value=0.00000001, value=float(defaults["learning_rate"]), step=0.00001, format="%.8f", disabled=blocked)
+        settings["batch_size"] = second.number_input("Minibatchgröße", min_value=1, value=int(defaults["batch_size"]), disabled=blocked)
+        settings["gamma"] = third.number_input("Gamma", min_value=0.0, max_value=1.0, value=float(defaults["gamma"]), step=0.01, disabled=blocked)
+        settings["embedding_dim"] = first.number_input("Merkmale je Tabellenzeile", min_value=1, value=int(defaults["embedding_dim"]), disabled=blocked)
+        settings["hidden_dim"] = second.number_input("Größe des Bewertungsnetzes", min_value=1, value=int(defaults["hidden_dim"]), disabled=blocked)
+        baseline_modes = ["past-total-return", "none", "past-episode-mean"]
+        settings["baseline_mode"] = third.selectbox("Lernbaseline", baseline_modes, index=baseline_modes.index(defaults["baseline_mode"]), disabled=blocked)
+        settings["development_every"] = first.number_input("Entwicklungsprüfung alle N Episoden", min_value=1, value=int(defaults["development_every"]), disabled=blocked)
+        settings["checkpoint_every"] = second.number_input("Trainingsstand alle N Lernphasen sichern", min_value=1, value=int(defaults["checkpoint_every"]), disabled=blocked)
+        settings["limit_safety_factor"] = third.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=float(defaults["limit_safety_factor"]), step=0.25, disabled=blocked)
+        settings["mask_wait"] = st.checkbox("Warten sperren, wenn eine andere gültige Aktion möglich ist", value=bool(defaults["mask_wait"]), disabled=blocked)
+        st.markdown("**Belohnung**")
+        left, right = st.columns(2)
+        settings["unfinished_job_weight"] = left.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=float(defaults["unfinished_job_weight"]), step=1.0, disabled=blocked)
+        settings["time_limit_penalty"] = right.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=float(defaults["time_limit_penalty"]), step=1.0, disabled=blocked)
+        st.caption("Trainingskosten = Produktionskosten + Zuschlag × unfertiger Jobanteil + Zeitlimit-Zuschlag (nur bei Abbruch). Reward = 1 / (1 + Trainingskosten).")
+        st.markdown("**Zufall und getrennte Simulationsfälle**")
+        settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=int(defaults["seed"]), disabled=blocked)
+        seed_text = {}
+        for key, label in (("train_seeds", "Trainings-Seeds"), ("baseline_seeds", "Heuristik-Seeds für Referenzen und Zeitgrenze"), ("development_seeds", "Entwicklungs-Seeds für Zwischenprüfungen"), ("evaluation_seeds", "Zurückgehaltene Test-Seeds für den Endvergleich")):
+            seed_text[key] = st.text_input(label, value=", ".join(map(str, defaults[key])), help="Einzelwerte oder Bereiche, zum Beispiel 1-30 oder 41, 42.", disabled=blocked)
+        start = st.form_submit_button("Neues Netz trainieren", type="primary", disabled=blocked)
+    if not start:
+        return None
+    try:
+        for key, value in seed_text.items():
+            settings[key] = _seed_values(value)
+    except ValueError as error:
+        st.error(f"Seeds nicht gültig: {error}")
+        return None
+    return name, settings
+
+
+def _training_chart_data(directory, secured_episodes):
+    """Liest nur vorhandene Protokolle; startet keine Auswertung."""
+    directory = Path(directory)
+    episodes = []
+    try:
+        lines = (directory / "episodes.jsonl").read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and type(row.get("episode")) is int and 0 < row["episode"] <= secured_episodes:
+            episodes.append(row)
+    checks = []
+    for path in sorted(directory.glob("development_*_deterministic.json")):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8-sig"))
+            count = report.get("development", {}).get("episodes")
+            if report.get("status") != "finished" or type(count) is not int or count > secured_episodes:
+                continue
+            for run in report.get("runs", []):
+                cost = run.get("global_cost")
+                complete = run.get("cost_complete") is True and not run.get("truncated")
+                if not complete or not isinstance(cost, (int, float)) or not math.isfinite(cost):
+                    cost = None
+                checks.append({"Episode": count, "Seed": str(run["seed"]), "Kosten": cost,
+                               "Zeitlimit": int(bool(run.get("truncated")))})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return episodes, checks
+
+
+def _render_training_charts(directory, st, secured_episodes):
+    import pandas as pd
+
+    episodes, checks = _training_chart_data(directory, secured_episodes)
+    if episodes:
+        frame = pd.DataFrame(episodes).set_index("episode")
+        left, right = st.columns(2)
+        if "training_return" in frame:
+            reward = pd.DataFrame({"Episode": frame["training_return"], "Mittelwert (20 Episoden)": frame["training_return"].rolling(20, min_periods=1).mean()})
+            left.markdown("**Trainingsreward ↑**")
+            left.line_chart(reward)
+        if "global_cost" in frame:
+            cost = frame["global_cost"].copy()
+            cost[frame["status"] != "completed"] = float("nan")
+            right.markdown("**Produktionskosten regulär beendeter Episoden ↓**")
+            right.line_chart(cost)
+        if "completed_jobs" in frame and "unfinished_jobs" in frame:
+            st.markdown("**Fertige und unfertige Jobs je Episode**")
+            st.line_chart(frame[["completed_jobs", "unfinished_jobs"]].rename(columns={"completed_jobs": "Fertig", "unfinished_jobs": "Unfertig"}))
+        st.caption(f"{sum(row.get('status') == 'limit' for row in episodes)} Zeitlimit-Abbrüche in den gesicherten Trainingsepisoden.")
+    else:
+        st.info("Lernkurven erscheinen nach der ersten gesicherten Lernphase.")
+    st.markdown("**Entwicklungsprüfungen – deterministisch, ohne Lernen**")
+    if checks:
+        frame = pd.DataFrame(checks)
+        values = frame.pivot(index="Episode", columns="Seed", values="Kosten")
+        if values.notna().any().any():
+            st.line_chart(values)
+        st.caption("Globale Produktionskosten je Entwicklungs-Seed; Zeitlimit-Läufe erhalten keinen Kostenwert in dieser Kurve.")
+        st.dataframe(frame.rename(columns={"Episode": "Gelernte Episoden", "Seed": "Simulations-Seed", "Kosten": "Globale Kosten ↓"}), hide_index=True, width="stretch")
+    else:
+        st.caption("Noch keine abgeschlossene Entwicklungsprüfung gespeichert.")
+    st.caption("Die zurückgehaltenen Test-Seeds werden erst beim abschließenden Steuerungsvergleich verwendet.")
+
+
 def _render_training_progress(job_directory, st):
     from apps._internal.training import training_jobs as training_controller
 
@@ -116,40 +243,47 @@ def _render_training_progress(job_directory, st):
     status = job.get("status", "unverified")
     completed = job.get("episodes", 0)
     total = job.get("total_episodes", 1000)
-    if type(completed) is not int or completed < 0:
-        completed = 0
-    if type(total) is not int or total <= 0:
-        total = 1000
-    st.progress(min(1.0, completed / total), text=f"{completed} von {total} Episoden gespeichert")
+    st.progress(min(1.0, completed / total), text=f"{completed} von {total} Episoden gelernt und gesichert")
     first, second, third = st.columns(3)
-    first.metric("Gelernte Episoden", completed)
-    second.metric("Abgeschlossene Sammlungen", job.get("collections", 0))
-    third.metric("Adam-Gewichtsupdates", job.get("gradient_updates", 0))
+    first.metric("Gesicherte Episoden", completed)
+    second.metric("Verbleibende Episoden", max(0, total - completed))
+    third.metric("Reale Laufzeit (min)", f"{job.get('elapsed_seconds', 0) / 60:.1f}")
     if status == "finished":
-        st.success("Training abgeschlossen. Der vollständige Netzstand wurde gespeichert.")
+        st.success("Training abgeschlossen. Das neue Netz kann für den Vergleich ausgewählt werden.")
+    elif status == "paused":
+        st.info("Training unterbrochen. Der gesicherte Stand kann fortgesetzt werden.")
     elif status in ("failed", "unverified", "cleanup_uncertain"):
-        st.error("Das Training ist fehlgeschlagen oder sein Prozessstatus ist nicht sicher geklärt.")
+        st.error(job.get("detail") or "Das Training ist fehlgeschlagen oder sein Prozessstatus ist unklar.")
+    elif status == "stopping" or job.get("stop_requested"):
+        st.info("Stoppen angefordert. Am nächsten sicheren Trainingsstand wird pausiert; Vorbereitung oder Prüfung können noch dauern.")
     else:
-        st.info("Training läuft · " + str(job.get("phase") or "Start und Kalibrierung werden vorbereitet"))
-    st.caption("Die Episodenzahl zeigt gesicherten Lernfortschritt. Während Kalibrierung und Initialisierung bleibt sie zunächst bei 0.")
-    with st.expander("Trainingsprotokoll und Speicherort", expanded=status != "finished"):
-        st.code(str(job.get("output_dir", "")), language=None)
-        st.code(str(job.get("log_tail") or "Noch keine Protokollmeldungen vorhanden."), language=None)
-        if job.get("stderr_tail"):
-            st.code(str(job["stderr_tail"]), language=None)
-        if job.get("error"):
-            st.json(job["error"])
-        if job.get("console_warning"):
-            st.warning("Das zusätzliche CMD-Protokollfenster konnte nicht geöffnet werden: " + str(job["console_warning"]))
+        st.info("Training läuft · " + str(job.get("phase") or "Vorbereitung"))
+    if job.get("blocks_start") and status in ("starting", "running", "active", "stopping"):
+        if st.button("Training sicher stoppen", key="stop_training_" + str(job_directory), type="primary",
+                     disabled=not job.get("can_stop") or status == "stopping" or bool(job.get("stop_requested"))):
+            try:
+                training_controller.request_training_stop(job_directory)
+            except (OSError, ValueError, TypeError, RuntimeError) as error:
+                st.error(f"Stoppen nicht möglich: {error}")
+            else:
+                st.rerun()
+    if job.get("error"):
+        st.error(str(job["error"]))
+    if status != "finished":
+        with st.expander("Trainingsprotokoll", expanded=False):
+            st.code("\n".join(str(job.get("log_tail") or "Noch keine Protokollmeldungen.").splitlines()[-15:]), language=None)
+            if job.get("stderr_tail"):
+                st.code(str(job["stderr_tail"]), language=None)
+    _render_training_charts(job["output_dir"], st, completed)
     key = "training_stage_last_status_" + str(job_directory)
     previous = st.session_state.get(key)
     st.session_state[key] = status
-    if previous in ("starting", "running", "active") and status in ("finished", "failed") and not job.get("blocks_start"):
+    if previous in ("starting", "running", "active", "stopping") and not job.get("blocks_start"):
         st.rerun()
 
 
 def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2, global_weights=None):
-    """Reuse/train a matching network independently of heuristic optimization."""
+    """Neue Läufe und Fortsetzungen starten ausschließlich per Klick."""
     import streamlit as st
     from apps._internal import factory_catalog
     from apps._internal.comparison import comparison_jobs as comparison_controller
@@ -158,78 +292,86 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
 
     root = SOURCES_DIRECTORY.parent
     try:
-        trained_model = factory_catalog.find_trained_model(
-            model_file, project_root=root, global_weights=global_weights)
+        models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
         jobs = training_controller.training_jobs(project_root=root)
-        comparison_busy = False
-        for job in comparison_controller.running_evaluations(project_root=root):
-            if job.get("blocks_start"):
-                comparison_busy = True
-                break
+        comparison_busy = any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Die Trainingsbedingungen konnten nicht geprüft werden: {error}")
         return None
-    busy = False
     matching = []
     for job in jobs:
-        if job.get("blocks_start"):
-            busy = True
-        if not job.get("model_file"):
-            continue
-        if Path(job["model_file"]).resolve() != Path(model_file).resolve():
-            continue
-        if job.get("model_sha256") and not model_file_matches(model_file, job["model_sha256"]):
-            continue
-        matching.append(job)
-    if trained_model is not None:
-        st.success("Passendes trainiertes Netz vorhanden.")
-        st.caption("Das vorhandene Netz kann direkt verwendet werden. Ein neues Training ist optional; "
-                   "das bisherige Netz bleibt erhalten.")
-        with st.expander("Gespeichertes neuronales Netz"):
-            st.code(str(Path(trained_model) / "model.pt"), language=None)
-    else:
-        st.info("Für diese Fabrikkonfiguration und Bewertungsgrundlage ist noch kein passendes fertiges Netz vorhanden.")
+        if job.get("model_file") and Path(job["model_file"]).resolve() == Path(model_file).resolve():
+            if not job.get("model_sha256") or model_file_matches(model_file, job["model_sha256"]):
+                matching.append(job)
+    busy = any(job.get("blocks_start") for job in jobs)
     optimization_running = bool(optimization_state and optimization_state.get("running"))
-    if optimization_running:
-        st.info("Die Heuristikoptimierung läuft. Das Netztraining ist bis zu ihrem Ende gesperrt.")
-    if busy:
-        st.warning("Ein Training läuft bereits oder sein Prozessstatus ist unklar. Kein zweiter Start.")
-    if comparison_busy:
-        st.info("Der Steuerungsvergleich läuft. Das Netztraining ist bis zu seinem Ende gesperrt.")
-    st.caption("Der Start trainiert ein neues Monte-Carlo-Netz mit insgesamt 1.000 Episoden und speichert es separat. "
-               "Der Lauf kann viele Stunden dauern. Fortschritt erscheint hier und in einem separaten CMD-Protokollfenster.")
-    button_label = "Netz trainieren – 1.000 Episoden"
-    if trained_model is not None:
-        button_label = "Neues Netz trainieren – 1.000 Episoden"
-    if st.button(button_label, key="training_stage_start", type="primary",
-                 disabled=optimization_running or busy or comparison_busy):
-        try:
-            launched = training_controller.start_training(
-                model_file, project_root=root, workers=min(2, max(1, int(cpu_workers))),
-                optimization_provenance=None, global_weights=global_weights, show_console=True,
-                allow_retraining=trained_model is not None)
-            st.session_state["training_stage_job_directory"] = launched["directory"]
-            st.session_state["training_stage_last_status_" + str(launched["directory"])] = launched.get("status", "starting")
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.error(f"Training nicht gestartet: {error}")
-        else:
-            st.rerun()
-    if matching:
-        directory = matching[0].get('directory')
+    blocked = busy or comparison_busy or optimization_running
+    if blocked:
+        st.info("Eine Berechnung läuft oder ihr Prozessstatus ist unklar. Neue Trainingsstarts sind gesperrt.")
+    if models:
+        st.success(f"{len(models)} passendes fertiges Netz vorhanden." if len(models) == 1 else f"{len(models)} passende fertige Netze vorhanden.")
+    action = st.radio("Trainingsaufgabe", ["Neues Netz trainieren", "Training fortsetzen"], horizontal=True)
+    if action == "Neues Netz trainieren":
+        defaults = training_controller.default_training_settings()
+        request = _new_training_form(model_file, st, defaults, blocked)
+        if request is not None:
+            name, settings = request
+            try:
+                launched = training_controller.start_training(model_file, project_root=root, settings=settings,
+                    workers=settings["workers"], model_name=name, global_weights=global_weights,
+                    show_console=True, allow_retraining=True)
+            except (OSError, ValueError, TypeError, RuntimeError) as error:
+                st.error(f"Training nicht gestartet: {error}")
+            else:
+                st.session_state["training_stage_job_directory"] = launched["directory"]
+                st.session_state.pop("training_history_" + Path(model_file).stem, None)
+                st.rerun()
     else:
-        directory = None
-    if directory:
-        running = bool(matching and matching[0].get("blocks_start"))
-        refresh_interval = None
-        if running:
-            refresh_interval = 2
-
-        @st.fragment(run_every=refresh_interval)
+        resumable = [job for job in matching if job.get("resumable")]
+        if resumable:
+            by_directory = {job["directory"]: job for job in resumable}
+            def resume_label(directory):
+                job = by_directory[directory]
+                return f"{Path(job['output_dir']).name} · {job['episodes']} / {job['total_episodes']} Episoden"
+            directory = st.selectbox("Unterbrochenes Training", list(by_directory), format_func=resume_label)
+            st.caption("Fortsetzen übernimmt Gewichte, Optimierer, Lernbaseline, Einstellungen und gesicherten Episodenstand.")
+            if st.button("Training fortsetzen", key="training_resume", type="primary", disabled=blocked):
+                try:
+                    launched = training_controller.resume_training(directory, project_root=root, show_console=True)
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    st.error(f"Training nicht fortgesetzt: {error}")
+                else:
+                    st.session_state["training_stage_job_directory"] = launched["directory"]
+                    st.session_state.pop("training_history_" + Path(model_file).stem, None)
+                    st.rerun()
+        else:
+            st.info("Kein unterbrochenes Training mit fortsetzbarem Trainingsstand für diese Fabrik vorhanden.")
+    history = {job["output_dir"]: job for job in matching if job.get("output_dir")}
+    for path in models:
+        history.setdefault(str(path), None)
+    if history:
+        def history_label(value):
+            return Path(value).name
+        selected = st.selectbox("Trainingsverlauf anzeigen", list(history), format_func=history_label,
+                                key="training_history_" + Path(model_file).stem)
+        job = history[selected]
+        refresh = 5 if job and job.get("blocks_start") else None
+        @st.fragment(run_every=refresh)
         def progress():
-            _render_training_progress(directory, st)
-
+            if job:
+                _render_training_progress(job["directory"], st)
+            else:
+                try:
+                    report = json.loads((Path(selected) / "training_report.json").read_text(encoding="utf-8-sig"))
+                    completed = report.get("episodes", 0)
+                except (OSError, ValueError, TypeError):
+                    completed = 0
+                st.caption(f"Gespeichertes Training: {completed} gelernte Episoden.")
+                _render_training_charts(selected, st, completed)
         progress()
-    return trained_model
+    if models:
+        return models[0]
+    return None
 
 
 def _selection_mode(report):
@@ -626,6 +768,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         else:
             report = Path(launched["report_file"])
             st.session_state["control_comparison_new_report_path"] = str(report)
+            st.session_state["control_comparison_new_model"] = str(trained_model)
             st.session_state["control_comparison_started_notice"] = str(report.parent.name)
             st.rerun()
     notice = st.session_state.pop("control_comparison_started_notice", None)
@@ -633,9 +776,10 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.success(f"Auswertung ausdrücklich gestartet: {notice}. Die Ergebnisse erscheinen unten.")
     pending = st.session_state.get("control_comparison_new_report_path")
     if pending:
-        return Path(pending)
-    else:
-        return None
+        pending_model = st.session_state.get("control_comparison_new_model")
+        if pending_model == str(trained_model) or (pending_model is None and _belongs_to_model(pending, trained_model, model_file=model_file)):
+            return Path(pending)
+    return None
 
 
 def render_control_comparison(report_path: Path | None = None, *, model_file=None, optimization_state=None,
@@ -647,12 +791,33 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
 
     @st.fragment(run_every=5)
     def results():
-        current_model = trained_model
-        if current_model is None and model_file is not None:
+        current_model = None
+        if model_file is not None:
             try:
-                current_model = factory_catalog.find_trained_model(
+                from apps._internal.comparison import comparison_jobs as comparison_controller
+                from apps._internal.training import training_jobs as training_controller
+
+                models = factory_catalog.list_trained_models(
                     model_file, project_root=SOURCES_DIRECTORY.parent,
                     global_weights=global_weights)
+                trainings = training_controller.running_trainings(project_root=SOURCES_DIRECTORY.parent)
+                was_training = st.session_state.get("comparison_training_was_busy", False)
+                st.session_state["comparison_training_was_busy"] = bool(trainings)
+                if was_training != bool(trainings):
+                    st.rerun()
+                if models:
+                    choices = [str(path) for path in models]
+                    key = "comparison_model_" + str(Path(model_file).resolve())
+                    if st.session_state.get(key) not in choices:
+                        st.session_state[key] = choices[0]
+                    locked = bool(optimization_state and optimization_state.get("running"))
+                    locked = locked or bool(trainings)
+                    locked = locked or any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=SOURCES_DIRECTORY.parent))
+                    def model_label(value):
+                        return Path(value).name
+                    selected = st.selectbox("Gespeichertes Netz für den Steuerungsvergleich", choices,
+                                            format_func=model_label, key=key, disabled=locked)
+                    current_model = Path(selected)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 st.warning(f"Das passende Netz konnte noch nicht zugeordnet werden: {error}")
         new_report = _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,

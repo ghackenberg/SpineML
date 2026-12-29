@@ -11,6 +11,7 @@ import argparse
 import ast
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -61,10 +62,90 @@ def _factory_path(model_file, root):
     raise ValueError("Eine vorhandene Python-Fabrikdatei ist erforderlich.")
 
 
-def build_training_plan(model_file, *, project_root=None, python_executable=None, workers=2):
-    """Describe a fresh fixed 1,000-episode run without executing the factory."""
-    if type(workers) is not int or not 1 <= workers <= 2:
-        raise ValueError("Für das Webtraining sind ein oder zwei Worker vorgesehen.")
+def default_training_settings():
+    """Vorgaben für ein neues Netz; jeder Aufruf liefert ein eigenes Dictionary."""
+    return {
+        "episodes": 1000, "workers": min(2, os.cpu_count() or 1), "episodes_per_update": 2,
+        "batch_size": 64, "learning_rate": 0.0001, "gamma": 1.0,
+        "baseline_mode": "past-total-return", "embedding_dim": 32, "hidden_dim": 64,
+        "mask_wait": True, "seed": 201, "train_seeds": list(range(1, 31)),
+        "baseline_seeds": list(range(31, 41)), "development_seeds": [41, 42],
+        "evaluation_seeds": list(range(91, 101)), "development_every": 100,
+        "checkpoint_every": 1, "limit_safety_factor": 2.0,
+        "unfinished_job_weight": 20.0, "time_limit_penalty": 30.0,
+        "training_wait_weight": 0.0,
+    }
+
+
+def validate_training_settings(settings=None, *, workers=None):
+    """Prüft Formulareingaben, bevor Ordner oder Prozesse angelegt werden."""
+    values = default_training_settings()
+    if settings is not None:
+        if not isinstance(settings, dict):
+            raise ValueError("Trainingseinstellungen müssen ein Dictionary sein.")
+        unknown = set(settings) - set(values)
+        if unknown:
+            raise ValueError("Unbekannte Trainingseinstellung: " + ", ".join(sorted(unknown)))
+        values.update(settings)
+    if workers is not None:
+        values["workers"] = workers
+    for name in ("episodes", "workers", "episodes_per_update", "batch_size", "embedding_dim",
+                 "hidden_dim", "development_every", "checkpoint_every"):
+        if type(values[name]) is not int or values[name] < 1:
+            raise ValueError(f"{name} muss eine positive ganze Zahl sein.")
+    worker_limit = min(20, os.cpu_count() or 1)
+    if values["workers"] > worker_limit:
+        raise ValueError(f"Auf diesem PC sind höchstens {worker_limit} Simulations-Worker vorgesehen.")
+    if type(values["seed"]) is not int or not 0 <= values["seed"] <= 2**32 - values["workers"]:
+        raise ValueError("Der Trainings-Seed einschließlich Worker-Versatz muss zwischen 0 und 2**32-1 liegen.")
+    for name in ("learning_rate", "gamma", "limit_safety_factor", "unfinished_job_weight",
+                 "time_limit_penalty", "training_wait_weight"):
+        value = values[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{name} muss eine endliche Zahl sein.")
+        values[name] = float(value)
+    if values["learning_rate"] <= 0 or not 0 <= values["gamma"] <= 1:
+        raise ValueError("Die Lernrate muss positiv sein; Gamma muss zwischen 0 und 1 liegen.")
+    if values["limit_safety_factor"] <= 1:
+        raise ValueError("Der Reservefaktor für die Simulationszeitgrenze muss größer als 1 sein.")
+    for name in ("unfinished_job_weight", "time_limit_penalty", "training_wait_weight"):
+        if values[name] < 0:
+            raise ValueError(f"{name} darf nicht negativ sein.")
+    if values["baseline_mode"] not in ("none", "past-episode-mean", "past-total-return"):
+        raise ValueError("Unbekannte Lernbaseline.")
+    if values["baseline_mode"] == "past-episode-mean" and values["gamma"] != 1:
+        raise ValueError("past-episode-mean benötigt Gamma 1.")
+    if type(values["mask_wait"]) is not bool:
+        raise ValueError("mask_wait muss True oder False sein.")
+    if values["mask_wait"] and values["training_wait_weight"]:
+        raise ValueError("Bei aktiver Wartemaske muss das Gewicht der freiwilligen Wartequote 0 bleiben.")
+    used = set()
+    for name in ("train_seeds", "baseline_seeds", "development_seeds", "evaluation_seeds"):
+        group = values[name]
+        if not isinstance(group, (list, tuple)) or not group:
+            raise ValueError(f"{name} benötigt mindestens einen Seed.")
+        if any(type(seed) is not int or not 0 <= seed < 2**32 for seed in group):
+            raise ValueError(f"{name} benötigt ganze Seeds zwischen 0 und 2**32-1.")
+        if len(set(group)) != len(group) or used.intersection(group):
+            raise ValueError("Seeds dürfen sich weder innerhalb einer Gruppe noch zwischen den Gruppen wiederholen.")
+        used.update(group)
+        values[name] = list(group)
+    if len(values["baseline_seeds"]) < 2:
+        raise ValueError("Für die automatische Zeitgrenze werden mindestens zwei Referenz-Seeds benötigt.")
+    return values
+
+
+def _plan_settings(plan):
+    values = default_training_settings()
+    for name in values:
+        if name in plan:
+            values[name] = plan[name]
+    return values
+
+
+def build_training_plan(model_file, *, project_root=None, python_executable=None, workers=None, settings=None):
+    """Beschreibt einen neuen Lauf, ohne die Fabrik oder das Netz auszuführen."""
+    settings = validate_training_settings(settings, workers=workers)
     root = Path(project_root or PROJECT_ROOT).resolve()
     factory = _factory_path(model_file, root)
     trainer = root / "sources/apps/_internal/training/train_monte_carlo.py"
@@ -83,40 +164,36 @@ def build_training_plan(model_file, *, project_root=None, python_executable=None
     for path in paths:
         if path.is_file():
             inputs[str(path.resolve())] = helper._sha256(path)
-    return {"format_version": 1, "kind": "monte_carlo_web_training", "project_root": str(root),
+    return {"format_version": 2, "kind": "monte_carlo_web_training", "project_root": str(root),
             "python_executable": str(Path(python_executable or sys.executable).resolve()),
             "trainer": str(trainer), "model_file": str(factory),
-            "model_sha256": helper._sha256(factory), "algorithm": "monte-carlo",
-            "episodes": 1000, "workers": workers, "episodes_per_update": workers,
-            "train_seeds": list(range(1, 31)), "baseline_seeds": list(range(31, 41)),
-            "development_seeds": [41, 42], "evaluation_seeds": list(range(91, 101)),
-            "seed": 201, "device": "cuda", "batch_size": 64, "learning_rate": 0.0001,
-            "gamma": 1.0, "baseline_mode": "past-total-return", "mask_wait": True,
-            "training_wait_weight": 0.0,
-            "development_every": 100, "checkpoint_every": 1, "limit_safety_factor": 2.0,
+            "model_sha256": helper._sha256(factory), "algorithm": "monte-carlo", "device": "cuda",
+            **settings,
             "input_hashes": inputs}
 
 
 def _command(plan):
+    if plan.get("resume"):
+        command = [plan["python_executable"], "-u", plan["trainer"], "--resume", plan["output_dir"],
+                   "--model", plan["model_file"]]
+        if plan.get("stop_request_file"):
+            command.extend(["--stop-request-file", plan["stop_request_file"]])
+        return command
+    settings = _plan_settings(plan)
     command = [plan["python_executable"], "-u", plan["trainer"], "--algorithm", "monte-carlo",
                "--device", "cuda", "--model", plan["model_file"], "--output", plan["output_dir"],
-               "--episodes", "1000", "--workers", str(plan["workers"]),
-               "--episodes-per-update", str(plan["episodes_per_update"])]
-    command.append("--train-seeds")
-    for seed in plan["train_seeds"]:
-        command.append(str(seed))
-    command.append("--baseline-seeds")
-    for seed in plan["baseline_seeds"]:
-        command.append(str(seed))
-    command.append("--evaluation-seeds")
-    for seed in plan["evaluation_seeds"]:
-        command.append(str(seed))
-    command.extend([
-        "--seed", "201", "--batch-size", "64", "--learning-rate", "0.0001",
-        "--gamma", "1", "--baseline-mode", "past-total-return", "--mask-wait",
-        "--training-wait-weight", "0",
-        "--development-every", "100", "--checkpoint-every", "1", "--limit-safety-factor", "2",
-    ])
+               "--episodes", str(settings["episodes"])]
+    for name in ("workers", "episodes_per_update", "seed", "batch_size", "learning_rate", "gamma",
+                 "baseline_mode", "embedding_dim", "hidden_dim", "training_wait_weight", "unfinished_job_weight",
+                 "time_limit_penalty", "development_every", "checkpoint_every", "limit_safety_factor"):
+        command.extend(["--" + name.replace("_", "-"), str(settings[name])])
+    for name in ("train_seeds", "baseline_seeds", "development_seeds", "evaluation_seeds"):
+        command.append("--" + name.replace("_", "-"))
+        command.extend(str(seed) for seed in settings[name])
+    if settings["mask_wait"]:
+        command.append("--mask-wait")
+    if plan.get("stop_request_file"):
+        command.extend(["--stop-request-file", plan["stop_request_file"]])
     return command
 
 
@@ -187,20 +264,99 @@ def _finished_artifacts(plan):
     report = _read_json(output / "training_report.json")
     manifest = _read_json(output / "manifest.json")
     context = manifest.get("artifact_context") or {}
+    target = plan["episodes"]
     if (report.get("status") != "finished" or type(report.get("episodes")) is not int
-            or report["episodes"] != 1000
-            or report.get("requested_episodes", 1000) != 1000
+            or report["episodes"] != target
+            or report.get("requested_episodes", target) != target
             or manifest.get("algorithm") != "TianshouREINFORCE"
-            or manifest.get("requested_episodes") != 1000
+            or manifest.get("requested_episodes") != target
             or manifest.get("policy_class") not in ("MonteCarloPolicy", "ReinforcePolicy")
             or context.get("schema_version") != 6
             or not model_file_matches(plan["model_file"], context.get("model_sha256"))):
-        raise ValueError("Das Training ist noch nicht mit 1.000 Episoden und passender Fabrik abgeschlossen.")
+        raise ValueError(f"Das Training ist noch nicht mit {target} Episoden und passender Fabrik abgeschlossen.")
     for name in ("model.pt", "training_checkpoint.pt", "manifest.json"):
         path = output / name
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"Der vollständige Trainingsabschluss fehlt: {name}")
     return report
+
+
+def _saved_progress(output, logs, target):
+    """Zählt nur bestätigte Sicherungen, nicht schon gesammelte neue Episoden."""
+    progress = {"episodes": 0, "collections": 0, "gradient_updates": 0}
+    try:
+        saved = _read_json(output / "checkpoint_progress.json")
+        manifest = _read_json(output / "manifest.json")
+        filename = saved.get("checkpoint_file")
+        if (not isinstance(filename, str) or Path(filename).name != filename
+                or filename != manifest.get("training_checkpoint_file")
+                or saved.get("training_run_id") != manifest.get("training_run_id")
+                or not (output / filename).is_file() or (output / filename).stat().st_size == 0):
+            raise ValueError("Die Fortschrittsangabe passt nicht zur Trainingssicherung.")
+        if "training_signature" in saved:
+            from apps._internal.training.training_checkpoints import training_signature
+            if saved["training_signature"] != training_signature(manifest):
+                raise ValueError("Die Fortschrittsangabe gehört zu anderen Trainingseinstellungen.")
+        if "checkpoint_sha256" in saved:
+            if saved["checkpoint_sha256"] != _helpers()._sha256(output / filename):
+                raise ValueError("Checkpoint und Fortschrittsdatei wurden nicht gemeinsam gesichert.")
+        for name in progress:
+            if type(saved.get(name)) is not int or saved[name] < 0:
+                raise ValueError("Ungültiger gespeicherter Fortschritt.")
+        if saved["episodes"] > target:
+            raise ValueError("Die Sicherung überschreitet das Trainingsziel.")
+        progress.update({name: saved[name] for name in progress})
+        return progress
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    # Ältere Läufe haben noch keine separate Fortschrittsdatei. Die Meldung
+    # wird erst nach dem erfolgreichen atomaren Schreiben ausgegeben.
+    for match in _CHECKPOINT_PROGRESS.finditer(logs):
+        if int(match.group(2)) == target:
+            progress["episodes"] = max(progress["episodes"], min(target, int(match.group(1))))
+    return progress
+
+
+def _check_inputs(plan):
+    helper = _helpers()
+    if not isinstance(plan.get("input_hashes"), dict) or not plan["input_hashes"]:
+        raise ValueError("Die Herkunft des Trainingsprogramms fehlt.")
+    for filename, digest in plan["input_hashes"].items():
+        path = Path(filename)
+        if not path.is_file() or helper._sha256(path) != digest:
+            raise ValueError("Fabrik oder Trainingsprogramm wurden seit dem Start verändert. "
+                             "Dieser Lauf kann nicht unverändert fortgesetzt werden.")
+
+
+def _managed_job(directory, project_root=None):
+    directory = Path(directory).resolve()
+    plan = _read_json(directory / "plan.json")
+    root = Path(project_root or plan["project_root"]).resolve()
+    if root != Path(plan["project_root"]).resolve() or directory.parent != root / "rl_runs/training_jobs":
+        raise ValueError("Nur eigene Trainingsaufträge dieses Projekts dürfen geändert werden.")
+    output = Path(plan["output_dir"]).resolve()
+    if output.parent not in (root / "trained_models/monte-carlo", root / "rl_runs/training"):
+        raise ValueError("Der Modellordner gehört nicht zu diesem Projekt.")
+    return directory, plan, root
+
+
+def _resume_manifest(plan):
+    from apps._internal.training.training_checkpoints import read_resume_manifest
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+    manifest = read_resume_manifest(plan["output_dir"])
+    settings = manifest["training_settings"]
+    if settings.get("episodes") != plan["episodes"]:
+        raise ValueError("Trainingsziel und gespeicherter Lernstand widersprechen sich.")
+    if not model_file_matches(plan["model_file"], manifest.get("artifact_context", {}).get("model_sha256")):
+        raise ValueError("Die Fabrik passt nicht zur gespeicherten Trainingssicherung.")
+    for name in default_training_settings():
+        if name in settings and name in plan and settings[name] != plan[name]:
+            raise ValueError(f"Die gespeicherte Trainingseinstellung {name} wurde verändert.")
+    checkpoint = Path(plan["output_dir"]) / manifest["training_checkpoint_file"]
+    if checkpoint.stat().st_size == 0:
+        raise ValueError("Die Trainingssicherung ist leer.")
+    return manifest
 
 
 def _process_state(metadata, launch):
@@ -225,11 +381,15 @@ def _process_state(metadata, launch):
             expected = helper._moment(identity)
             if expected and observed and abs((observed - expected).total_seconds()) <= 1:
                 return "active", True, "Der eigene Trainingsprozess ist aktiv."
+            if expected and observed:
+                continue  # Diese historische PID gehört inzwischen einem anderen Prozess.
             if expected is None:
                 start = helper._moment(metadata.get("started_at_utc"))
                 if observed and start and abs((observed - start).total_seconds()) <= 180:
                     return "active", True, "Der eigene Trainingsprozess ist aktiv."
             uncertain = True
+    if not has_pid and metadata.get("status") == "failed":
+        return "failed", False, "Der Auftrag scheiterte vor dem Start eines Trainingsprozesses."
     if uncertain or not has_pid:
         return "unverified", True, "Der Trainingsprozessstatus ist nicht sicher geklärt."
     return "failed", False, "Der Prozess endete ohne bestätigten vollständigen Trainingsabschluss."
@@ -241,16 +401,18 @@ def read_training_job(directory):
     metadata = _read_json(directory / "execution.json")
     plan = _read_json(directory / "plan.json")
     output = Path(plan["output_dir"])
+    target = plan.get("episodes", 1000)
+    if type(target) is not int or target < 1:
+        raise ValueError("Das Trainingsziel ist ungültig.")
     logs = _tail(directory / "stdout.log")
     stderr = _tail(directory / "stderr.log")
     episode = _last_jsonl(output / "episodes.jsonl", "episode")
     collection = _last_jsonl(output / "collections.jsonl", "collection")
-    episodes = min(1000, max(episode.get("episode", 0), collection.get("episodes", 0)))
-    # The console checkpoint message is a fallback before history files become
-    # visible, never an invented future episode count.
-    for match in _CHECKPOINT_PROGRESS.finditer(logs):
-        if int(match.group(2)) == 1000:
-            episodes = max(episodes, min(1000, int(match.group(1))))
+    saved = _saved_progress(output, logs, target)
+    episodes = saved["episodes"]
+    if collection.get("episodes", 0) <= episodes:
+        saved["collections"] = max(saved["collections"], collection.get("collection", 0))
+        saved["gradient_updates"] = max(saved["gradient_updates"], collection.get("gradient_updates", 0))
     phase = "Vorbereitung und Heuristik-Kalibrierung"
     if episodes:
         phase = "Training"
@@ -258,12 +420,15 @@ def read_training_job(directory):
     if development and logs.rstrip().endswith(development[-1].group(0)):
         phase = "Entwicklungsprüfung"
     result = {**metadata, "directory": str(directory), "output_dir": str(output),
-              "model_file": plan["model_file"], "total_episodes": 1000, "episodes": episodes,
+              "model_file": plan["model_file"], "total_episodes": target, "episodes": episodes,
+              "episodes_safe": episodes, "settings": _plan_settings(plan),
+              "model_name": plan.get("model_name") or output.name,
               "episodes_logged": episode.get("episode", 0),
-              "collections": collection.get("collection", 0),
-              "gradient_updates": collection.get("gradient_updates", 0),
+              "collections": saved["collections"],
+              "gradient_updates": saved["gradient_updates"],
               "phase": phase, "log_tail": logs, "stderr_tail": stderr,
-              "blocks_start": False, "execution_status": metadata.get("status")}
+              "blocks_start": False, "execution_status": metadata.get("status"),
+              "resumable": False, "stop_requested": (directory / "stop_requested.json").is_file()}
     try:
         launch = _read_json(directory / "launch.json")
     except (OSError, ValueError):
@@ -279,15 +444,42 @@ def read_training_job(directory):
     elif status == "finished":
         try:
             report = _finished_artifacts(plan)
-            result.update(episodes=1000, phase="Abgeschlossen",
+            result.update(episodes=target, episodes_safe=target, phase="Abgeschlossen",
                           completed_episodes=report.get("completed_episodes"),
                           limit_episodes=report.get("limit_episodes"))
         except (OSError, ValueError, TypeError) as error:
             result.update(status="failed", detail=str(error), phase="Abschluss unvollständig")
-    elif status == "failed":
-        result["phase"] = "Fehlgeschlagen"
+    elif status in ("failed", "paused", "interrupted"):
+        process_status, blocked, detail = _process_state(metadata, launch)
+        if blocked:
+            result.update(status=process_status, blocks_start=True, detail=detail)
+        elif status in ("paused", "interrupted"):
+            result.update(status="paused", phase="Pausiert")
+        else:
+            result["phase"] = "Fehlgeschlagen"
     else:
         result.update(status="unverified", blocks_start=True, detail="Unbekannter Trainingsstatus.")
+    if result["blocks_start"] and result["stop_requested"] and result["status"] == "active":
+        result.update(status="stopping", phase="Pause nach der nächsten gesicherten Lernphase angefordert")
+    result["can_stop"] = result["blocks_start"] and result["status"] == "active" and not result["stop_requested"]
+    if not result["blocks_start"] and result["status"] != "finished":
+        try:
+            _check_inputs(plan)
+            manifest = _resume_manifest(plan)
+            result["checkpoint_file"] = str(output / manifest["training_checkpoint_file"])
+            # Bei einer Pause nach der letzten Sammlung können noch Prüfungen
+            # und der bestätigte Abschluss fehlen. Fortsetzen sammelt dann
+            # keine zusätzliche Episode, sondern schließt den Lauf sauber ab.
+            result["resumable"] = episodes <= target
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            result["resume_error"] = str(error)
+    elapsed = metadata.get("elapsed_seconds", 0.0)
+    if result["blocks_start"]:
+        started = _helpers()._moment(metadata.get("attempt_started_at_utc") or metadata.get("started_at_utc"))
+        if started:
+            elapsed = metadata.get("elapsed_seconds_before_attempt", 0.0) + max(
+                0.0, (datetime.now(timezone.utc) - started).total_seconds())
+    result["elapsed_seconds"] = elapsed
     return result
 
 
@@ -324,7 +516,54 @@ def _launch_console(plan, directory):
     return {"console_pid": process.pid, "console_command": command}
 
 
-def start_training(model_file, *, project_root=None, workers=2,
+def _assert_no_active_jobs(root):
+    if running_trainings(root):
+        raise TrainingBusyError("Es läuft bereits ein Training, oder sein Prozessstatus ist unklar.")
+    for row in _helpers().running_evaluations(root):
+        if row.get("blocks_start"):
+            raise TrainingBusyError("Es läuft bereits ein Steuerungsvergleich, oder sein Prozessstatus ist unklar.")
+
+
+def _launch_owner(plan, directory, metadata, show_console):
+    helper = _helpers()
+    helper._atomic_json(directory / "plan.json", plan)
+    helper._atomic_json(directory / "launch.json", {})
+    helper._atomic_json(directory / "execution.json", metadata)
+    supervisor_command = [plan["python_executable"], "-u", str(Path(__file__).resolve()), "--supervise", str(directory)]
+    options = {"cwd": plan["project_root"], "shell": False, "start_new_session": not _IS_WINDOWS}
+    if _IS_WINDOWS:
+        options["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    process = None
+    try:
+        with (directory / "supervisor.log").open("a", encoding="utf-8") as output_stream:
+            process = subprocess.Popen(supervisor_command, stdout=output_stream, stderr=output_stream, **options)
+        identity = helper._process_snapshot(process.pid).get("created_at_utc")
+        helper._atomic_json(directory / "launch.json", {"supervisor_pid": process.pid,
+                                                       "supervisor_created_at_utc": identity})
+    except (OSError, ValueError) as error:
+        metadata.update(status="failed", error={"type": type(error).__name__, "message": str(error)},
+                        finished_at_utc=datetime.now(timezone.utc).isoformat())
+        if process is not None:
+            metadata["supervisor_pid"] = process.pid
+            try:
+                from apps._internal.web.process_cleanup import _stop_owned_tree
+                _stop_owned_tree(process, supervisor_command)
+            except BaseException as cleanup_error:
+                metadata.update(status="cleanup_uncertain", cleanup_error=str(cleanup_error))
+        helper._atomic_json(directory / "execution.json", metadata)
+        raise
+    console = {"console_pid": None}
+    if show_console:
+        try:
+            console = _launch_console(plan, directory)
+        except OSError as error:
+            console["console_warning"] = f"Training gestartet, aber Konsole nicht geöffnet: {error}"
+    helper._atomic_json(directory / "console.json", console)
+    return {**metadata, **console, "directory": str(directory), "supervisor_pid": process.pid,
+            "blocks_start": True}
+
+
+def start_training(model_file, *, project_root=None, workers=None, settings=None, model_name=None,
                    optimization_provenance=None, global_weights=None, show_console=True,
                    allow_retraining=False):
     """Create exactly one fresh training job on an explicit UI button click."""
@@ -332,20 +571,18 @@ def start_training(model_file, *, project_root=None, workers=2,
         raise ValueError("show_console muss True oder False sein.")
     if type(allow_retraining) is not bool:
         raise ValueError("allow_retraining muss True oder False sein.")
-    plan = build_training_plan(model_file, project_root=project_root, workers=workers)
+    plan = build_training_plan(model_file, project_root=project_root, workers=workers, settings=settings)
+    if model_name is None:
+        model_name = Path(plan["model_file"]).stem
+    if not isinstance(model_name, str) or not model_name.strip() or len(model_name.strip()) > 80:
+        raise ValueError("Der Modellname muss 1 bis 80 Zeichen enthalten.")
+    plan["model_name"] = model_name.strip()
     _validate_provenance(optimization_provenance, plan)
     plan["optimization_provenance"] = optimization_provenance
     helper = _helpers()
     root = Path(plan["project_root"])
     with helper._start_lock(root):
-        busy = bool(running_trainings(root))
-        if not busy:
-            for row in helper.running_evaluations(root):
-                if row["blocks_start"]:
-                    busy = True
-                    break
-        if busy:
-            raise TrainingBusyError("Es läuft bereits ein Training oder Vergleich, oder der Prozessstatus ist unklar.")
+        _assert_no_active_jobs(root)
         # Ein altes Browserfenster darf nicht versehentlich ein zweites Netz
         # trainieren. Ein bewusst gewähltes neues Training bleibt möglich.
         from apps._internal.factory_catalog import find_trained_model
@@ -356,57 +593,76 @@ def start_training(model_file, *, project_root=None, workers=2,
                                            global_weights=global_weights)
         if finished_model is not None and not allow_retraining:
             raise TrainingBusyError(f"Ein passendes fertig trainiertes Netz ist bereits vorhanden: {finished_model}. "
-                                    "Dieses Netz verwenden; kein neues 1.000er-Training gestartet.")
-        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(plan["model_file"]).stem)[:50]
+                                    "Ein neues Training muss ausdrücklich gewählt werden.")
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", plan["model_name"]).strip("_")[:60]
+        if not stem:
+            raise ValueError("Der Modellname benötigt mindestens einen Buchstaben oder eine Zahl.")
         identifier = f"{stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex[:8]}"
         directory = root / "rl_runs/training_jobs" / identifier
-        output = root / "rl_runs/training" / identifier
-        directory.mkdir(parents=True)
+        output = root / "trained_models/monte-carlo" / identifier
+        directory.mkdir(parents=True, exist_ok=False)
         output.parent.mkdir(parents=True, exist_ok=True)
         if output.exists():
             raise FileExistsError("Ein vorhandener Trainingsordner wird nicht überschrieben.")
         plan["output_dir"] = str(output)
+        plan["stop_request_file"] = str(directory / "stop_requested.json")
+        now = datetime.now(timezone.utc).isoformat()
         metadata = {"status": "starting", "controller": "web_training",
                     "web_session_id": os.environ.get("SPINEML_WEB_SESSION_ID"),
-                    "started_at_utc": datetime.now(timezone.utc).isoformat(), "finished_at_utc": None,
+                    "started_at_utc": now, "attempt_started_at_utc": now, "finished_at_utc": None,
+                    "attempt": 1, "elapsed_seconds": 0.0, "elapsed_seconds_before_attempt": 0.0,
                     "supervisor_pid": None, "trainer_pid": None, "returncode": None,
                     "model_file": plan["model_file"], "model_sha256": plan["model_sha256"],
-                    "output_dir": str(output), "total_episodes": 1000, "episodes": 0,
+                    "output_dir": str(output), "total_episodes": plan["episodes"], "episodes": 0,
                     "command": _command(plan)}
-        helper._atomic_json(directory / "plan.json", plan)
-        helper._atomic_json(directory / "execution.json", metadata)
-        supervisor_command = [plan["python_executable"], "-u", str(Path(__file__).resolve()), "--supervise", str(directory)]
-        options = {"cwd": str(root), "shell": False, "start_new_session": not _IS_WINDOWS}
-        if _IS_WINDOWS:
-            options["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-        process = None
-        try:
-            with (directory / "supervisor.log").open("x", encoding="utf-8") as output_stream:
-                process = subprocess.Popen(supervisor_command, stdout=output_stream, stderr=output_stream, **options)
-            identity = helper._process_snapshot(process.pid).get("created_at_utc")
-            helper._atomic_json(directory / "launch.json", {"supervisor_pid": process.pid,
-                                                           "supervisor_created_at_utc": identity})
-        except (OSError, ValueError) as error:
-            metadata.update(status="failed", error={"type": type(error).__name__, "message": str(error)},
-                            finished_at_utc=datetime.now(timezone.utc).isoformat())
-            if process is not None:
-                metadata["supervisor_pid"] = process.pid
-                try:
-                    from apps._internal.web.process_cleanup import _stop_owned_tree
-                    _stop_owned_tree(process, supervisor_command)
-                except BaseException as cleanup_error:
-                    metadata.update(status="cleanup_uncertain", cleanup_error=str(cleanup_error))
-            helper._atomic_json(directory / "execution.json", metadata)
-            raise
-        console = {"console_pid": None}
-        if show_console:
-            try:
-                console = _launch_console(plan, directory)
-            except OSError as error:
-                console["console_warning"] = f"Training gestartet, aber Konsole nicht geöffnet: {error}"
-            helper._atomic_json(directory / "console.json", console)
-        return {**metadata, **console, "directory": str(directory), "supervisor_pid": process.pid,
-                "blocks_start": True}
+        return _launch_owner(plan, directory, metadata, show_console)
+
+
+def request_training_stop(directory):
+    """Fordert eine Pause an; beendet keinen Prozess mitten in einem Lernschritt."""
+    directory, plan, root = _managed_job(directory)
+    helper = _helpers()
+    with helper._start_lock(root):
+        job = read_training_job(directory)
+        if not job.get("can_stop"):
+            if job.get("stop_requested"):
+                return job
+            raise TrainingBusyError("Dieser Trainingsprozess ist nicht eindeutig aktiv; keine neue Pausenanforderung.")
+        helper._atomic_json(directory / "stop_requested.json", {
+            "requested_at_utc": datetime.now(timezone.utc).isoformat(), "output_dir": plan["output_dir"]})
+    return read_training_job(directory)
+
+
+def resume_training(directory, *, project_root=None, show_console=True):
+    """Setzt genau diesen Lauf mit seinen gespeicherten Einstellungen fort."""
+    if type(show_console) is not bool:
+        raise ValueError("show_console muss True oder False sein.")
+    directory, plan, root = _managed_job(directory, project_root)
+    helper = _helpers()
+    with helper._start_lock(root):
+        job = read_training_job(directory)
+        if job.get("blocks_start"):
+            raise TrainingBusyError("Der bisherige Prozess ist noch aktiv oder sein Ende ist nicht sicher geklärt.")
+        if not job.get("resumable"):
+            raise ValueError(job.get("resume_error") or "Dieser Lauf hat keine fortsetzbare Trainingssicherung.")
+        _assert_no_active_jobs(root)
+        _check_inputs(plan)
+        _resume_manifest(plan)
+        stop_file = directory / "stop_requested.json"
+        if stop_file.is_file():
+            stop_file.unlink()
+        plan.update(resume=True, stop_request_file=str(stop_file))
+        metadata = _read_json(directory / "execution.json")
+        metadata.pop("error", None)
+        metadata.update(status="starting", finished_at_utc=None, returncode=None,
+                        supervisor_pid=None, supervisor_created_at_utc=None,
+                        trainer_pid=None, trainer_created_at_utc=None,
+                        attempt=metadata.get("attempt", 1) + 1,
+                        attempt_started_at_utc=datetime.now(timezone.utc).isoformat(),
+                        elapsed_seconds_before_attempt=job.get("elapsed_seconds", 0.0),
+                        web_session_id=os.environ.get("SPINEML_WEB_SESSION_ID"),
+                        episodes=job["episodes"], command=_command(plan))
+        return _launch_owner(plan, directory, metadata, show_console)
 
 
 def _supervise(directory):
@@ -416,21 +672,22 @@ def _supervise(directory):
     metadata = _read_json(directory / "execution.json")
     saved = _read_json(directory / "plan.json")
     process, code = None, 1
+    started = time.monotonic()
     try:
-        plan = build_training_plan(saved["model_file"], project_root=saved["project_root"],
-                                   python_executable=saved["python_executable"], workers=saved["workers"])
-        plan.update(output_dir=saved["output_dir"], optimization_provenance=saved.get("optimization_provenance"))
-        if plan != saved:
-            raise ValueError("Trainingsprogramm, Fabrik oder Einstellungen wurden vor dem Start verändert.")
+        directory, plan, root = _managed_job(directory)
+        validate_training_settings(_plan_settings(plan))
+        _check_inputs(plan)
         output = Path(plan["output_dir"])
-        if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        if plan.get("resume"):
+            _resume_manifest(plan)
+        elif output.exists() and (not output.is_dir() or any(output.iterdir())):
             raise ValueError("Der neue Trainingsordner muss fehlen oder leer sein.")
         command = _command(plan)
         options = {"cwd": plan["project_root"], "shell": False, "start_new_session": not _IS_WINDOWS}
         if _IS_WINDOWS:
             options["creationflags"] = subprocess.CREATE_NO_WINDOW
-        with (directory / "stdout.log").open("x", encoding="utf-8") as stdout, \
-                (directory / "stderr.log").open("x", encoding="utf-8") as stderr:
+        with (directory / "stdout.log").open("a", encoding="utf-8") as stdout, \
+                (directory / "stderr.log").open("a", encoding="utf-8") as stderr:
             process = subprocess.Popen(command, stdout=stdout, stderr=stderr, **options)
             metadata.update(status="running", command=command, supervisor_pid=os.getpid(), trainer_pid=process.pid,
                             supervisor_created_at_utc=helper._process_snapshot(os.getpid()).get("created_at_utc"),
@@ -438,18 +695,26 @@ def _supervise(directory):
             helper._atomic_json(directory / "execution.json", metadata)
             code = process.wait()
         metadata["returncode"] = code
-        unchanged = True
-        for path, digest in plan["input_hashes"].items():
-            source = Path(path)
-            if not source.is_file() or helper._sha256(source) != digest:
-                unchanged = False
-                break
-        metadata["inputs_unchanged"] = unchanged
-        if code != 0 or not unchanged:
+        try:
+            _check_inputs(plan)
+            metadata["inputs_unchanged"] = True
+        except ValueError:
+            metadata["inputs_unchanged"] = False
+            raise
+        if code != 0:
             raise RuntimeError(f"Training nicht erfolgreich abgeschlossen (Endcode {code}).")
-        report = _finished_artifacts(plan)
-        metadata.update(status="finished", episodes=1000, completed_episodes=report.get("completed_episodes"),
-                        limit_episodes=report.get("limit_episodes"))
+        report = _read_json(output / "training_report.json")
+        if report.get("status") == "finished":
+            report = _finished_artifacts(plan)
+            metadata.update(status="finished", episodes=plan["episodes"],
+                            completed_episodes=report.get("completed_episodes"),
+                            limit_episodes=report.get("limit_episodes"))
+        elif report.get("status") in ("interrupted", "paused", "planned_stop"):
+            _resume_manifest(plan)
+            progress = _saved_progress(output, _tail(directory / "stdout.log"), plan["episodes"])
+            metadata.update(status="paused", episodes=progress["episodes"])
+        else:
+            raise ValueError("Der Trainingsprozess hat keinen gültigen Abschluss oder gesicherten Pausenstand gemeldet.")
     except BaseException as error:
         metadata.update(status="failed", error={"type": type(error).__name__, "message": str(error)})
         if process is not None and process.poll() is None:
@@ -461,13 +726,15 @@ def _supervise(directory):
         code = code or 1
     finally:
         metadata["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        metadata["elapsed_seconds"] = metadata.get("elapsed_seconds_before_attempt", 0.0) + max(
+            0.0, time.monotonic() - started)
         helper._atomic_json(directory / "execution.json", metadata)
     return code
 
 
 def _console(directory):
     """Read-only console progress; Ctrl+C/closing this window does not stop training."""
-    print("SpineML - Monte-Carlo-Training (1.000 Episoden)", flush=True)
+    print("SpineML - Monte-Carlo-Training", flush=True)
     print("Dieses Fenster zeigt nur Fortschritt. Schliessen beendet NICHT das Training.", flush=True)
     previous_count, previous_text = None, ""
     try:
@@ -475,7 +742,7 @@ def _console(directory):
             job = read_training_job(directory)
             count = job["episodes"]
             if count != previous_count:
-                print(f"\nTrainingsfortschritt: {count}/1000 Episoden", flush=True)
+                print(f"\nTrainingsfortschritt: {count}/{job['total_episodes']} Episoden", flush=True)
                 previous_count = count
             text = job["log_tail"]
             if text != previous_text:
@@ -487,7 +754,7 @@ def _console(directory):
                     line_ending = ""
                 print(text[overlap:], end=line_ending, flush=True)
                 previous_text = text
-            if job["status"] in ("finished", "failed", "cleanup_uncertain"):
+            if job["status"] in ("finished", "paused", "failed", "cleanup_uncertain"):
                 print(f"\nStatus: {job['status']}", flush=True)
                 if job.get("stderr_tail"):
                     print(job["stderr_tail"], flush=True)

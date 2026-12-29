@@ -170,7 +170,8 @@ def build_evaluation_plan(run_dir, deterministic: bool, *, project_root=None,
     training = _seeds(manifest.get("train_seeds"), "Trainings-Seeds")
     reference = _seeds(baseline.get("seeds"), "Baseline-Seeds")
     validation = _seeds(manifest.get("validation_seeds") or [], "Prüf-Seeds", allow_empty=True)
-    if set(seeds) & set(training + reference + validation):
+    development = _seeds(manifest.get("development_seeds") or [], "Entwicklungs-Seeds", allow_empty=True)
+    if set(seeds) & set(training + reference + validation + development):
         raise ValueError("Die Test-Seeds überschneiden sich mit Training oder Referenz/Prüfung.")
     draws = None
     network_runs_per_seed = 1

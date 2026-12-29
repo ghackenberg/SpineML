@@ -16,15 +16,17 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def reward_metadata(training_wait_weight=None) -> dict:
+def reward_metadata(training_wait_weight=None, unfinished_job_weight=20.0, time_limit_penalty=30.0) -> dict:
     """Beschreibt die Endbelohnung und die getrennten Vergleichskosten."""
     if training_wait_weight is not None:
         return dict(reward_mode="terminal_cost", training_wait_weight=training_wait_weight,
+                    training_cost_parameters=dict(unfinished_job_weight=unfinished_job_weight,
+                                                  time_limit_penalty=time_limit_penalty),
                     reward_semantics=dict(
                         base_terminal_reward="1/(1+training cost excluding waits)",
                         training_reward="zero except terminal 1/(1+training_cost)",
-                        training_cost="global_cost + 20*unfinished fraction + 30*timeout + training_wait_weight*voluntary wait fraction",
-                        total_cost="same formula with common wait weight 1"))
+                        training_cost="global_cost + unfinished_job_weight*unfinished fraction + time_limit_penalty*timeout + training_wait_weight*voluntary wait fraction",
+                        total_cost="common evaluation only: global_cost + 20*unfinished fraction + 30*timeout + voluntary wait fraction"))
     return {
         "reward_mode": "terminal_global_cost",
         "reward_semantics": {
@@ -47,12 +49,14 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
     baseline_mode = getattr(args, "baseline_mode", "none")
     if baseline_mode not in ("none", "past-episode-mean", "past-total-return"):
         raise ValueError("Unbekannter Return-Baseline-Modus.")
-    if baseline_mode != "none" and gamma != 1.0:
+    if baseline_mode == "past-episode-mean" and gamma != 1.0:
         raise ValueError("Die Return-Baseline past-episode-mean benötigt gamma=1.")
     if getattr(model, "baseline_mode", "none") != baseline_mode:
         raise ValueError("Modell und angeforderter Return-Baseline-Modus widersprechen sich.")
     validate_reward_configuration(training_settings(args), context)
-    reward = reward_metadata(getattr(args, "training_wait_weight", None))
+    reward = reward_metadata(getattr(args, "training_wait_weight", None),
+                             getattr(args, "unfinished_job_weight", 20.0),
+                             getattr(args, "time_limit_penalty", 30.0))
     versions = {}
     for name in ("torch", "tianshou", "gymnasium", "SpineML"):
         versions[name] = importlib.metadata.version(name)
@@ -74,7 +78,7 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
         return_estimation = "undiscounted"
     limit_semantics = "terminal failure according to cost_version; no timeout value bootstrap"
     if getattr(args, "training_wait_weight", None) is not None:
-        limit_semantics = "terminal 1/(1+training_cost), includes 30 for timeout and 20 * unfinished fraction"
+        limit_semantics = "terminal 1/(1+training_cost), includes configured time_limit_penalty and unfinished_job_weight * unfinished fraction"
     manifest = {
         "algorithm": "TianshouREINFORCE",
         "policy_class": "MonteCarloPolicy",
@@ -82,11 +86,13 @@ def write_manifest(args, context: dict, baseline_report: dict, model, active_wor
         "artifact_context": context,
         "baseline": baseline_report,
         "train_seeds": args.train_seeds,
+        "development_seeds": list(getattr(args, "development_seeds", [41, 42])),
         "evaluation_seeds": args.evaluation_seeds,
         "workers": active_workers,
         "requested_workers": args.workers,
         "requested_episodes": args.episodes,
-        "policy_kwargs": {"embedding_dim": 32, "hidden_dim": 64},
+        "policy_kwargs": {"embedding_dim": getattr(args, "embedding_dim", 32),
+                          "hidden_dim": getattr(args, "hidden_dim", 64)},
         "hyperparameters": {
             "learning_rate": args.learning_rate,
             "batch_size": args.batch_size,
@@ -123,7 +129,9 @@ class MonteCarloReports:
         self.resumed = getattr(args, "resume", None) is not None
         self.gamma = float(getattr(args, "gamma", 1.0))
         self.baseline_mode = getattr(args, "baseline_mode", "none")
-        self.reward_metadata = reward_metadata(getattr(args, "training_wait_weight", None))
+        self.reward_metadata = reward_metadata(getattr(args, "training_wait_weight", None),
+                                               getattr(args, "unfinished_job_weight", 20.0),
+                                               getattr(args, "time_limit_penalty", 30.0))
 
     def finished_report(self, model, interrupted: bool) -> dict:
         mean_cost = None

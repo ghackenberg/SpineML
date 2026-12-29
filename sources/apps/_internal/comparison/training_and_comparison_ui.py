@@ -530,12 +530,6 @@ def _render_report(report_path, st, pd):
     status_columns = ["control", "expected_runs", "recorded_runs", "completed_runs", "truncated_runs",
                       "failed_runs", "missing_runs"]
     st.dataframe(frame(view["policies"], status_columns), hide_index=True, width="stretch")
-    status_values = ["control", "completed_runs", "truncated_runs", "missing_runs"]
-    if report.get("format_version") == 2:
-        status_values.insert(3, "failed_runs")
-    statuses = frame(view["policies"], status_values)
-    st.bar_chart(statuses.set_index("Steuerung"), horizontal=True, stack=True)
-
     st.subheader("Gesamtvergleich")
     value_columns = ["control", "statistics_reason", "global_cost", "cost_std_across_seeds", "makespan", "total_tardiness",
                      "total_transport_time", "tool_change_time", "intact_percent", "rework_percent",

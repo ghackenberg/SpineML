@@ -4884,14 +4884,7 @@ model.pt     → trainierter Actor für die Aktionsauswahl
 trained_models/monte-carlo/mc_masked_baseline_1000/
 ```
 
-**Nur wenn du ein neues Training über die Weboberfläche startest, werden diese Ordner angelegt:**
-
-```text
-rl_runs/training/<laufname>/      → Neues Netz, Trainingssicherungen und Lernprotokolle
-rl_runs/training_jobs/<laufname>/ → Status und Startprotokolle dieses Webauftrags
-```
-
-`<laufname>` steht für den automatisch erzeugten Namen des Trainingslaufs. Solange du nur das fertige Netz verwendest, werden diese Trainingsordner nicht benötigt. Dass sie bisher fehlen, ist also kein Fehler.
+Bei einem neuen Training legt die Weboberfläche automatisch eigene Ordner für Netzdateien, Sicherungen und Protokolle an. Für die Verwendung des mitgelieferten Netzes brauchst du diese Ordner nicht.
 
 Im jeweiligen Netzordner stehen diese Dateien:
 

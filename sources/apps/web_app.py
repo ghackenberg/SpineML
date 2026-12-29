@@ -655,16 +655,6 @@ def _streamlit_app():
     description = example_by_path[selected_model_path].get("description")
     if description:
         st.caption(description)
-    st.caption("Ein Werkzeug für austauschbare und optimierbare Steuerungen von SpineML-Fabriken. "
-               f"Ablauf für {selected_model_path.name}: Heuristik optimieren und Netz prüfen oder trainieren – "
-               "in beliebiger Reihenfolge, aber nicht gleichzeitig. Sind beide fertig, wird der Steuerungsvergleich freigegeben.")
-    with st.expander("Was ist allgemein – und was gehört zum Beispiel?"):
-        st.write("Die Schnittstelle zwischen Simulationskern und Steuerung sowie die Optimierung und Auswertung "
-                 "sind für Fabriken im unterstützten SpineML-Modellschema wiederverwendbar. "
-                 "Die Heuristikgewichte werden für die jeweilige Fabrikkonfiguration optimiert.")
-        st.write("Ein neuronales Netz gilt nur für die geprüfte Fabrikkonfiguration und Bewertungsgrundlage. "
-                 "Ein passendes fertig trainiertes Netz wird wiederverwendet; andernfalls kann ein neues trainiert werden. "
-                 "Automatische Übertragbarkeit auf beliebige Layouts ist nicht nachgewiesen. Optimiert wird die Steuerung, nicht die Geometrie.")
     st.header("1 · Heuristische Optimierung")
     st.caption("Die Simulationen der Gewichtssuche laufen in getrennten parallelen Worker-Prozessen.")
     optimization_workers = st.number_input(

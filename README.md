@@ -4893,22 +4893,384 @@ trained_models/monte-carlo/mc_masked_baseline_1000/
 
 Bei einem neuen Training legt die Weboberfläche automatisch eigene Ordner für Netzdateien, Sicherungen und Protokolle an. Für die Verwendung des mitgelieferten Netzes sind diese Ordner nicht erforderlich.
 
-Im jeweiligen Netzordner stehen diese Dateien:
+Die folgenden Abschnitte erklären die sechs Dateien anhand des gespeicherten Example-5-Laufs `mc_masked_baseline_1000`. Die Zahlen sind Angaben dieses Laufs, keine allgemeinen Vorgaben für andere Fabriken. Gekürzte Ausschnitte sind ausdrücklich gekennzeichnet.
 
-| Datei | Wofür wird sie gebraucht? |
+##### 1. `manifest.json`: Beschreibung des Netzes und seines Trainings
+
+Ein *Manifest* ist hier eine **Begleitdatei zum gespeicherten Netz**. Der Name wurde im Projekt für diese Beschreibung gewählt; er ist keine Vorgabe von PyTorch oder Tianshou. Die Lade- und Speicherfunktionen erwarten die Datei unter diesem Namen.
+
+Die Datei enthält Einstellungen, Feldbeschreibungen und Kennzahlen der Heuristik-Vorläufe. **Sie enthält keine gelernten Netzgewichte und keine vollständige Sammlung der tatsächlichen Netzeingaben.**
+
+###### 1. `artifact_context`: Zu welcher Fabrik gehört das Netz?
+
+Dieses Dictionary enthält den Zusammenhang zwischen Netz, Fabrik, Bewertung und Eingabeformat.
+
+| Eintrag | Bedeutung |
 | --- | --- |
-| `manifest.json` | Beschreibt die zugehörige Fabrik, Kodierung, Bewertung, Seeds, Lernparameter und Software. Enthält keine Netzgewichte. `checkpoint_file` verweist auf `model.pt`. |
-| `model.pt` | Enthält Netzaufbau und Actor-Gewichte. Damit kann das Netz Aktionen auswählen. |
-| `training_checkpoint.pt` | Speichert den vollständigen Lernstand zum Fortsetzen: Gewichte, Adam-Zustand, Zähler, Lernparameter, Seed-Fortschritt und Zufallszustände. |
-| `training_report.json` | Zeigt, wie der Aufruf endete: Abschluss oder Fehler, Episoden, Zeitlimits, Gewichtsupdates, Kosten und Laufzeiten. |
-| `episodes.jsonl` | Eine Protokollzeile je abgeschlossener Trainingsepisode. |
-| `collections.jsonl` | Eine Protokollzeile je vollständig gelernter Sammlung. |
+| `schema_version` | Version der Datenkodierung. |
+| `model_file` | Ursprünglicher Pfad zur Fabrikdatei, nicht zur Netzdatei. |
+| `model_sha256` | Fingerabdruck der Fabrikdatei. Damit wird geprüft, ob das gespeicherte Netz zur geladenen Fabrik gehört. |
+| `global_weights` | Feste Gewichte für die globale Kostenbewertung. |
+| `baseline_reference_values` | Zeitreferenzen aus den Standardheuristik-Läufen vor dem Training. |
+| `environment` | Einstellungen der RL-Umgebung und Kapazitäten der vorbereiteten Eingabetabellen. |
+| `observation_schema` | Beschreibung der Eingabefelder und ihrer Typen. |
 
-Ein **Checkpoint** ist ein gespeicherter Trainingsstand. Standardmäßig wird er nach jeder vollständig gelernten Sammlung erneuert. Die neue Datei ersetzt die alte erst, wenn sie vollständig geschrieben wurde.
+**`global_weights`: Wie werden die Produktionskennzahlen gewichtet?**
 
-`model.pt` wird am Ende oder bei einer abgefangenen Unterbrechung gespeichert. Während des Trainings kann diese Datei noch fehlen. **Zum Fortsetzen reicht `model.pt` allein nicht aus.**
+| Bewertungsgröße | Gespeichertes Gewicht |
+| --- | ---: |
+| Produktionsdauer `makespan` | `5` |
+| Gesamtverspätung `total_tardiness` | `4` |
+| Transportzeit `total_transport_time` | `1` |
+| Werkzeugwechselzeit `tool_change_time` | `1` |
+| Nacharbeitsquote `rework_job_penalty` | `3` |
+| Ausschussquote `scrap_job_penalty` | `4` |
+| Herabstufungsquote `downgrade_job_penalty` | `3` |
 
-Beim Laden prüft das Programm, ob Fabrik, Eingabeformat und Netzgrößen passen. Danach verwendet es die gespeicherten Gewichte; es trainiert nicht neu. Für die reine Aktionsauswahl darf eine inhaltlich identische Fabrikdatei auch an einem anderen Ort liegen.
+Diese Faktoren bewerten das Produktionsergebnis. **Sie sind weder die gelernten Netzgewichte noch die lokalen Heuristikgewichte.**
+
+**`baseline_reference_values`: Welche Zeitreferenzen gelten?**
+
+Die Werte sind Mittelwerte aus zehn Standardheuristik-Läufen mit den Seeds `31–40`. Die Tabelle zeigt sie gerundet:
+
+| Eintrag | Bedeutung | Referenzwert in simulierten Stunden |
+| --- | --- | ---: |
+| `makespan` | Dauer bis zum letzten Jobabschluss, gemessen ab Produktionsbeginn. | `748,53` |
+| `total_tardiness` | Summe der Verspätungen aller Jobs. | `7.181,42` |
+| `total_transport_time` | Summe der Transportzeiten der Roboter. | `886,23` |
+| `tool_change_time` | Summe der Werkzeugwechselzeiten. | `117,61` |
+
+Bei der Kostenberechnung wird jede Zeitkennzahl durch ihren Referenzwert geteilt. Die Gesamtverspätung ist eine Summe über Jobs, keine durchschnittliche Verspätung eines einzelnen Jobs.
+
+**`environment`: Welche Grenzen und Eingabegrößen gelten?**
+
+| Eintrag | Wert | Bedeutung |
+| --- | --- | --- |
+| `max_simulation_time` | `1570` | Simulationszeitgrenze je Episode in Fabrikstunden. |
+| `response_timeout` | `120` | Erlaubtes technisches Warten auf eine Simulationsnachricht oder das Threadende in realen Sekunden. |
+| `cost_version` | `production_v3` | Verwendete Kostenbewertung. |
+| `training_wait_weight` | `0` | Kein direkter Zuschlag für den freiwilligen Warteanteil im Trainingsreward. |
+
+Die übrigen Größen legen die vorbereiteten Plätze fest:
+
+```text
+max_actions          = 37    Kandidatenplätze
+max_entities         = 43    Objektzeilen
+max_stores           = 35    Storezeilen
+max_operations       = 12    Operationszeilen
+max_products         = 8     Produktzeilen
+max_tools            = 5     Werkzeugplätze
+max_config_machines  = 12    Maschinenzeilen
+max_corridors        = 3     Seitenkorridore
+max_layouts          = 1     Layout
+max_orders           = 8     Aufträge
+max_scenarios        = 1     Szenario
+max_jobs             = 24    Jobs
+max_routes           = 3024  Plätze in der Routentabelle
+max_route_steps      = 3     Schritte je Route
+```
+
+**Eine Kapazität ist eine vorbereitete Höchstzahl.** `max_actions=37` bedeutet nicht, dass bei jeder Entscheidung 37 Aktionen angeboten werden. Nicht belegte Plätze werden durch Masken gekennzeichnet.
+
+**`observation_schema`: Welche Felder können als Netzeingabe vorkommen?**
+
+| Gruppe | Beschriebene Informationen |
+| --- | --- |
+| `context` | Simulationszeit, aktuell betrachtetes Objekt und auslösende Objekt-IDs. |
+| `entities` | Objektzustände, Stores, Produkte, Operationen, Maschinen, Werkzeuge, Korridore, Layouts, Aufträge, Szenarien, Konfigurationsmaxima, vorgemerkte Aktionen und Routen. Dazu gehören die jeweiligen Tabellenmasken. |
+| `candidates` | Aktionsart und Payload der angebotenen Aktionen sowie die Kandidatenmaske. |
+
+Die Unter-Dictionaries beschreiben einzelne Felder. Ein gekürzter Ausschnitt lautet:
+
+```json
+{
+  "context": {
+    "time": "float",
+    "current_object_id": {
+      "value": {"id_from": "objects"},
+      "allow_none": true
+    }
+  }
+}
+```
+
+- `time: "float"` beschreibt ein Zahlenfeld, nicht einen gespeicherten Zeitpunkt.
+- `id_from: "objects"` beschreibt einen Verweis auf eine Objekt-ID.
+- `allow_none: true` erlaubt für dieses Feld den Wert `None`.
+- Andere Felder beschreiben beispielsweise Kategorien, Listen mit `items`, ID-zu-Wert-Dictionaries mit `keys_from` oder ID-Sammlungen mit `members_from`.
+
+**Damit sind die vorgesehenen Eingabefelder beschrieben, nicht die tatsächlichen Beobachtungen jedes Entscheidungsschritts.** Die aktuellen Zahlenarrays und ID-Zuordnungen entstehen erst während der Simulation im Encoder. Die numerische Umrechnung selbst wird vom Python-Code ausgeführt; der Text `"float"` enthält diesen Programmcode nicht.
+
+###### 2. `baseline`: Wie wurden die Heuristikreferenzen bestimmt?
+
+Dieses Dictionary dokumentiert die Standardheuristik-Läufe vor dem Netztraining.
+
+| Eintrag | Bedeutung |
+| --- | --- |
+| `seeds` | Die zehn verwendeten Simulations-Seeds `31–40`. |
+| `reference_values` | Die vier berechneten Zeitreferenzen. |
+| `global_weights` | Bewertungsgewichte der Vorläufe. |
+| `heuristic_weights` | Lokale Gewichte der dabei verwendeten Standardheuristik. |
+| `metrics_by_seed` | Produktionskennzahlen je Seed, etwa Produktionsdauer, Verspätung, fertige Jobs und Ausschuss. |
+| `elapsed_seconds` | Reale Gesamtlaufzeit dieser Vorläufe auf dem PC. |
+| `run_statistics` | Je Lauf unter anderem Seed, tatsächlicher Simulationsendzeitpunkt, reale Laufzeit und Abschlussstatus. |
+| `limit_calibration` | Berechnung der automatischen Simulationszeitgrenze. |
+| `simulation_time_limit` | Ergebnis und Herkunft der verwendeten Zeitgrenze. |
+
+In `limit_calibration` stehen unter anderem Methode, Einheit, Seeds, Anzahl der Läufe, Reservefaktor und beobachtete Endzeitpunkte. Für Example 5 ergab sich:
+
+```text
+Längster beobachteter Simulationslauf: 785 Stunden
+Reservefaktor:                           2
+Simulationszeitgrenze: ceil(785 × 2) = 1570 Stunden
+```
+
+`simulation_time_limit.mode="automatic"` kennzeichnet die automatische Bestimmung. Eine ausdrücklich angeforderte manuelle Grenze ist in diesem Lauf nicht gesetzt (`requested_max_simulation_time=null`).
+
+**Dieses `baseline`-Dictionary beschreibt die Heuristikreferenzen. Es ist nicht die Lernbaseline `past-total-return`.** Einige Werte stehen zusätzlich in `artifact_context`, weil sie beim Laden der passenden Fabrik und Bewertung unmittelbar benötigt werden.
+
+###### 3. `policy_kwargs`: Welche Größen hat das Netz?
+
+| Eintrag | Wert | Bedeutung |
+| --- | --- | --- |
+| `embedding_dim` | `32` | Länge der vom Netz berechneten Merkmalsvektoren. |
+| `hidden_dim` | `64` | Breite der versteckten Schicht im Scorer, der die Auswahlwerte der Kandidaten berechnet. Die Zeilenencoder verwenden dagegen `embedding_dim=32`. |
+
+Hier stehen Größenangaben zum Netzaufbau, keine gelernten Gewichte.
+
+###### 4. `hyperparameters`: Wie wurde gelernt?
+
+| Eintrag | Gespeicherter Wert | Bedeutung |
+| --- | --- | --- |
+| `learning_rate` | `0.0001` | Lernrate für Adam. |
+| `batch_size` | `64` | Gewünschte Eintragszahl je Lern-Minibatch. |
+| `gamma` | `1` | Keine zeitliche Abwertung späterer Belohnungen. |
+| `baseline_mode` | `past-total-return` | Mittelwert der Episodenreturns früherer Trainingsepisoden. Ein Episodenreturn ist hier die Summe aller Rewards dieser Episode. |
+| `episodes_per_update` | `2` | Zwei neue Episoden vor einer Lernphase. Eine Lernphase kann mehrere Minibatches und Gewichtsupdates enthalten. |
+| `buffer_type` | `growing` | Der Sammelpuffer vergrößert sich bei Bedarf. |
+| `seed` | `201` | Startwert für Netzinitialisierung, Aktionsauswahl und Mischen der Lerndaten. |
+
+Die Lernbaseline wird im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung) erklärt. Sie verändert das Lernsignal, nicht die Produktionskosten.
+
+###### 5. `reward_semantics`: Welche Bedeutung haben Reward und Kosten?
+
+Dieses Dictionary enthält beschreibende Texte zu den verwendeten Formeln:
+
+| Eintrag | Bedeutung |
+| --- | --- |
+| `base_terminal_reward` | Beschreibung der Basisendbelohnung. |
+| `training_reward` | Während der Episode normalerweise `0`, am Ende `1 / (1 + training_cost)`. |
+| `training_cost` | Globale Produktionskosten plus Zuschläge für unfertige Jobs, Zeitlimit und den gegebenenfalls gewichteten freiwilligen Warteanteil. |
+| `total_cost` | Gemeinsame Vergleichskosten mit Wartegewicht `1`. |
+| `episode_wait_penalty` | Bedeutung der protokollierten Differenz zwischen Basisreward und tatsächlichem Reward; kein zusätzlicher zweiter Abzug. |
+
+**Die Texte dokumentieren die Berechnung. Die Berechnung selbst erfolgt im Python-Code.** Die vollständigen Formeln stehen bei [Belohnung und Episodenende](#reward-und-episodenende) und beim [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen).
+
+###### 6. `versions`: Welche Software wurde verwendet?
+
+Die Datei nennt die beim Training verwendeten Versionen von PyTorch, Tianshou, Gymnasium und SpineML. Beim gespeicherten Example-5-Lauf sind das:
+
+```text
+torch     = 2.11.0+cu128
+tianshou  = 2.0.1
+gymnasium = 1.4.0
+SpineML   = 0.1.0
+```
+
+Diese Angaben beschreiben den gespeicherten Lauf, nicht automatisch die aktuell installierten Pakete eines anderen Rechners.
+
+###### 7. `runtime`: Auf welcher Hardware lief das Training?
+
+| Eintrag | Gespeicherte Angabe |
+| --- | --- |
+| `requested_device` | Angefordertes Rechengerät: `cuda`. |
+| `actual_device` | Tatsächlich verwendetes Rechengerät: `cuda`. |
+| `cuda_available` | CUDA war verfügbar: `true`. |
+| `gpu_name` | `NVIDIA RTX A1000`. |
+| `torch_version` | Verwendete PyTorch-Version. |
+| `torch_cuda_version` | CUDA-Version des verwendeten PyTorch: `12.8`. Nicht zwingend die Version eines separat installierten CUDA-Toolkits. |
+
+Außerdem werden Gamma, Lernbaseline, Reward-Einstellungen und `reward_semantics` wiederholt. Dadurch bleibt nachvollziehbar, mit welchen Einstellungen das tatsächlich verwendete Rechengerät verbunden war. Die Angaben sind keine aktuelle Hardwareprüfung des Rechners, auf dem die Datei später geöffnet wird.
+
+###### 8. `training_settings`: Welche Einstellungen gelten beim Fortsetzen?
+
+Dieses Dictionary fasst die Einstellungen für die Wiederaufnahme zusammen:
+
+- **Ziel und Parallelität:** `episodes=1000`, `workers=2`, `episodes_per_update=2`.
+- **Simulations-Seeds:** `train_seeds=1–30`, `baseline_seeds=31–40`, `evaluation_seeds=91–100`.
+- **Trainingszufall:** `seed=201`.
+- **Lernverfahren:** Algorithmus, Lernrate, Minibatchgröße, Gamma und Lernbaseline wie oben beschrieben.
+- **Umgebung:** `max_simulation_time=1570`, `device="cuda"`, `training_wait_weight=0`.
+- **Sicherung:** `checkpoint_every=1` bedeutet eine Sicherung nach jeder vollständig gelernten Sammlung.
+- **Entwicklungsprüfung:** `development_every=100` bedeutet eine Prüfung alle 100 Episoden.
+- **Wartemaske:** `mask_wait=true` sperrt Warten bei gültigen Nicht-Wartealternativen.
+
+Die Werte werden für das Fortsetzen übernommen. Sie sind keine Aufforderung, vor jedem Start manuell dieselben Parameter erneut einzugeben.
+
+**Ältere Wartefelder:** Im gespeicherten Manifest stehen außerdem `voluntary_wait_penalty=0`, `voluntary_wait_penalty_mode="constant"` und `voluntary_wait_penalty_cap=10`. Diese älteren Metadaten kommen in mehreren Gruppen vor. Der Abzugswert ist `0`; Modus und Obergrenze aktivieren deshalb keinen Warteabzug. Der aktuelle Loader entfernt diese alten Null-Einstellungen aus seiner Arbeitskopie, ohne das gespeicherte Manifest umzuschreiben.
+
+###### 9. Weitere Einträge im Manifest
+
+Nicht jeder Eintrag ist ein Dictionary. Die übrigen Angaben haben diese Bedeutung:
+
+| Eintrag | Bedeutung |
+| --- | --- |
+| `algorithm`, `trainer`, `learning_rule` | Namen des Verfahrens und der verwendeten Trainingsklassen. |
+| `policy_class` | Verwendete Actor-Klasse `MonteCarloPolicy`. |
+| `checkpoint_file` | Verweis auf den Actor-Export `model.pt`. |
+| `training_checkpoint_file` | Verweis auf den vollständigen Lernstand `training_checkpoint.pt`. |
+| `train_seeds`, `evaluation_seeds` | Lern- und Test-Simulations-Seeds. |
+| `workers`, `requested_workers` | Tatsächlich verwendete und angeforderte Workerzahl, hier jeweils `2`. |
+| `requested_episodes` | Ursprüngliches Ziel von `1000` Trainingsepisoden. |
+| `training_mode` | Lernen aus vollständigen neuen Episoden (`on_policy_complete_episodes`). |
+| `return_estimation` | Hier `undiscounted`, passend zu Gamma `1`. |
+| `reward_mode`, `training_wait_weight` | Kostenreward am Episodenende und Wartegewicht `0`. |
+| `training_limit_semantics` | Beschreibung der Reward-Behandlung bei einem Zeitlimit. |
+| `training_state_version` | Version des Trainingssicherungsformats, nicht die Version der Beobachtungskodierung. |
+| `training_run_id` | Eindeutige Kennung dieses Trainingslaufs. |
+
+##### 2. `model.pt`: Das Netz für die Aktionsauswahl
+
+Diese binäre PyTorch-Datei enthält das gespeicherte Actor-Netz. Sie ist keine lesbare JSON-Datei.
+
+| Inhalt | Bedeutung |
+| --- | --- |
+| `policy_state` | Gelernte Gewichte und Biaswerte der Teilnetze. |
+| `embedding_dim`, `hidden_dim` | Größen des Netzaufbaus. |
+| `observation_space` | Beschreibung der Eingabegruppen mit Formen und Datentypen. |
+| `network_schema` | Zuordnung von Tabellenmasken und ID-Verbindungen zu den Zahlenspalten. |
+| `action_count` | Vorbereitete Anzahl der Kandidatenplätze. |
+| `wait_columns`, `mask_wait_columns` | Spalteninformationen für Warteaktionen und die gespeicherte Wartemaske. |
+| `gamma`, `baseline_mode` | Zugehörige Einstellungen der Return- und Lernbaseline-Berechnung. |
+
+Beim Laden werden Netzaufbau und Gewichte wiederhergestellt. Danach kann der Actor neue kodierte Beobachtungen verarbeiten und Kandidaten bewerten. **Es wird dabei nicht neu trainiert.**
+
+Die Datei wird am Ende oder bei einer abgefangenen Unterbrechung exportiert; während des Trainings kann sie noch fehlen. Für die reine Aktionsauswahl darf eine inhaltlich identische Fabrikdatei auch an einem anderen Ort liegen. Fabrik, Eingabeschema und passende Netzgrößen werden weiterhin geprüft.
+
+**`model.pt` enthält weder den vollständigen Adam-Zustand noch sämtliche früheren Netzeingaben. Zum Fortsetzen des Trainings reicht diese Datei allein nicht aus.**
+
+##### 3. `training_checkpoint.pt`: Der vollständige Lernstand zum Fortsetzen
+
+Ein **Checkpoint** ist ein gespeicherter Trainingsstand. Diese Datei enthält mehr als der Actor-Export:
+
+| Inhalt | Bedeutung |
+| --- | --- |
+| `policy_state` und Netzbeschreibung | Gewichte, Biaswerte und Aufbau des Actors. |
+| `optimizer_state` | Adams bisherige Rechenwerte und Updatezähler. |
+| Lernparameter | Unter anderem Lernrate, Minibatchgröße, Gamma und Episoden je Lernphase. |
+| `baseline_state` | Stand der Lernbaseline: bisherige Episodenzahl, Summe ihrer Returns und Mittelwert. |
+| `last_learning_signal` | Kennzahlen des zuletzt protokollierten Lernsignals. |
+| `statistics` | Episoden, Sammlungen, Entscheidungen, Gewichtsupdates und Episodenfortschritt je Worker. |
+| `random_state` | Zustände der verwendeten Zufallsgeneratoren. |
+| `training_run_id`, `training_signature` | Zuordnung und Prüfung des gespeicherten Trainingslaufs. |
+
+Standardmäßig wird der Checkpoint nach jeder vollständig gelernten Sammlung erneuert. Die neue Datei ersetzt die alte erst, wenn sie vollständig geschrieben wurde.
+
+**Gespeichert wird eine sichere Grenze zwischen Lernphasen, keine halb ausgeführte Fabriksimulation.** Noch nicht fertig gelernte Sammlungen werden nach einer Unterbrechung neu gesammelt. Alte On-Policy-Puffereinträge oder laufende Salabim-Threads sind nicht Teil dieser Sicherung.
+
+##### 4. `training_report.json`: Ergebnis des Trainingsaufrufs
+
+Diese lesbare Datei beantwortet die Frage, ob der Trainingsaufruf abgeschlossen wurde und welche Zahlen dabei erfasst wurden. Sie enthält keine Netzgewichte. Die Weboberfläche verwendet den Bericht auch, um einen fertigen Netzstand zu erkennen.
+
+Ein echter gekürzter Ausschnitt des Example-5-Berichts lautet:
+
+```json
+{
+  "status": "finished",
+  "requested_episodes": 1000,
+  "episodes": 1000,
+  "completed_episodes": 1000,
+  "limit_episodes": 0,
+  "actual_timesteps": 416502,
+  "gradient_updates": 6246,
+  "collections_completed": 500
+}
+```
+
+| Eintrag oder Gruppe | Bedeutung |
+| --- | --- |
+| `status` | Abschlussstatus des Aufrufs, hier erfolgreich beendet. |
+| `requested_episodes`, `episodes` | Ziel und tatsächlich gelernte Episodenzahl. |
+| `completed_episodes`, `limit_episodes`, `success_rate` | Regulär beendete und am Zeitlimit abgebrochene Trainingsepisoden sowie deren Abschlussquote. |
+| `actual_timesteps` | Zahl der erfassten Entscheidungsschritte. |
+| `collections_completed`, `gradient_updates` | Vollständig gelernte Sammlungen und ausgeführte Gewichtsupdates. |
+| `last_loss` | Mittelwert der gemeldeten Minibatch-Losswerte der letzten Lernphase. |
+| `mean_completed_global_cost` | Mittlere globale Produktionskosten der regulär beendeten Trainingsepisoden. |
+| `mean_total_cost` | Mittlere Gesamtkosten der protokollierten Trainingsepisoden, einschließlich möglicher Zeitlimit-Zuschläge. |
+| `baseline_state` | Stand der Lernbaseline mit `episode_count`, `return_sum` und `value`. |
+| `last_learning_signal` | Zuletzt verwendete Baseline und Statistiken von Returns und Lerngewichten. |
+| `runtime`, Reward-Einstellungen | Hardware- und Verfahrensangaben wie im Manifest. |
+| `worker_pids` | Prozess-IDs der beteiligten Worker. |
+| `resumed`, `timing_scope` | Ob der Lauf fortgesetzt wurde und für welchen Aufruf die Laufzeiten gelten. |
+| `baseline_elapsed_seconds`, `training_elapsed_seconds`, `total_elapsed_seconds` | Reale Laufzeiten der Vorläufe, des Trainings und des gesamten Aufrufs. |
+
+**Eine Abschlussquote von `1` bedeutet nicht, dass alle Produkte intakt waren.** Auch Jobs mit Ausschuss oder Herabstufung können ihren Ablauf regulär beendet haben.
+
+Die Kostenmittelwerte dieses Berichts stammen aus Trainingsepisoden mit sich verändernden Netzgewichten. Sie sind **kein abschließender Test des fertigen Actors**. Dafür sind die getrennten Entwicklungs- und Vergleichsberichte vorgesehen.
+
+##### 5. `episodes.jsonl`: Eine Protokollzeile je Trainingsepisode
+
+Bei **JSONL** enthält jede Zeile ein eigenes JSON-Objekt. Die Datei protokolliert abgeschlossene Episoden, nicht jede einzelne Beobachtung und Aktion.
+
+Ein echter gekürzter Ausschnitt der ersten Example-5-Episode lautet:
+
+```json
+{"episode": 1, "worker": 1, "seed": 2, "status": "completed", "completed_jobs": 24, "unfinished_jobs": 0, "simulation_end_time": 863.0, "elapsed_seconds": 90.2343022999994, "decisions": 448}
+```
+
+| Eintrag oder Gruppe | Bedeutung |
+| --- | --- |
+| `episode`, `worker`, `seed` | Episodennummer, Workernummer und Simulations-Seed. |
+| `status`, `reason`, `cost_complete` | Abschlussart, Grund und Kennzeichnung eines regulär abgeschlossenen Laufs. |
+| `completed_jobs`, `unfinished_jobs` | Fertige und noch offene Jobs. |
+| `simulation_end_time` | Tatsächlicher Simulationsendzeitpunkt in Fabrikstunden, hier `863`. |
+| `elapsed_seconds` | Reale Episodenlaufzeit auf dem PC, hier rund `90,23` Sekunden. |
+| `decisions` | Erfasste Entscheidungen, hier `448`. |
+| `metrics` | Produktionskennzahlen, etwa Dauer, Verspätung, Transportzeit, intakte Jobs, Nacharbeit und Ausschuss. |
+| `global_cost`, `training_cost`, `total_cost` | Unterschiedliche Kostenangaben mit der zuvor erklärten Bedeutung. |
+| `base_terminal_reward`, `training_return` | Basisendbelohnung und Summe der tatsächlich erhaltenen Rewards dieser Episode. |
+| `voluntary_wait_count` | Freiwillige Wartewahlen trotz Nicht-Wartealternative. |
+
+Die vollständige erste Zeile enthält unter anderem **17 intakte Jobs, sieben Ausschussjobs und einen Job mit Nacharbeit**. Nacharbeit ist ein zusätzliches Merkmal und keine vierte, getrennte Endqualitätsklasse.
+
+In diesem älteren gespeicherten Protokoll stehen außerdem `wait_penalty_units` und `wait_penalty` mit Wert `0`. Sie dokumentieren keinen aktiven direkten Warteabzug.
+
+##### 6. `collections.jsonl`: Eine Protokollzeile je gelernter Sammlung
+
+Eine Sammlung besteht aus den neu erfassten Episoden vor einer Lernphase. Beim gespeicherten Example-5-Lauf sind das normalerweise zwei Episoden. Eine Lernphase verarbeitet deren Entscheidungseinträge in mehreren Minibatches.
+
+Ein echter gekürzter Ausschnitt der ersten Sammlung lautet:
+
+```json
+{"collection": 1, "episodes": 2, "adam_steps": 14, "gradient_updates": 14, "checkpoint": "training_checkpoint.pt", "archive": null}
+```
+
+| Eintrag oder Gruppe | Bedeutung |
+| --- | --- |
+| `collection` | Nummer der vollständig gelernten Sammlung. |
+| `episodes` | Gesamtzahl gelernter Episoden bis zu dieser Stelle, nicht nur die Episoden dieser einen Sammlung. |
+| `loss` | Mittelwert der gemeldeten Minibatch-Losswerte dieser Lernphase. |
+| `adam_steps` | Gewichtsupdates innerhalb dieser Sammlung, hier `14`. |
+| `gradient_updates` | Gesamtzahl der Gewichtsupdates bis zu dieser Stelle, hier ebenfalls `14`. |
+| `elapsed_seconds` | Reale Dauer des protokollierten Sammel-/Lernabschnitts. |
+| `checkpoint` | Name der zugehörigen vollständigen Trainingssicherung. |
+| `archive` | Zusätzlicher Zwischenstand an einer Prüfgrenze; `null` bedeutet, dass hier kein solcher Zwischenstand vorgesehen ist. |
+| `learning_signal` | Verwendete Baseline sowie Statistiken der Returns und Lerngewichte. |
+| `baseline_after` | Stand der Lernbaseline nach Aufnahme dieser Sammlung. |
+
+**`learning_signal` beschreibt die Entscheidungseinträge der Sammlung:**
+
+- `baseline_used`: während dieser Sammlung verwendeter Vergleichswert.
+- `transitions`: Anzahl der Entscheidungseinträge.
+- `raw_return_mean`, `raw_return_min`, `raw_return_max`, `raw_return_std`: Mittelwert, Minimum, Maximum und Streuung der Returns über diese Einträge.
+- `advantage_mean`, `advantage_std`, `advantage_min`, `advantage_max`: dieselben Kennzahlen für die Lerngewichte `Return − Lernbaseline`.
+- `positive`, `negative`, `zero`: Anzahl der Einträge mit positivem, negativem oder null Lerngewicht.
+
+**`baseline_after` beschreibt dagegen abgeschlossene Episoden:** `episode_count` zählt die Episoden, `return_sum` addiert ihre Episodenreturns und `value` ist deren Mittelwert. Längere Episoden zählen für diesen Mittelwert nicht häufiger als kürzere.
+
+Die erste Sammlung enthielt `945` Entscheidungseinträge und verwendete zunächst Baseline `0`. Nach den zwei Episoden betrug die neue Lernbaseline rund `0,05965`. Ein Return-Mittel über Entscheidungseinträge und ein Mittel über Episoden sind unterschiedliche Größen.
+
+**Warum bleiben alle sechs Dateien erhalten?** `manifest.json` und `model.pt` werden zur Anwendung des Netzes verwendet. Der vollständige Checkpoint ermöglicht die Wiederaufnahme, der Trainingsbericht bestätigt den Abschluss für die Weboberfläche. Beim Fortsetzen eines Webtrainings werden zusätzlich die beiden JSONL-Protokolle auf Vollständigkeit geprüft. Sie sind deshalb nicht bloß entbehrliche Textkopien.
 
 **Nur eigene oder vertrauenswürdige Netzdateien laden.** Die Worker-Umgebungen werden beim Verlassen der Lernmethode auch im Fehlerfall geschlossen.
 

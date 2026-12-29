@@ -5133,7 +5133,7 @@ Die Einzelwerte stehen in den Berichten mit [deterministischer Auswahl](trained_
 4. **Garantie gegen jede Blockade:** Die Kapazitätsprüfungen und Reservierungen sichern die untersuchten Fälle ab, beweisen aber nicht, dass jede mögliche Blockade ausgeschlossen ist.
 5. **Überlegenheit durch mehr Training:** Mehr Episoden garantieren keine bessere Steuerung. Dafür brauchen wir den vollständigen [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen) auf getrennten Testfällen.
 
-Der ältere mitgelieferte Stand [`mc_201`](trained_models/monte-carlo/mc_201) gehört zur [Entwicklungsgeschichte](#run-201-historischer-abschluss), nicht zu diesen Ergebnissen.
+Der frühere Stand `mc_201` ist nicht mehr enthalten. Seine Ergebnisse stehen in der [Entwicklungsgeschichte](#run-201-historischer-abschluss).
 
 ### Anhang: Entwicklungsgeschichte
 

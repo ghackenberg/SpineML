@@ -4878,14 +4878,22 @@ example_5.py → Layout und Aufträge
 model.pt     → trainierter Actor für die Aktionsauswahl
 ```
 
-Beim Webtraining werden zwei Ordner angelegt:
+**Das mitgelieferte fertige Netz für Example 5 liegt hier:**
 
 ```text
-rl_runs/training/<laufname>      → Netz, Trainingssicherungen und Lernprotokolle
-rl_runs/training_jobs/<laufname> → Status des Webauftrags und Startprotokolle
+trained_models/monte-carlo/mc_masked_baseline_1000/
 ```
 
-Im Trainingsordner stehen diese Dateien:
+**Nur wenn du ein neues Training über die Weboberfläche startest, werden diese Ordner angelegt:**
+
+```text
+rl_runs/training/<laufname>/      → Neues Netz, Trainingssicherungen und Lernprotokolle
+rl_runs/training_jobs/<laufname>/ → Status und Startprotokolle dieses Webauftrags
+```
+
+`<laufname>` steht für den automatisch erzeugten Namen des Trainingslaufs. Solange du nur das fertige Netz verwendest, werden diese Trainingsordner nicht benötigt. Dass sie bisher fehlen, ist also kein Fehler.
+
+Im jeweiligen Netzordner stehen diese Dateien:
 
 | Datei | Wofür wird sie gebraucht? |
 | --- | --- |

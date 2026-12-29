@@ -588,10 +588,6 @@ def _render_report(report_path, st, pd):
         st.caption("Ein Seed-Mittel erscheint nur, wenn alle zugehörigen Wiederholungen regulär beendet sind. "
                    "Teilweise verfügbare Seed-Ergebnisse sind Diagnosewerte, kein Gesamtranking.")
 
-    with st.expander("Alle bereits erfassten Einzelläufe", expanded=report.get("format_version") == 2):
-        st.dataframe(frame(view["runs"]), hide_index=True, width="stretch")
-        st.caption("Auch Kennzahlen abgebrochener Läufe bleiben hier sichtbar. "
-                   "Ihre möglicherweise kleinen Kosten belegen keine erfolgreiche Produktion.")
     st.subheader("Ergebnisse herunterladen")
     st.download_button("Originalbericht (JSON)", raw, file_name=f"evaluation_{mode_file}.json",
                        mime="application/json")

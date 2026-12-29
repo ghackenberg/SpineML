@@ -556,24 +556,6 @@ def _render_report(report_path, st, pd):
         st.caption("↓ Kleiner ist günstiger. ↑ Größer ist günstiger. — ist weder Null noch eine Netzausgabe. "
                    "Ein Gesamtkostenmittel wird nur bei vollständiger, regulär beendeter Testgruppe angezeigt. "
                    "Kosten-Streuung bezeichnet die Standardabweichung über die Simulations-Seeds.")
-    ranking_metric = 'global_cost'
-    if report.get('format_version') == 2:
-        for row in view['policies']:
-            if row.get('total_cost_statistics_valid'):
-                ranking_metric = 'total_cost'
-                break
-    if ranking_metric == 'total_cost':
-        ranking_valid = 'total_cost_statistics_valid'
-    else:
-        ranking_valid = 'statistics_valid'
-    valid_policies = []
-    for row in view["policies"]:
-        if row.get(ranking_valid):
-            valid_policies.append(row)
-    if valid_policies:
-        st.bar_chart(frame(valid_policies, ["control", ranking_metric]).set_index("Steuerung"),
-                     horizontal=True)
-
     st.subheader("Ergebnisse je Simulations-Seed")
     metric_options = ["global_cost", "makespan", "total_tardiness", "total_transport_time",
                       "tool_change_time", "intact_percent", "scrap_percent", "downgrade_percent",

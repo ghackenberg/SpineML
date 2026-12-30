@@ -4906,6 +4906,10 @@ Zum Beispiel:
 
 6. **Modelle für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeicherte Netze für den Steuerungsvergleich“**. Frühere fertige Netze bleiben erhalten. Ein einzelnes Netz oder mehrere Netze können gemeinsam ausgewählt werden; jedes erhält im Ergebnis eine eigene Zeile.
 
+**Trainingsergebnisse löschen oder wiederherstellen:** Im Bereich **„4 · Trainingsergebnisse“** zuerst den Lauf auswählen, dann **„Training löschen“** und **„Löschen bestätigen“** anklicken. Netz, Trainingssicherungen, Lernprotokolle und der zugehörige Webauftrag werden gemeinsam nach `rl_runs/training_archive/` verschoben. Das Netz verschwindet damit auch aus der Auswahl für neue Vergleiche. Bereits gespeicherte Vergleichsberichte bleiben erhalten.
+
+Unter **„Gelöschtes Training“** lässt sich ein archivierter Lauf auswählen. **„Löschen rückgängig machen“** stellt seine Dateien an den ursprünglichen Speicherorten wieder her. Das funktioniert auch nach einem Neustart der Oberfläche und startet kein Training. Vorhandene Dateien werden nicht überschrieben; laufende oder ungeklärte Aufträge bleiben geschützt.
+
 Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fenster mit dem Fortschritt. **Dieses Fenster zeigt nur den Fortschritt; sein Schließen beendet den Trainer nicht.**
 
 <a id="starten-und-sicher-beenden"></a>
@@ -5404,7 +5408,9 @@ Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Dari
 
 Unter **„Gespeicherte Steuerungsvergleiche“** stehen alle lesbaren Auswertungen für die ausgewählte Fabrikkonfiguration in einer Tabelle. Jede Zeile zeigt alle teilnehmenden Steuerungen, den gespeicherten Netzauswahlmodus, den Status, die erfassten Simulationen und die Laufzeit. Eine angeklickte Zeile öffnet die ursprünglichen Ergebnistabellen und Graphen. Auch ältere Gruppen und stochastische Auswertungen können angesehen werden, ohne die damaligen Netzdateien erneut laden zu müssen.
 
-**Einen Vergleich entfernen:** Zuerst seine Tabellenzeile auswählen, anschließend das Entfernen bestätigen und **„Auswertung löschen“** anklicken. Der gesamte Vergleichsordner wird nach `rl_runs/comparison_archive/` verschoben und verschwindet aus der Liste. Die Dateien bleiben dort wiederherstellbar erhalten. Netze und Heuristik-Ergebnisse werden nicht gelöscht. Laufende Vergleiche und solche mit ungeklärtem Prozessstatus sind geschützt.
+**Einen Vergleich löschen:** Zuerst seine Tabellenzeile auswählen, anschließend **„Auswertung löschen“** und **„Löschen bestätigen“** anklicken. Die Knöpfe stehen direkt bei der Tabelle. Der gesamte Vergleichsordner wird nach `rl_runs/comparison_archive/` verschoben und verschwindet aus der Liste. Netze und Heuristik-Ergebnisse werden nicht gelöscht. Laufende Vergleiche und solche mit ungeklärtem Prozessstatus sind geschützt.
+
+**Löschen rückgängig machen:** Unter **„Gelöschte Auswertung“** den archivierten Bericht auswählen und **„Löschen rückgängig machen“** anklicken. Er erscheint danach wieder mit seinen ursprünglichen Ergebnissen. Diese Möglichkeit bleibt auch nach einem Neustart oder nach dem Löschen des letzten sichtbaren Vergleichs verfügbar. Es wird keine Simulation erneut ausgeführt und kein vorhandener Bericht überschrieben.
 
 Diese Archivwahl ändert nicht die Teilnehmerauswahl für einen neuen Vergleich und startet keine Simulation. Steuerungsgruppe und Auswahlmodus der angezeigten Ergebnisse stammen immer aus dem gewählten Bericht; unterschiedliche Berichte werden nicht vermischt. Die gewählte Archivansicht bleibt bei automatischen Aktualisierungen erhalten. Ein ausdrücklich neu gestarteter Vergleich wird zunächst automatisch angezeigt. Nach einem Neuladen wird außerdem die Teilnehmerauswahl eines noch laufenden Vergleichs wiederhergestellt.
 

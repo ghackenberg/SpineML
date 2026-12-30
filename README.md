@@ -2226,6 +2226,8 @@ So kombiniert das Verfahren gezielte Veränderungen mit der Untersuchung anderer
 
 #### Der Suchablauf im Überblick
 
+Das Diagramm und die folgenden Rechenbeispiele verwenden die Vorgaben: Anfangsschrittweite `0.4`, drei Zufallssätze, Rücksetzung nach zwei und Abbruch nach vier erfolglosen Runden. Diese Suchparameter sind in der Weboberfläche einstellbar. Der Ablauf bleibt gleich; die gewählten Grenzen und die Anzahl zusätzlicher Kandidaten können sich ändern.
+
 `h` ist der addierte oder abgezogene Betrag, keine prozentuale Änderung.
 Eine **Iteration** prüft alle erzeugten Gewichtssätze und wählt danach den
 Satz mit dem kleinsten Kostenmittelwert. Erst dann werden die Zähler
@@ -2248,12 +2250,12 @@ wird zuerst geprüft: Ist sie erreicht, gibt es keine weitere Rücksetzung.
 Die **Schrittweiten-Rücksetzung** ist hier **kein vollständiger Neustart**:
 Der bisher beste Satz bleibt im RAM und weiterhin Ausgangspunkt der Suche.
 Nur die Änderungen um diesen Satz werden wieder größer.
-Die drei Zufallssätze werden unabhängig davon in jeder Iteration erzeugt.
+Die zusätzlich eingestellten Zufallssätze werden unabhängig davon in jeder Iteration erzeugt; voreingestellt sind drei.
 
-**Aktuelles Webprofil:** Mit `ITERATIONS = 2` endet die Suche schon nach zwei
+**Voreinstellung:** Mit zwei maximalen Suchrunden endet die Suche schon nach zwei
 Iterationen. Die Rücksetzung nach zwei erfolglosen Iterationen kann damit
 nicht ausgelöst werden: Die erste Iteration legt zunächst das beste Ergebnis fest.
-Das Diagramm zeigt auch die Regeln, die bei einem größeren Iterationsbudget greifen.
+Das Diagramm zeigt auch die Regeln, die bei einem größeren Iterationsbudget greifen. Ein größeres Budget kann im Formular eingestellt werden.
 
 <a id="1-produktion-mit-standardgewichten-simulieren"></a>
 
@@ -2261,8 +2263,8 @@ Das Diagramm zeigt auch die Regeln, die bei einem größeren Iterationsbudget gr
 
 #### 1. Mit Standardgewichten und festen Referenzen beginnen
 
-Zuerst wird `HeuristicWeights()` mit jedem Seed aus `SEEDS` simuliert,
-aktuell mit `1` und `2`. Aus diesen Baseline-Läufen entstehen die vier
+Zuerst wird `HeuristicWeights()` mit jedem im Formular gewählten Optimierungs-Seed simuliert,
+voreingestellt sind `1` und `2`. Aus diesen Baseline-Läufen entstehen die vier
 Zeitreferenzen der globalen Bewertung. Beispielsweise ergeben
 `9` und `11` Stunden Produktionsdauer die Referenz `10` Stunden.
 Ein Referenzmittelwert von null führt zu einem Fehler.
@@ -2471,7 +2473,7 @@ auf neuen Produktionsfällen.
 
 Der anschließende [Steuerungsvergleich](#vergleichsergebnisse-im-browser-ansehen)
 wird ausdrücklich gestartet, sobald auch ein passendes fertiges Netz vorhanden ist.
-Er prüft Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz
+Er prüft Zufallssteuerung, Standardheuristik, optimierte Heuristik und die ausgewählten Netze
 auf getrennten Test-Seeds. Während dieses Vergleichs werden keine Gewichte verändert.
 
 <a id="optimierung-starten"></a>
@@ -2485,28 +2487,32 @@ Nach der Fabrikauswahl startet **„Gewichtsoptimierung starten“** die Suche
 mit einem parallelen CPU-Prozesspool. Es läuft dabei keine Fabrikvisualisierung.
 Layout und Code sollten während eines Laufs nicht verändert werden.
 
-**Aktuelle Suchparameter und Umfang eines Laufs**
+Das Formular hat drei Register: **„Grundeinstellungen“**, **„Suchverfahren“** und **„Seeds“**. Das Ändern der Eingaben startet keine Simulation. Erst der Startknopf übernimmt die geprüften Einstellungen für einen neuen Lauf. Während dieses Laufs bleiben die Einstellungen fest.
+
+**Einstellbare Suchparameter und Umfang eines Laufs**
 
 ##### Suchparameter
 
-Aktuelle Einstellungen in [web_app.py](sources/apps/web_app.py):
+Vorgaben des Formulars in [web_app.py](sources/apps/web_app.py):
 
-| Parameter                        | Aktueller Wert                                      | Bedeutung                                                                                                         |
-| -------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `SEEDS`                        | `[1, 2]`                                          | Gemeinsame Simulations-Seeds für Baseline und jeden Gewichtssatz.                                                |
-| `TEST_SEEDS`                   | `[101, 102, 103, 104, 105]`                       | Voreinstellung der internen Trainings-/Auswertungsanbindung. Der gemeinsame Webvergleich verwendet Seeds 91–100. |
-| `ITERATIONS`                   | `2`                                               | Höchstens zwei Suchiterationen.                                                                                  |
-| `INITIAL_WEIGHT_STEP`          | `0.40`                                            | Anfangs addierter beziehungsweise abgezogener Betrag, keine prozentuale Änderung.                                |
-| `EXPLORATION_CANDIDATES`       | `3`                                               | Zusätzliche zufällige Gewichtssätze pro Iteration.                                                             |
-| `RESTART_AFTER_NO_IMPROVEMENT` | `2`                                               | Nach zwei erfolglosen Iterationen die Schrittweite zurücksetzen.                                                 |
-| `STOP_AFTER_NO_IMPROVEMENT`    | `4`                                               | Nach vier aufeinanderfolgenden erfolglosen Iterationen stoppen.                                                   |
-| `MAX_WORKERS`                  | Verfügbare logische Prozessoren, höchstens `20` | Obergrenze gleichzeitiger Prozesse im parallelen Modus.                                                           |
+| Einstellung | Vorgabe | Bedeutung |
+| --- | --- | --- |
+| Maximale Suchrunden | `2` | Höchste Zahl vollständiger Suchiterationen. |
+| Parallele CPU-Worker | `4`, begrenzt durch die CPU-Anzahl | Gleichzeitige Simulationen; einstellbar bis zur CPU-Anzahl, höchstens `20`. |
+| Optimierungs-Seeds | `1, 2` | Gleiche Simulationsfälle für die Standardheuristik und jeden Kandidatensatz. |
+| Anfangsschrittweite | `0.4` | Addierter oder abgezogener Betrag je lokalem Gewicht, kein Prozentsatz. |
+| Zufällige Gewichtssätze pro Runde | `3` | Zusätzliche vollständige Gewichtssätze; `0` schaltet diesen Suchanteil aus. |
+| Breiter suchen nach N erfolglosen Runden | `2` | Schrittweite auf den Anfangswert zurücksetzen; bester Satz bleibt erhalten. |
+| Abbrechen nach N erfolglosen Runden | `4` | Suche ohne Verbesserung beenden; diese Grenze muss über der Rücksetzgrenze liegen. |
+| Such-Seed | `0` | Zufallsfolge der Gewichtssätze, unabhängig vom Zufall der Fabrik. |
 
-Bei den aktuellen 25 Gewichten werden in zwei Iterationen höchstens
+Die 25 lokalen Heuristikgewichte bleiben die gesuchten Werte. Die Formulareinstellungen steuern, **wie nach diesen Werten gesucht wird**. Alle verwendeten Einstellungen werden mit den gefundenen Gewichten und dem Optimierungsbericht gespeichert. Die Optimierungs-Seeds dürfen nicht zugleich die zurückgehaltenen Test-Seeds des späteren Vergleichs sein.
+
+Mit den Vorgaben und den 25 Gewichten werden in zwei Iterationen höchstens
 `53 + 54 = 107` unterschiedliche Kandidaten innerhalb ihrer jeweiligen
 Iteration geprüft. Mit den zwei Baseline-Läufen sind das höchstens
 `2 + 107 × 2 = 216` Simulationen für die Suche.
-Der spätere gemeinsame Steuerungsvergleich umfasst separat 40 Läufe.
+Andere Suchrunden, Kandidatenzahlen oder Seeds ändern diesen Umfang. Der spätere Steuerungsvergleich ist ein eigener Lauf: Bei zehn gemeinsamen Test-Seeds sind es 40 Simulationen für ein Netz, 50 für zwei Netze und jeweils zehn weitere je zusätzlichem Netz.
 Der unten dokumentierte frühere Heuristikbenchmark umfasste 15 Läufe.
 
 **Produktionskennzahlen und globale Kosten im Einzelnen**
@@ -4246,7 +4252,7 @@ Die folgenden Seed-Werte sind die **Vorgaben des Trainingsformulars**, keine fes
 
 4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
 
-   Während des Trainings werden diese Seeds für den späteren Endvergleich gespeichert, aber noch nicht ausgeführt. Erst ein Klick auf **„Steuerungsvergleich“** startet die echten Salabim-Testläufe: das ausgewählte Netz, die Zufallssteuerung sowie Standardheuristik und optimierte Heuristik werden mit denselben Test-Seeds geprüft. Dabei wird nicht gelernt. Der vollständige Ablauf steht unter [Steuerungen auf getrennten Testfällen vergleichen](#auf-getrennten-test-seeds-vergleichen).
+   Während des Trainings werden diese Seeds für den späteren Endvergleich gespeichert, aber noch nicht ausgeführt. Erst ein Klick auf **„Steuerungsvergleich“** startet die echten Salabim-Testläufe: die ausgewählten Netze, die Zufallssteuerung sowie Standardheuristik und optimierte Heuristik werden mit denselben gemeinsamen Test-Seeds geprüft. Dabei wird nicht gelernt. Der vollständige Ablauf steht unter [Steuerungen auf getrennten Testfällen vergleichen](#auf-getrennten-test-seeds-vergleichen).
 
 Die konkreten Nummern sind frei gewählt. **Wichtig ist, Lern- und Prüffälle getrennt zu halten.**
 
@@ -4836,7 +4842,9 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, wird ein passendes gespeichertes Netz ausgewählt. **„Steuerungsvergleich“** startet neue Testsimulationen mit Zufallssteuerung, Standardheuristik, optimierter Heuristik und diesem Netz. Pro Webvergleich wird genau ein Netz ausgewählt.
+4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und mindestens ein Netz fertig sind, werden ein oder mehrere passende gespeicherte Netze ausgewählt. **„Steuerungsvergleich“** startet neue Testsimulationen mit Zufallssteuerung, Standardheuristik, optimierter Heuristik und jedem ausgewählten Netz.
+
+Oberhalb dieser Bereiche zeigt die Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
 
 Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
 
@@ -4856,7 +4864,7 @@ Zum Beispiel:
 
 1. **Voraussetzung prüfen:** Für das Netz wird eine NVIDIA-GPU mit funktionierendem CUDA benötigt. Die Fabriksimulation läuft auf der CPU. Das Netz läuft auf der GPU und wird nicht automatisch auf die CPU umgestellt.
 
-2. **Training einrichten:** Im Bereich **„Neues Netz trainieren“** werden Modellname und Einstellungen festgelegt:
+2. **Training einrichten:** Im Bereich **„Neues Netz trainieren“** werden Modellname und Einstellungen festgelegt. Die Eingaben sind auf **„Grundeinstellungen“**, **„Lernen und Netz“**, **„Belohnung und Grenzen“** und **„Seeds“** verteilt. Alle Register gehören zu demselben Formular; der Startknopf übernimmt ihre Einstellungen gemeinsam:
 
    | Einstellung | Vorgabe |
    | --- | --- |
@@ -4889,7 +4897,7 @@ Zum Beispiel:
 
 5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Unter **„Training fortsetzen“** wird der unterbrochene Lauf mit seinen gespeicherten Einstellungen und seinem bisherigen Lernstand wiederaufgenommen. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
 
-6. **Modell für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeichertes Netz für den Steuerungsvergleich“**. Frühere fertige Netze bleiben auswählbar. Die Oberfläche wählt jeweils **ein Netz pro Vergleich**, keine Gruppe mehrerer Netze. Für ein anderes Netz wird die Auswahl geändert und ein eigener Vergleich gestartet.
+6. **Modelle für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeicherte Netze für den Steuerungsvergleich“**. Frühere fertige Netze bleiben erhalten. Ein einzelnes Netz oder mehrere Netze können gemeinsam ausgewählt werden; jedes erhält im Ergebnis eine eigene Zeile.
 
 Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fenster mit dem Fortschritt. **Dieses Fenster zeigt nur den Fortschritt; sein Schließen beendet den Trainer nicht.**
 
@@ -5366,17 +5374,24 @@ Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur fü
 
 **Der Vergleich prüft, wie gut die fertigen Steuerungen dieselbe Fabrik steuern. Dabei wird nicht mehr gelernt.**
 
-1. **Modell auswählen:** Unter **„Gespeichertes Netz für den Steuerungsvergleich“** wird genau ein zur Fabrik passendes fertiges Netz gewählt. Die optimierten Heuristikgewichte müssen ebenfalls vorhanden sein. Erst dann wird **„Steuerungsvergleich“** aktiv. Ein anderes gespeichertes Netz kann anschließend für einen eigenen Vergleich ausgewählt werden.
+1. **Modelle auswählen:** Unter **„Gespeicherte Netze für den Steuerungsvergleich“** werden ein oder mehrere zur Fabrik passende fertige Netze gewählt. Die optimierten Heuristikgewichte müssen ebenfalls vorhanden sein. Ohne Netzauswahl bleibt der Start gesperrt.
 
-2. **Neue Testläufe starten:** Ein Klick auf **„Steuerungsvergleich“** startet echte neue Salabim-Läufe für Zufallssteuerung, Standardheuristik, optimierte Heuristik und das ausgewählte Netz. Alle verwenden dieselbe Fabrik, dieselbe Kostenbewertung, dieselben Zeitreferenzen und dieselbe Simulationszeitgrenze. Ergebnisse des Trainings oder der Gewichtssuche werden nicht als neue Testergebnisse übernommen.
+2. **Gemeinsame Bedingungen prüfen:** Die ausgewählten Netze müssen dieselbe Fabrik, globale Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze verwenden. Unterschiedliche Lernraten, Netzgrößen oder Trainingszuschläge sind erlaubt. Unvereinbare Vergleichsbedingungen werden als Fehler gemeldet, bevor Simulationen starten.
 
-3. **Gespeicherte Test-Seeds ausführen:** Der Webvergleich verwendet `evaluation_seeds` aus dem gewählten Modell. Diese Seeds wurden beim Training für diesen Zweck gespeichert. Beim mitgelieferten Example-5-Netz sind das `91–100`: zehn Seeds mit jeweils vier Steuerungen ergeben **40 neue Testsimulationen**. Die Oberfläche zeigt deren Ergebnisse. Überschneidungen mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds sind nicht erlaubt.
+3. **Testfälle festlegen und starten:** Bei mehreren Netzen wird die gemeinsame Schnittmenge ihrer gespeicherten `evaluation_seeds` verwendet. Die Oberfläche zeigt diese Seeds und die Zahl der geplanten Läufe vor dem Start. Ohne gemeinsame Test-Seeds oder bei Überschneidung mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds startet kein Vergleich. Erst **„Steuerungsvergleich“** führt die neuen Salabim-Läufe aus; Trainings- oder Suchergebnisse werden nicht als neue Testergebnisse übernommen.
 
-4. **Netz deterministisch ausführen:** Es wählt den erlaubten Kandidaten mit dem höchsten Logit. Die beim Training gespeicherte Einstellung der Wartemaske wird übernommen. Ist die Maske eingeschaltet, wird **Netz und Wartemaske zusammen** beurteilt; bei einem ohne Maske trainierten Netz wird sie nicht nachträglich aktiviert. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
+   Beispiel mit zehn gemeinsamen Test-Seeds:
 
-5. **Ergebnisse ablesen:** Die CPU-Steuerungen laufen in einem Prozesspool. Ein zusätzlicher CUDA-Worker hält das Netz geladen und führt dessen Testläufe nacheinander aus. Die Oberfläche aktualisiert Fortschritt, Abschlussstatus, Gesamtvergleich und Ergebnisse je Simulations-Seed automatisch. Ein Simulationslauf zählt erst als erfasst, wenn sein Ergebnis vorliegt.
+   ```text
+   1 Netz  + 3 Referenzsteuerungen → 10 × 4 = 40 Simulationen
+   2 Netze + 3 Referenzsteuerungen → 10 × 5 = 50 Simulationen
+   ```
 
-Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten. Die Oberfläche zeigt für die ausgewählte Fabrik und das ausgewählte Netz den neuesten passenden Bericht wieder an; das Öffnen der Seite startet keine neue Simulation.
+4. **Netze deterministisch ausführen:** Jedes Netz wählt den erlaubten Kandidaten mit dem höchsten Logit und behält seine gespeicherte Einstellung der Wartemaske. Bei eingeschalteter Maske wird **Netz und Wartemaske zusammen** beurteilt; bei einem ohne Maske trainierten Netz wird sie nicht nachträglich aktiviert. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
+
+5. **Ergebnisse ablesen:** Die CPU-Workerzahl für den Vergleich ist separat einstellbar. Die Referenzsteuerungen laufen in einem Prozesspool; ein CUDA-Worker führt die Netzläufe nacheinander aus. Jedes Netz bekommt eine eigene Ergebniszeile. Fortschritt, Abschlussstatus, Gesamtvergleich und Ergebnisse je Simulations-Seed aktualisieren sich automatisch. Ein Simulationslauf zählt erst als erfasst, wenn sein Ergebnis vorliegt.
+
+Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten. Die Oberfläche zeigt nur Berichte, die genau zur gewählten Fabrik, Netzgruppe und deterministischen Auswahl passen. Ein Bericht mit nur Netz A wird nicht als gemeinsamer Bericht für A und B angezeigt. Auswahländerungen und das Öffnen der Seite starten keine neue Simulation. Nach einem Neuladen wird die Modellgruppe eines noch laufenden Vergleichs wiederhergestellt.
 
 **Getrennte Berichte verschiedener Netze sind nur unter gleichen Vergleichsbedingungen direkt vergleichbar:** gleiche Fabrik, Test-Seeds, Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze. Der Trainingsreward allein eignet sich dafür nicht, weil neue Netze mit unterschiedlichen Zuschlägen trainiert werden können.
 
@@ -5389,7 +5404,7 @@ Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Dari
 3. **Freiwilliger Warteanteil:** Wartewahlen trotz einer gültigen Nicht-Warteaktion geteilt durch alle Entscheidungen mit Auswahl. Ohne solche Entscheidungen ist der Anteil `0`.
 4. **Zeitlimit:** `1`, wenn der Lauf mit unfertigen Jobs an der Simulationszeitgrenze abgebrochen wird, sonst `0`.
 
-Daraus werden für alle vier Steuerungen dieselben Gesamtkosten berechnet (`production_v3`):
+Daraus werden für alle ausgewählten Netze und die drei Referenzsteuerungen dieselben Gesamtkosten berechnet (`production_v3`):
 
 ```text
 total_cost = global_cost + 20 × unfertiger Jobanteil

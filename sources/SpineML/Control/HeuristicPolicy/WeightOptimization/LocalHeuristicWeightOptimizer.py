@@ -52,6 +52,8 @@ class LocalHeuristicWeightOptimizer:
         restart_after_no_improvement: int = 2,
         stop_after_no_improvement: int | None = 6,
         progress_callback=None,
+        *,
+        search_seed: int = 0,
     ) -> WeightOptimizationResult:
         seed_values = tuple(seeds)
         if not seed_values:
@@ -66,7 +68,9 @@ class LocalHeuristicWeightOptimizer:
         # Abbruch-Zähler: Iterationen ohne Verbesserung seit letzter Verbesserung; kein Reset beim Neustart.
         total_iterations_without_improvement = 0
         # Reproduzierbare Zufallssätze, unabhängig von den Simulations-Seeds.
-        exploration_rng = random.Random(0)
+        if type(search_seed) is not int or not 0 <= search_seed < 2**32:
+            raise ValueError("Der Such-Seed muss eine ganze Zahl zwischen 0 und 2**32-1 sein.")
+        exploration_rng = random.Random(search_seed)
 
         for iteration_number in range(1, iterations + 1):
             # Nachbarvarianten und zusätzliche Zufallssätze prüfen.

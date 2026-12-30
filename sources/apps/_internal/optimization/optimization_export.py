@@ -1,4 +1,4 @@
-"""JSON exports of existing heuristic results; no simulations or file writes."""
+"""Existing heuristic exports and in-process ownership; no simulations or file writes."""
 
 from __future__ import annotations
 
@@ -7,8 +7,53 @@ from dataclasses import fields, is_dataclass
 import math
 from numbers import Integral, Real
 from pathlib import Path
+import threading
 
 from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
+
+
+_OPTIMIZATION_REGISTRY = {}
+_OPTIMIZATION_REGISTRY_LOCK = threading.Lock()
+
+
+def running_optimizations(project_root) -> list[dict]:
+    """Read active searches shared by browser sessions in this Python process."""
+    root = Path(project_root).resolve()
+    with _OPTIMIZATION_REGISTRY_LOCK:
+        entry = _OPTIMIZATION_REGISTRY.get(root)
+        if entry is None:
+            return []
+        state = entry["state"]
+        if not state.get("running"):
+            del _OPTIMIZATION_REGISTRY[root]
+            return []
+        return [{"model_file": entry["model_file"], "status": "active",
+                 "blocks_start": True, "phase": state.get("phase")}]
+
+
+def register_optimization(project_root, state, model_file) -> None:
+    """Claim one search per process/root; the caller holds the shared start lock."""
+    root = Path(project_root).resolve()
+    if not isinstance(state, Mapping) or state.get("running") is not True:
+        raise ValueError("Nur eine gestartete Gewichtssuche kann registriert werden.")
+    factory = Path(model_file)
+    if not factory.is_absolute():
+        factory = root / factory
+    factory = str(factory.resolve())
+    with _OPTIMIZATION_REGISTRY_LOCK:
+        previous = _OPTIMIZATION_REGISTRY.get(root)
+        if previous is not None and previous["state"].get("running"):
+            raise RuntimeError("Es läuft bereits eine Gewichtssuche für dieses Projekt.")
+        _OPTIMIZATION_REGISTRY[root] = {"state": state, "model_file": factory}
+
+
+def finish_optimization(project_root, state) -> None:
+    """Release only this exact search, never a newer browser session's owner."""
+    root = Path(project_root).resolve()
+    with _OPTIMIZATION_REGISTRY_LOCK:
+        entry = _OPTIMIZATION_REGISTRY.get(root)
+        if entry is not None and entry["state"] is state:
+            del _OPTIMIZATION_REGISTRY[root]
 
 
 def _json_value(value, name="Export"):

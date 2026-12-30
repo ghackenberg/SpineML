@@ -61,13 +61,24 @@ def _automatic_optimization_weights(root, model_file, state=None, global_weights
     return factory_catalog.reuse_saved_weights(model_file, project_root=root, global_weights=global_weights)
 
 
-def _belongs_to_model(path, model_run_dir, *, model_file=None):
-    """Compare a complete model identity, not only a repeated directory name."""
+def _belongs_to_model(path, model_run_dir, *, model_file=None, deterministic=None):
+    """Ein Bericht gehört genau zur ausgewählten Menge vollständiger Modellpfade."""
     if model_run_dir is None:
+        return False
+    if isinstance(model_run_dir, (str, Path)):
+        model_run_dir = [model_run_dir]
+    if not isinstance(model_run_dir, (list, tuple)) or not model_run_dir:
+        return False
+    if any(not isinstance(value, (str, Path)) for value in model_run_dir):
+        return False
+    selected = {Path(value).resolve() for value in model_run_dir}
+    if len(selected) != len(model_run_dir):
         return False
     try:
         report = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         if not isinstance(report, dict):
+            return False
+        if deterministic is not None and report.get("deterministic") is not deterministic:
             return False
         if model_file is not None:
             from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
@@ -75,33 +86,34 @@ def _belongs_to_model(path, model_run_dir, *, model_file=None):
             expected = report.get("artifact_context", {}).get("model_sha256", report.get("model_sha256"))
             if not model_file_matches(model_file, expected):
                 return False
-        directory = Path(model_run_dir).resolve()
         if report.get("format_version") == 2:
-            neural = []
+            neural = set()
             for spec in report.get("controllers", []):
                 if spec.get("kind") == "monte_carlo":
-                    neural.append(spec)
+                    if not isinstance(spec.get("run_dir"), str) or not spec["run_dir"]:
+                        return False
+                    neural.add(Path(spec["run_dir"]).resolve())
             if not neural:
                 return False
-            for spec in neural:
-                if Path(spec.get("run_dir", "")).resolve() != directory:
-                    return False
-            return True
+            return neural == selected
         checkpoint = report.get("checkpoint")
-        return isinstance(checkpoint, str) and Path(checkpoint).resolve().parent == directory
+        return len(selected) == 1 and isinstance(checkpoint, str) and Path(checkpoint).resolve().parent in selected
     except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
         return False
 
 
-def _matching_report_paths(model_run_dir, *, model_file=None):
+def _matching_report_paths(model_run_dir, *, model_file=None, deterministic=None):
     root = SOURCES_DIRECTORY.parent / "rl_runs/comparison"
     paths = []
     for path in root.glob("*/evaluation.json"):
-        if _belongs_to_model(path, model_run_dir, model_file=model_file):
+        if _belongs_to_model(path, model_run_dir, model_file=model_file, deterministic=deterministic):
             paths.append(path.resolve())
 
     def newest_first(path):
-        return -path.stat().st_mtime, str(path)
+        try:
+            return -path.stat().st_mtime, str(path)
+        except OSError:
+            return float("inf"), str(path)
 
     paths.sort(key=newest_first)
     return paths
@@ -125,32 +137,39 @@ def _seed_values(text):
 def _new_training_form(model_file, st, defaults, blocked):
     settings = dict(defaults)
     with st.form("training_settings_" + Path(model_file).stem):
-        name = st.text_input("Name des neuen Modells", value=Path(model_file).stem + "_mc", disabled=blocked)
-        first, second, third = st.columns(3)
-        settings["episodes"] = first.number_input("Trainingsepisoden", min_value=1, value=int(defaults["episodes"]), step=100, disabled=blocked)
-        settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=min(20, os.cpu_count() or 1), value=min(int(defaults["workers"]), os.cpu_count() or 1), help="Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", disabled=blocked)
-        settings["episodes_per_update"] = third.number_input("Episoden pro Lernphase", min_value=1, value=int(defaults["episodes_per_update"]), disabled=blocked)
-        settings["learning_rate"] = first.number_input("Lernrate", min_value=0.00000001, value=float(defaults["learning_rate"]), step=0.00001, format="%.8f", disabled=blocked)
-        settings["batch_size"] = second.number_input("Minibatchgröße", min_value=1, value=int(defaults["batch_size"]), disabled=blocked)
-        settings["gamma"] = third.number_input("Gamma", min_value=0.0, max_value=1.0, value=float(defaults["gamma"]), step=0.01, disabled=blocked)
-        settings["embedding_dim"] = first.number_input("Merkmale je Tabellenzeile", min_value=1, value=int(defaults["embedding_dim"]), disabled=blocked)
-        settings["hidden_dim"] = second.number_input("Größe des Bewertungsnetzes", min_value=1, value=int(defaults["hidden_dim"]), disabled=blocked)
-        baseline_modes = ["past-total-return", "none", "past-episode-mean"]
-        settings["baseline_mode"] = third.selectbox("Lernbaseline", baseline_modes, index=baseline_modes.index(defaults["baseline_mode"]), disabled=blocked)
-        settings["development_every"] = first.number_input("Entwicklungsprüfung alle N Episoden", min_value=1, value=int(defaults["development_every"]), disabled=blocked)
-        settings["checkpoint_every"] = second.number_input("Trainingsstand alle N Lernphasen sichern", min_value=1, value=int(defaults["checkpoint_every"]), disabled=blocked)
-        settings["limit_safety_factor"] = third.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=float(defaults["limit_safety_factor"]), step=0.25, disabled=blocked)
-        settings["mask_wait"] = st.checkbox("Warten sperren, wenn eine andere gültige Aktion möglich ist", value=bool(defaults["mask_wait"]), disabled=blocked)
-        st.markdown("**Belohnung**")
-        left, right = st.columns(2)
-        settings["unfinished_job_weight"] = left.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=float(defaults["unfinished_job_weight"]), step=1.0, disabled=blocked)
-        settings["time_limit_penalty"] = right.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=float(defaults["time_limit_penalty"]), step=1.0, disabled=blocked)
-        st.caption("Trainingskosten = Produktionskosten + Zuschlag × unfertiger Jobanteil + Zeitlimit-Zuschlag (nur bei Abbruch). Reward = 1 / (1 + Trainingskosten).")
-        st.markdown("**Zufall und getrennte Simulationsfälle**")
-        settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=int(defaults["seed"]), disabled=blocked)
-        seed_text = {}
-        for key, label in (("train_seeds", "Trainings-Seeds"), ("baseline_seeds", "Heuristik-Seeds für Referenzen und Zeitgrenze"), ("development_seeds", "Entwicklungs-Seeds für Zwischenprüfungen"), ("evaluation_seeds", "Zurückgehaltene Test-Seeds für den Endvergleich")):
-            seed_text[key] = st.text_input(label, value=", ".join(map(str, defaults[key])), help="Einzelwerte oder Bereiche, zum Beispiel 1-30 oder 41, 42.", disabled=blocked)
+        basic, learning, reward, seeds = st.tabs(["Grundeinstellungen", "Lernen und Netz", "Belohnung und Grenzen", "Seeds"])
+        with basic:
+            name = st.text_input("Name des neuen Modells", value=Path(model_file).stem + "_mc", disabled=blocked)
+            first, second = st.columns(2)
+            settings["episodes"] = first.number_input("Trainingsepisoden", min_value=1, value=int(defaults["episodes"]), step=100, disabled=blocked)
+            settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=min(20, os.cpu_count() or 1), value=min(int(defaults["workers"]), os.cpu_count() or 1), help="Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", disabled=blocked)
+            st.caption("Ein neues Training speichert ein eigenes Modell. Vorhandene Netze bleiben erhalten.")
+        with learning:
+            first, second = st.columns(2)
+            settings["learning_rate"] = first.number_input("Lernrate", min_value=0.00000001, value=float(defaults["learning_rate"]), step=0.00001, format="%.8f", help="Bestimmt die Stärke der Gewichtsänderungen durch Adam.", disabled=blocked)
+            settings["batch_size"] = second.number_input("Minibatchgröße", min_value=1, value=int(defaults["batch_size"]), help="Entscheidungseinträge pro Gewichtsupdate, nicht Episoden.", disabled=blocked)
+            settings["episodes_per_update"] = first.number_input("Episoden pro Lernphase", min_value=1, value=int(defaults["episodes_per_update"]), disabled=blocked)
+            settings["gamma"] = second.number_input("Gamma", min_value=0.0, max_value=1.0, value=float(defaults["gamma"]), step=0.01, help="1 wertet spätere Belohnungen nicht ab; kleinere Werte schwächen ihren Einfluss pro Entscheidungsschritt.", disabled=blocked)
+            baseline_modes = ["past-total-return", "none", "past-episode-mean"]
+            settings["baseline_mode"] = st.selectbox("Lernbaseline", baseline_modes, index=baseline_modes.index(defaults["baseline_mode"]), help="Vergleichswert für das Lernsignal. past-total-return verwendet frühere Episodenreturns; none schaltet die Baseline aus.", disabled=blocked)
+            first, second = st.columns(2)
+            settings["embedding_dim"] = first.number_input("Merkmale je Tabellenzeile", min_value=1, value=int(defaults["embedding_dim"]), disabled=blocked)
+            settings["hidden_dim"] = second.number_input("Größe des Bewertungsnetzes", min_value=1, value=int(defaults["hidden_dim"]), disabled=blocked)
+            settings["development_every"] = first.number_input("Entwicklungsprüfung alle N Episoden", min_value=1, value=int(defaults["development_every"]), disabled=blocked)
+            settings["checkpoint_every"] = second.number_input("Trainingsstand alle N Lernphasen sichern", min_value=1, value=int(defaults["checkpoint_every"]), disabled=blocked)
+        with reward:
+            first, second = st.columns(2)
+            settings["unfinished_job_weight"] = first.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=float(defaults["unfinished_job_weight"]), step=1.0, disabled=blocked)
+            settings["time_limit_penalty"] = second.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=float(defaults["time_limit_penalty"]), step=1.0, disabled=blocked)
+            st.caption("Trainingskosten = Produktionskosten + Zuschlag × unfertiger Jobanteil + Zeitlimit-Zuschlag (nur bei Abbruch). Reward = 1 / (1 + Trainingskosten).")
+            settings["mask_wait"] = st.checkbox("Warten sperren, wenn eine andere gültige Aktion möglich ist", value=bool(defaults["mask_wait"]), disabled=blocked)
+            settings["limit_safety_factor"] = st.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=float(defaults["limit_safety_factor"]), step=0.25, help="Die längste vollständige Referenzsimulation wird mit diesem Faktor multipliziert.", disabled=blocked)
+        with seeds:
+            settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=int(defaults["seed"]), disabled=blocked)
+            seed_text = {}
+            for key, label in (("train_seeds", "Trainings-Seeds"), ("baseline_seeds", "Heuristik-Seeds für Referenzen und Zeitgrenze"), ("development_seeds", "Entwicklungs-Seeds für Zwischenprüfungen"), ("evaluation_seeds", "Zurückgehaltene Test-Seeds für den Endvergleich")):
+                seed_text[key] = st.text_input(label, value=", ".join(map(str, defaults[key])), help="Einzelwerte oder Bereiche, zum Beispiel 1-30 oder 41, 42.", disabled=blocked)
+            st.caption("Die vier Simulations-Seed-Gruppen müssen getrennt bleiben. Der Trainings-Seed steuert dagegen den Zufall des Lernprogramms.")
         start = st.form_submit_button("Neues Netz trainieren", type="primary", disabled=blocked)
     if not start:
         return None
@@ -673,15 +692,15 @@ def _render_report(report_path, st, pd):
 
 
 def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_workers=2,
-                           trained_model=None, global_weights=None):
+                           trained_model=None, trained_models=None, global_weights=None):
     """Only an explicit click may launch a new, isolated evaluation."""
     from apps._internal import factory_catalog
     from apps._internal.comparison import comparison_jobs as comparison_controller
     from apps._internal.training import training_jobs as training_controller
 
     root = SOURCES_DIRECTORY.parent
-    st.caption("Verglichen werden Zufallssteuerung, Standardheuristik, optimierte Heuristik und das fertige "
-               "Monte-Carlo-Netz für die ausgewählte Fabrik. Die passenden Heuristikgewichte werden automatisch übernommen.")
+    st.caption("Verglichen werden Zufallssteuerung, Standardheuristik, optimierte Heuristik und die ausgewählten "
+               "Netze unter gemeinsamen Testbedingungen.")
     if model_file is None:
         st.info("Zuerst oben eine Fabrikkonfiguration auswählen.")
         return None
@@ -690,9 +709,13 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         trainings = training_controller.running_trainings(project_root=root)
         optimized_weights, weight_file = _automatic_optimization_weights(
             root, model_file, optimization_state, global_weights)
-        if trained_model is None:
-            trained_model = factory_catalog.find_trained_model(
-                model_file, project_root=root, global_weights=global_weights)
+        if trained_models is None:
+            if trained_model is None:
+                trained_model = factory_catalog.find_trained_model(
+                    model_file, project_root=root, global_weights=global_weights)
+            trained_models = []
+            if trained_model is not None:
+                trained_models = [trained_model]
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Die Startbedingungen konnten nicht geprüft werden: {error}")
         st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
@@ -725,23 +748,31 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.success("Optimierte Heuristik: bereit für den Vergleich.")
         if weight_file:
             st.caption("Die passenden optimierten Gewichte wurden aus dem gespeicherten Ergebnis geladen.")
-    if trained_model is not None:
-        trained_model = Path(trained_model).resolve()
-        if not (trained_model / "manifest.json").is_file() or not (trained_model / "model.pt").is_file():
-            st.error("Der geprüfte Netzstand ist nicht mehr vollständig vorhanden. Bitte die Ansicht aktualisieren.")
-            trained_model = None
+    selected_models = []
+    for model in trained_models:
+        model = Path(model).resolve()
+        if not (model / "manifest.json").is_file() or not (model / "model.pt").is_file():
+            st.error("Ein ausgewählter Netzstand ist nicht mehr vollständig vorhanden. Bitte die Auswahl aktualisieren.")
+            st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
+            return None
+        selected_models.append(model)
+    selected_models.sort(key=str)
+    cpu_workers = st.number_input("CPU-Worker im Steuerungsvergleich", min_value=1,
+                                 max_value=min(20, os.cpu_count() or 1),
+                                 value=min(max(1, int(cpu_workers)), 20, os.cpu_count() or 1),
+                                 key="comparison_cpu_workers",
+                                 disabled=bool(blocked) or bool(trainings) or optimization_running)
     if trainings:
         st.info("Neuronales Netz: Training läuft oder sein Status ist noch nicht geklärt. Noch nicht bereit für den Vergleich.")
-    elif trained_model is None:
-        st.info("Neuronales Netz: noch nicht fertig. Für den Vergleich fehlt ein passendes fertig trainiertes Netz.")
+    elif not selected_models:
+        st.info("Mindestens ein passendes fertig trainiertes Netz für den Vergleich auswählen.")
     else:
-        st.success("Neuronales Netz: bereit für den Vergleich.")
-    if optimization_running or weights_missing or trained_model is None or trainings:
+        st.success(f"Ausgewählte Netze: {len(selected_models)} bereit für den Vergleich.")
+    if optimization_running or weights_missing or not selected_models or trainings:
         st.caption("Der Steuerungsvergleich wird erst freigegeben, wenn die Heuristikoptimierung "
                    "abgeschlossen und ein passendes fertiges Netz vorhanden ist.")
         st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
         return None
-    selected_models = [trained_model]
     modes = ("deterministic",)
     optimization_provenance = None
     if optimized_weights:
@@ -756,8 +787,8 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
         return None
     if not weights_missing:
-        st.caption(f"{plan['expected_runs']} Vergleichsläufe mit denselben Test-Seeds, Bewertungsgewichten "
-                   "und Zeitgrenzen. Fortschritt und Ergebnisse erscheinen hier.")
+        st.caption(f"{len(selected_models)} Netz(e) · gemeinsame Test-Seeds: {', '.join(map(str, plan['test_seeds']))}. "
+                   f"{plan['expected_runs']} neue Vergleichsläufe mit gleicher Bewertung und Zeitgrenze.")
     if st.button("Steuerungsvergleich", disabled=bool(blocked) or bool(trainings) or optimization_running or weights_missing,
                  type="primary",
                  key="control_comparison_start"):
@@ -768,7 +799,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         else:
             report = Path(launched["report_file"])
             st.session_state["control_comparison_new_report_path"] = str(report)
-            st.session_state["control_comparison_new_model"] = str(trained_model)
+            st.session_state["control_comparison_new_models"] = list(map(str, selected_models))
             st.session_state["control_comparison_started_notice"] = str(report.parent.name)
             st.rerun()
     notice = st.session_state.pop("control_comparison_started_notice", None)
@@ -776,8 +807,11 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.success(f"Auswertung ausdrücklich gestartet: {notice}. Die Ergebnisse erscheinen unten.")
     pending = st.session_state.get("control_comparison_new_report_path")
     if pending:
-        pending_model = st.session_state.get("control_comparison_new_model")
-        if pending_model == str(trained_model) or (pending_model is None and _belongs_to_model(pending, trained_model, model_file=model_file)):
+        pending_models = st.session_state.get("control_comparison_new_models")
+        if pending_models is None and st.session_state.get("control_comparison_new_model"):
+            pending_models = [st.session_state["control_comparison_new_model"]]
+        matching_pending = isinstance(pending_models, (list, tuple)) and sorted(pending_models) == list(map(str, selected_models))
+        if matching_pending or (pending_models is None and _belongs_to_model(pending, selected_models, model_file=model_file, deterministic=True)):
             return Path(pending)
     return None
 
@@ -791,7 +825,8 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
 
     @st.fragment(run_every=5)
     def results():
-        current_model = None
+        current_models = []
+        invalid_selection = False
         if model_file is not None:
             try:
                 from apps._internal.comparison import comparison_jobs as comparison_controller
@@ -801,34 +836,68 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
                     model_file, project_root=SOURCES_DIRECTORY.parent,
                     global_weights=global_weights)
                 trainings = training_controller.running_trainings(project_root=SOURCES_DIRECTORY.parent)
+                evaluations = comparison_controller.running_evaluations(project_root=SOURCES_DIRECTORY.parent)
                 was_training = st.session_state.get("comparison_training_was_busy", False)
                 st.session_state["comparison_training_was_busy"] = bool(trainings)
                 if was_training != bool(trainings):
                     st.rerun()
                 if models:
                     choices = [str(path) for path in models]
-                    key = "comparison_model_" + str(Path(model_file).resolve())
-                    if st.session_state.get(key) not in choices:
-                        st.session_state[key] = choices[0]
+                    factory_key = str(Path(model_file).resolve())
+                    key = "comparison_models_" + factory_key
+                    for job in evaluations:
+                        if not job.get("blocks_start") or not job.get("model_file"):
+                            continue
+                        if Path(job["model_file"]).resolve() != Path(model_file).resolve():
+                            continue
+                        active_models = job.get("run_dirs")
+                        if not isinstance(active_models, list) or not active_models or any(not isinstance(value, str) or not value for value in active_models):
+                            continue
+                        active_models = sorted(str(Path(value).resolve()) for value in active_models)
+                        st.session_state[key] = active_models
+                        if job.get("report_file"):
+                            st.session_state["control_comparison_new_report_path"] = job["report_file"]
+                            st.session_state["control_comparison_new_models"] = active_models
+                        break
+                    if key not in st.session_state:
+                        previous = st.session_state.get("comparison_model_" + factory_key)
+                        st.session_state[key] = [previous] if previous in choices else [choices[0]]
+                    unavailable = [value for value in st.session_state[key] if value not in choices]
+                    options = choices + unavailable
                     locked = bool(optimization_state and optimization_state.get("running"))
                     locked = locked or bool(trainings)
-                    locked = locked or any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=SOURCES_DIRECTORY.parent))
+                    locked = locked or any(job.get("blocks_start") for job in evaluations)
                     def model_label(value):
-                        return Path(value).name
-                    selected = st.selectbox("Gespeichertes Netz für den Steuerungsvergleich", choices,
-                                            format_func=model_label, key=key, disabled=locked)
-                    current_model = Path(selected)
+                        name = Path(value).name
+                        if value in unavailable:
+                            return name + " (nicht mehr verfügbar)"
+                        if sum(Path(item).name == name for item in choices) > 1:
+                            try:
+                                return str(Path(value).relative_to(SOURCES_DIRECTORY.parent))
+                            except ValueError:
+                                return value
+                        return name
+                    selected = st.multiselect("Gespeicherte Netze für den Steuerungsvergleich", options,
+                                              format_func=model_label, key=key, disabled=locked)
+                    current_models = [Path(value) for value in selected]
+                    invalid_selection = any(value not in choices for value in selected)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 st.warning(f"Das passende Netz konnte noch nicht zugeordnet werden: {error}")
+        if invalid_selection:
+            st.error("Ein ausgewähltes Netz ist nicht mehr verfügbar oder passt nicht mehr zur Fabrik. Dieses Netz aus der Auswahl entfernen, bevor ein neuer Vergleich startet.")
+            st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
+            return
         new_report = _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
-                                            cpu_workers=cpu_workers, trained_model=current_model,
+                                            cpu_workers=cpu_workers, trained_models=current_models,
                                             global_weights=global_weights)
-        history = _matching_report_paths(current_model, model_file=model_file)
+        if not current_models:
+            return
+        history = _matching_report_paths(current_models, model_file=model_file, deterministic=True)
         if new_report:
             selected_path = new_report.resolve()
-            if selected_path.exists() and _belongs_to_model(selected_path, current_model, model_file=model_file) and history:
+            if selected_path.exists() and _belongs_to_model(selected_path, current_models, model_file=model_file, deterministic=True) and history:
                 selected_path = history[0]
-        elif report_path and (not report_path.exists() or _belongs_to_model(report_path, current_model, model_file=model_file)):
+        elif report_path and (not report_path.exists() or _belongs_to_model(report_path, current_models, model_file=model_file, deterministic=True)):
             selected_path = report_path.resolve()
         elif history:
             selected_path = history[0]
@@ -841,8 +910,8 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
             st.info("Noch kein passender Steuerungsvergleich gestartet. "
                     "Nach Gewichtsoptimierung und Netzprüfung auf ‚Steuerungsvergleich‘ klicken.")
             return
-        if not _belongs_to_model(selected_path, current_model, model_file=model_file):
-            st.warning("Dieser Bericht gehört nicht zur ausgewählten Fabrik und ihrem geprüften Netz und wird hier nicht angezeigt.")
+        if not _belongs_to_model(selected_path, current_models, model_file=model_file, deterministic=True):
+            st.warning("Dieser Bericht gehört nicht genau zur ausgewählten Fabrik, Netzgruppe oder deterministischen Auswahl und wird hier nicht angezeigt.")
             return
         _render_report(selected_path, st, pd)
 

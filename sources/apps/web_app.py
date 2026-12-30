@@ -39,6 +39,7 @@ INITIAL_WEIGHT_STEP = 0.40
 EXPLORATION_CANDIDATES = 3
 RESTART_AFTER_NO_IMPROVEMENT = 2
 STOP_AFTER_NO_IMPROVEMENT = 4
+SEARCH_SEED = 0
 
 # Diese Kennzahlen gehen in die globale Bewertung ein.
 SCORED_METRICS = (
@@ -56,6 +57,61 @@ JOB_RATE_METRICS = (
     "Scrap rate (%)",
     "Downgrade rate (%)",
 )
+
+
+def default_optimization_settings():
+    """Vorgaben für eine neue Gewichtssuche; keine Simulation wird gestartet."""
+    return {
+        "max_workers": min(4, MAX_WORKERS),
+        "seeds": list(SEEDS),
+        "iterations": ITERATIONS,
+        "initial_weight_step": INITIAL_WEIGHT_STEP,
+        "exploration_candidates": EXPLORATION_CANDIDATES,
+        "restart_after_no_improvement": RESTART_AFTER_NO_IMPROVEMENT,
+        "stop_after_no_improvement": STOP_AFTER_NO_IMPROVEMENT,
+        "search_seed": SEARCH_SEED,
+    }
+
+
+def validate_optimization_settings(settings=None, *, max_workers=None):
+    """Prüft und kopiert die Einstellungen vor dem Start des Hintergrundthreads."""
+    values = default_optimization_settings()
+    if settings is not None:
+        if not isinstance(settings, dict):
+            raise ValueError("Die Sucheinstellungen müssen ein Dictionary sein.")
+        unknown = set(settings) - set(values)
+        if unknown:
+            raise ValueError("Unbekannte Sucheinstellung: " + ", ".join(sorted(unknown)))
+        values.update(settings)
+    if max_workers is not None:
+        values["max_workers"] = max_workers
+    for name in ("max_workers", "iterations", "restart_after_no_improvement", "stop_after_no_improvement"):
+        if type(values[name]) is not int or values[name] < 1:
+            raise ValueError(f"{name} muss eine positive ganze Zahl sein.")
+    if values["max_workers"] > MAX_WORKERS:
+        raise ValueError(f"Workerzahl muss zwischen 1 und {MAX_WORKERS} liegen.")
+    if (type(values["exploration_candidates"]) is not int
+            or values["exploration_candidates"] < 0):
+        raise ValueError("Die Anzahl zufälliger Gewichtssätze muss eine ganze Zahl ab 0 sein.")
+    if values["stop_after_no_improvement"] <= values["restart_after_no_improvement"]:
+        raise ValueError("Die Abbruchgrenze muss größer als die Neustartgrenze sein.")
+    step = values["initial_weight_step"]
+    if (isinstance(step, bool) or not isinstance(step, (int, float))
+            or not math.isfinite(step) or not 0 < step <= 1):
+        raise ValueError("Die Anfangsschrittweite muss größer als 0 und höchstens 1 sein.")
+    values["initial_weight_step"] = float(step)
+    seed_values = values["seeds"]
+    if not isinstance(seed_values, (list, tuple)) or not seed_values:
+        raise ValueError("Mindestens ein Simulations-Seed ist erforderlich.")
+    for seed in seed_values:
+        if type(seed) is not int or not 0 <= seed < 2**32:
+            raise ValueError("Simulations-Seeds müssen ganze Zahlen zwischen 0 und 2**32-1 sein.")
+    if len(set(seed_values)) != len(seed_values):
+        raise ValueError("Simulations-Seeds dürfen nicht doppelt vorkommen.")
+    values["seeds"] = list(seed_values)
+    if type(values["search_seed"]) is not int or not 0 <= values["search_seed"] < 2**32:
+        raise ValueError("Der Such-Seed muss eine ganze Zahl zwischen 0 und 2**32-1 sein.")
+    return values
 
 
 # Definiert die unveränderten globalen Produktionsziele für den Elternprozess.
@@ -83,17 +139,21 @@ def _global_evaluation() -> GlobalSimulationEvaluation:
 # Erstellt den Optimierer, ohne die Modelldefinition im Elternprozess zu laden.
 def create_optimizer(model_file: str, max_workers=None):
     """Erstellt die Gewichtssuche mit einem verwalteten Simulationspool."""
+    worker_count = MAX_WORKERS if max_workers is None else max_workers
+    if type(worker_count) is not int or not 1 <= worker_count <= MAX_WORKERS:
+        raise ValueError(f"Workerzahl muss zwischen 1 und {MAX_WORKERS} liegen.")
     model_path = _resolve_model_path(model_file)
-    runner = ParallelSimulationRunner(model_path, max_workers=max_workers or MAX_WORKERS)
+    runner = ParallelSimulationRunner(model_path, max_workers=worker_count)
     return LocalHeuristicWeightOptimizer(
         simulation_runner=runner,
         global_evaluation=_global_evaluation(),
     )
 
 
-def _optimization_configuration(model_file, timing_context="streamlit"):
+def _optimization_configuration(model_file, timing_context="streamlit", *, settings=None):
     """Hält Fabrik, Quellstand und Einstellungen für den Ergebnisexport fest."""
     model_path = _resolve_model_path(model_file)
+    settings = validate_optimization_settings(settings)
     source_hash = hashlib.sha256()
     source_files = [Path(__file__).resolve()]
     for source_file in sorted((SOURCES_DIRECTORY / "SpineML").rglob("*.py")):
@@ -113,13 +173,8 @@ def _optimization_configuration(model_file, timing_context="streamlit"):
         "processor": os.environ.get("PROCESSOR_IDENTIFIER"),
         "logical_processors": os.cpu_count(),
         "timing_context": timing_context,
-        "seeds": list(SEEDS),
+        **settings,
         "test_seeds": list(TEST_SEEDS),
-        "iterations": ITERATIONS,
-        "initial_weight_step": INITIAL_WEIGHT_STEP,
-        "exploration_candidates": EXPLORATION_CANDIDATES,
-        "restart_after_no_improvement": RESTART_AFTER_NO_IMPROVEMENT,
-        "stop_after_no_improvement": STOP_AFTER_NO_IMPROVEMENT,
         "initial_weights": asdict(HeuristicWeights()),
         "global_weights": asdict(_global_evaluation().weights),
     }
@@ -310,8 +365,10 @@ def metric_deviation_from_candidate_1(metrics, container=None, *, key=None):
 
 
 # Führt die Referenzläufe mit der Standardheuristik aus und berechnet die Zeitreferenzen.
-def _collect_baseline_metrics(state, optimizer):
-    seed_values = tuple(SEEDS)
+def _collect_baseline_metrics(state, optimizer, *, seeds=None):
+    if seeds is None:
+        seeds = default_optimization_settings()["seeds"]
+    seed_values = tuple(seeds)
     if not seed_values:
         raise ValueError("Mindestens ein Seed ist erforderlich.")
 
@@ -346,20 +403,41 @@ def _collect_baseline_metrics(state, optimizer):
 
 
 # Bereitet den UI-Zustand vor; der Hintergrundthread verwaltet den Prozesspool.
-def _start_optimization(state, model_file, *, max_workers=None, persist_results=False):
+def _start_optimization(state, model_file, *, max_workers=None, persist_results=False, settings=None):
     if state.get("running"):
         raise RuntimeError("Es läuft bereits eine Optimierung.")
-    if max_workers is None:
-        worker_count = MAX_WORKERS
-    else:
-        worker_count = max_workers
-    if type(worker_count) is not int or not 1 <= worker_count <= MAX_WORKERS:
-        raise ValueError(f"Workerzahl muss zwischen 1 und {MAX_WORKERS} liegen.")
-    state.update(_empty_optimization_state())
-    state["running"] = True
-    state["started_at_utc"] = datetime.now(timezone.utc).isoformat()
-    state["started_at"] = time.perf_counter()
-    state["elapsed_seconds"] = 0.0
+    search_settings = validate_optimization_settings(settings, max_workers=max_workers)
+    worker_count = search_settings["max_workers"]
+    from apps._internal.comparison import comparison_jobs as comparison_controller
+    from apps._internal.training import training_jobs as training_controller
+    from apps._internal.optimization.optimization_export import (
+        running_optimizations, register_optimization, finish_optimization,
+    )
+
+    # Ein veralteter Browserknopf darf keinen laufenden Rechenauftrag übergehen.
+    # Die Sperre gilt nur für die Startprüfung, nicht für die Simulationen.
+    with comparison_controller._start_lock(SOURCES_DIRECTORY.parent):
+        if state.get("running"):
+            raise RuntimeError("Es läuft bereits eine Optimierung.")
+        if running_optimizations(SOURCES_DIRECTORY.parent):
+            raise RuntimeError("Eine Gewichtssuche läuft bereits in einer anderen Sitzung. Kein zweiter Start.")
+        if training_controller.running_trainings(project_root=SOURCES_DIRECTORY.parent):
+            raise RuntimeError("Ein Training läuft oder sein Prozessstatus ist unklar. Keine Gewichtssuche gestartet.")
+        if any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=SOURCES_DIRECTORY.parent)):
+            raise RuntimeError("Ein Steuerungsvergleich läuft oder sein Prozessstatus ist unklar. Keine Gewichtssuche gestartet.")
+        state.update(_empty_optimization_state())
+        state["settings"] = dict(search_settings)
+        state["settings"]["seeds"] = list(search_settings["seeds"])
+        state["running"] = True
+        state["started_at_utc"] = datetime.now(timezone.utc).isoformat()
+        state["started_at"] = time.perf_counter()
+        state["elapsed_seconds"] = 0.0
+        try:
+            register_optimization(SOURCES_DIRECTORY.parent, state, model_file)
+        except Exception:
+            state["running"] = False
+            finish_optimization(SOURCES_DIRECTORY.parent, state)
+            raise
     progress_iteration = None
     completed_candidates = set()
     pending_evaluations = {}
@@ -418,7 +496,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         optimizer = None
         try:
             # Auch die Initialisierung kann fehlschlagen und gehört in diesen Fehlerpfad.
-            state["configuration"] = dict(_optimization_configuration(model_file))
+            state["configuration"] = dict(_optimization_configuration(model_file, settings=search_settings))
             state["configuration"]["includes_policy_comparison"] = False
             optimizer = create_optimizer(model_file, max_workers=worker_count)
             state["phase_seconds"]["initialization"] = (
@@ -426,17 +504,18 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
             )
             state["phase"] = "Referenzwerte mit den ursprünglichen Gewichten berechnen …"
             phase_started_at = time.perf_counter()
-            _collect_baseline_metrics(state, optimizer)
+            _collect_baseline_metrics(state, optimizer, seeds=search_settings["seeds"])
             state["phase_seconds"]["baseline"] = time.perf_counter() - phase_started_at
             phase_started_at = time.perf_counter()
             state["result"] = optimizer.optimize_iteratively(
                 initial_local_weights=HeuristicWeights(),
-                seeds=SEEDS,
-                iterations=ITERATIONS,
-                initial_local_weight_step_fraction=INITIAL_WEIGHT_STEP,
-                exploration_candidate_count=EXPLORATION_CANDIDATES,
-                restart_after_no_improvement=RESTART_AFTER_NO_IMPROVEMENT,
-                stop_after_no_improvement=STOP_AFTER_NO_IMPROVEMENT,
+                seeds=search_settings["seeds"],
+                iterations=search_settings["iterations"],
+                initial_local_weight_step_fraction=search_settings["initial_weight_step"],
+                exploration_candidate_count=search_settings["exploration_candidates"],
+                restart_after_no_improvement=search_settings["restart_after_no_improvement"],
+                stop_after_no_improvement=search_settings["stop_after_no_improvement"],
+                search_seed=search_settings["search_seed"],
                 progress_callback=progress,
             )
             state["phase_seconds"]["weight_search"] = time.perf_counter() - phase_started_at
@@ -462,7 +541,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 state["elapsed_seconds"] = time.perf_counter() - state["started_at"]
                 try:
                     if state["error"] is None:
-                        expected_configuration = dict(_optimization_configuration(model_file))
+                        expected_configuration = dict(_optimization_configuration(model_file, settings=search_settings))
                         expected_configuration["includes_policy_comparison"] = False
                         if state["configuration"] != expected_configuration:
                             raise RuntimeError("Modell, Quellcode oder Einstellungen wurden während des Laufs geändert.")
@@ -512,6 +591,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                     state["error"] = str(error)
                 finally:
                     state["running"] = False
+                    finish_optimization(SOURCES_DIRECTORY.parent, state)
 
     try:
         threading.Thread(target=worker, daemon=True).start()
@@ -520,6 +600,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         state["error"] = str(error)
         state["elapsed_seconds"] = time.perf_counter() - state["started_at"]
         state["running"] = False
+        finish_optimization(SOURCES_DIRECTORY.parent, state)
 
 
 # Der öffentliche Einstieg liegt im Projektordner; Streamlit führt nur die Seite aus.
@@ -565,14 +646,16 @@ def _empty_optimization_state():
         "started_at": None,
         "elapsed_seconds": None,
         "artifact_directory": None,
+        "settings": None,
     }
 
 
 def _streamlit_app():
-    from apps._internal.comparison.training_and_comparison_ui import render_control_comparison, render_training_stage
+    from apps._internal.comparison.training_and_comparison_ui import _seed_values, render_control_comparison, render_training_stage
     from apps._internal import factory_catalog
     from apps._internal.comparison import comparison_jobs as comparison_controller
     from apps._internal.training import training_jobs as training_controller
+    from apps._internal.optimization.optimization_export import running_optimizations
 
     st.set_page_config(page_title="SpineML · Optimierung und Steuerungsvergleich", layout="wide")
     st.title("SpineML · Optimierung und Steuerungsvergleich")
@@ -584,6 +667,8 @@ def _streamlit_app():
         st.session_state.optimization_state = _empty_optimization_state()
     state = st.session_state.optimization_state
     try:
+        optimization_jobs = running_optimizations(root)
+        optimization_busy = bool(optimization_jobs)
         training_jobs = training_controller.training_jobs(project_root=root)
         training_busy = False
         for job in training_jobs:
@@ -597,8 +682,8 @@ def _streamlit_app():
                 comparison_busy = True
                 break
     except (OSError, ValueError, RuntimeError) as error:
-        training_jobs = comparison_jobs = []
-        training_busy = comparison_busy = True
+        optimization_jobs = training_jobs = comparison_jobs = []
+        optimization_busy = training_busy = comparison_busy = True
         st.warning(f"Der Status eines laufenden Auftrags ist nicht geklärt: {error}")
     examples = factory_catalog.discover_examples(project_root=root)
     if not examples:
@@ -610,7 +695,7 @@ def _streamlit_app():
         example_by_path[path] = example
     example_paths = list(example_by_path)
     active_factory = None
-    for job in training_jobs + comparison_jobs:
+    for job in optimization_jobs + training_jobs + comparison_jobs:
         if not job.get("blocks_start") or not job.get("model_file"):
             continue
         job_factory = Path(job["model_file"]).resolve()
@@ -637,7 +722,7 @@ def _streamlit_app():
     selected_model_path = st.selectbox(
         "Fabrikkonfiguration auswählen", options=example_paths, index=None,
         format_func=example_label, key="selected_factory",
-        disabled=state.get("running", False) or training_busy or comparison_busy,
+        disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy,
     )
     from SpineML.SimulationExecution.FactoryIdentity import model_file_hashes
 
@@ -651,32 +736,93 @@ def _streamlit_app():
                 del st.session_state[key]
     st.session_state["active_factory_identity"] = identity
     global_weights = asdict(_global_evaluation().weights)
+    optimization_view = state
+    if optimization_busy and not state.get("running"):
+        optimization_view = dict(state, running=True)
     description = example_by_path[selected_model_path].get("description")
     if description:
         st.caption(description)
+
+    @st.fragment(run_every=5)
+    def workflow_status():
+        try:
+            nets = factory_catalog.list_trained_models(selected_model_path, project_root=root, global_weights=global_weights)
+            saved_weights, _ = factory_catalog.reuse_saved_weights(selected_model_path, project_root=root, global_weights=global_weights)
+            active_optimization = running_optimizations(root)
+            active_training = training_controller.running_trainings(project_root=root)
+            active_comparison = [job for job in comparison_controller.running_evaluations(project_root=root) if job.get("blocks_start")]
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.warning(f"Gesamtstatus nicht sicher lesbar: {error}")
+            return
+        optimizing = bool(state.get("running") or active_optimization)
+        heuristic_ready = saved_weights is not None or bool(state.get("result") is not None and state.get("run_report") and not state.get("error") and not optimizing)
+        snapshot = (identity, optimizing, bool(active_training), bool(active_comparison), heuristic_ready, len(nets))
+        previous_status = st.session_state.get("workflow_status_snapshot")
+        st.session_state["workflow_status_snapshot"] = snapshot
+        if previous_status is not None and previous_status != snapshot:
+            st.rerun()
+        first, second, third = st.columns(3)
+        heuristic_status = "Bereit" if heuristic_ready else "Noch offen"
+        if optimizing:
+            heuristic_status = "Läuft"
+        first.metric("Heuristikoptimierung", heuristic_status)
+        network_status = f"{len(nets)} fertig" if nets else "Noch offen"
+        if active_training:
+            network_status = "Training aktiv / Status prüfen"
+        second.metric("Neuronale Netze", network_status)
+        comparison_status = "Bereit" if heuristic_ready and nets else "Voraussetzungen fehlen"
+        if optimizing or active_training:
+            comparison_status = "Gesperrt"
+        if active_comparison:
+            comparison_status = "Aktiv / Status prüfen"
+        third.metric("Steuerungsvergleich", comparison_status)
+        if optimizing:
+            next_step = "Gewichtssuche läuft. Die übrigen Starts bleiben gesperrt."
+        elif active_training:
+            next_step = "Trainingsfortschritt unten ansehen; bei Bedarf sicher stoppen."
+        elif active_comparison:
+            next_step = "Ergebnisse unten im Steuerungsvergleich verfolgen."
+        elif not heuristic_ready and not nets:
+            next_step = "Heuristikoptimierung oder Netztraining einrichten und ausdrücklich starten."
+        elif not heuristic_ready:
+            next_step = "Heuristikgewichte optimieren, damit alle Steuerungen verglichen werden können."
+        elif not nets:
+            next_step = "Ein neues Netz trainieren oder einen unterbrochenen Lauf fortsetzen."
+        else:
+            next_step = "Fertige Netze im Steuerungsvergleich auswählen und den Vergleich starten."
+        st.caption("Nächster Schritt: " + next_step)
+
+    workflow_status()
     st.header("1 · Heuristische Optimierung")
-    st.caption("Die Simulationen der Gewichtssuche laufen in getrennten parallelen Worker-Prozessen.")
-    optimization_workers = st.number_input(
-        "Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS,
-        value=min(4, MAX_WORKERS), step=1, disabled=state["running"] or training_busy or comparison_busy,
-        key="optimization_worker_count")
-    execution_description = f"bis zu {optimization_workers} Simulationen gleichzeitig"
-    st.caption(f"Fabrik: {selected_model_path.name} · {execution_description}. "
-               "Jeder Worker simuliert einen Gewichtssatz mit einem Simulations-Seed.")
-    if comparison_busy or training_busy:
-        st.info("Während eines laufenden oder ungeklärten Trainings oder Vergleichs bleibt die Fabrikauswahl gesperrt.")
-    if training_busy and not comparison_busy:
-        st.info("Das Netztraining läuft oder sein Status ist noch nicht geklärt. "
-                "Die Heuristikoptimierung ist deshalb gesperrt, damit beide nicht um CPU-Ressourcen konkurrieren.")
+    optimization_settings = default_optimization_settings()
+    optimization_blocked = state["running"] or optimization_busy or training_busy or comparison_busy
+    with st.form("heuristic_settings_" + selected_model_path.stem):
+        basic, search, randomness = st.tabs(["Grundeinstellungen", "Suchverfahren", "Seeds"])
+        with basic:
+            first, second = st.columns(2)
+            optimization_settings["iterations"] = first.number_input("Maximale Suchrunden", min_value=1, value=int(optimization_settings["iterations"]), disabled=optimization_blocked)
+            optimization_settings["max_workers"] = second.number_input("Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS, value=int(optimization_settings["max_workers"]), disabled=optimization_blocked)
+            st.caption("Jeder Gewichtssatz wird mit allen Optimierungs-Seeds simuliert. Mehr Runden und Seeds erhöhen die Rechenzeit.")
+        with search:
+            first, second = st.columns(2)
+            optimization_settings["initial_weight_step"] = first.number_input("Anfangsschrittweite", min_value=0.000001, max_value=1.0, value=float(optimization_settings["initial_weight_step"]), step=0.05, format="%.6f", help="Addierter oder abgezogener Betrag je lokalem Gewicht, kein Prozentsatz.", disabled=optimization_blocked)
+            optimization_settings["exploration_candidates"] = second.number_input("Zufällige Gewichtssätze pro Runde", min_value=0, value=int(optimization_settings["exploration_candidates"]), disabled=optimization_blocked)
+            optimization_settings["restart_after_no_improvement"] = first.number_input("Breiter suchen nach N erfolglosen Runden", min_value=1, value=int(optimization_settings["restart_after_no_improvement"]), help="Setzt die Schrittweite zurück. Der bisher beste Gewichtssatz bleibt erhalten.", disabled=optimization_blocked)
+            optimization_settings["stop_after_no_improvement"] = second.number_input("Abbrechen nach N erfolglosen Runden", min_value=1, value=int(optimization_settings["stop_after_no_improvement"]), help="Zählt seit der letzten Verbesserung; ein Neustart setzt diesen Zähler nicht zurück.", disabled=optimization_blocked)
+        with randomness:
+            optimization_seed_text = st.text_input("Optimierungs-Seeds", value=", ".join(map(str, optimization_settings["seeds"])), help="Einzelwerte oder Bereiche, zum Beispiel 1, 2 oder 1-5. Keine zurückgehaltenen Test-Seeds verwenden.", disabled=optimization_blocked)
+            optimization_settings["search_seed"] = st.number_input("Such-Seed für zufällige Gewichtssätze", min_value=0, max_value=2**32 - 1, value=int(optimization_settings["search_seed"]), help="Bestimmt die Zufallsfolge der Gewichtssuche, nicht den Fabrikzufall.", disabled=optimization_blocked)
+        start_optimization = st.form_submit_button("Gewichtsoptimierung starten", type="primary", disabled=optimization_blocked)
+    if start_optimization:
+        try:
+            optimization_settings["seeds"] = _seed_values(optimization_seed_text)
+            _start_optimization(state, str(selected_model_path), settings=optimization_settings, persist_results=True)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Gewichtssuche nicht gestartet: {error}")
+        else:
+            st.rerun()
+    optimization_workers = int(optimization_settings["max_workers"])
     elapsed_display = st.empty()
-    st.button(
-        "Gewichtsoptimierung starten",
-        type="primary",
-        disabled=state["running"] or training_busy or comparison_busy,
-        on_click=_start_optimization,
-        args=(state, str(selected_model_path)),
-        kwargs={"max_workers": int(optimization_workers), "persist_results": True},
-    )
 
     if state["running"]:
         # Refresh only this progress block; do not block access to the NN controls below.
@@ -762,7 +908,7 @@ def _streamlit_app():
             st.info("Für diese Fabrik liegen noch keine passenden optimierten Heuristikgewichte vor.")
 
     st.header("3 · Passendes neuronales Netz")
-    trained_model = render_training_stage(selected_model_path, optimization_state=state,
+    trained_model = render_training_stage(selected_model_path, optimization_state=optimization_view,
                                           cpu_workers=int(optimization_workers), global_weights=global_weights)
     st.header("4 · Steuerungsvergleich")
     comparison_report = os.environ.get("SPINEML_COMPARISON_REPORT")
@@ -770,7 +916,7 @@ def _streamlit_app():
     if comparison_report:
         report_path = Path(comparison_report)
     render_control_comparison(report_path,
-                              model_file=selected_model_path, optimization_state=state,
+                              model_file=selected_model_path, optimization_state=optimization_view,
                               cpu_workers=int(optimization_workers), trained_model=trained_model,
                               global_weights=global_weights)
 

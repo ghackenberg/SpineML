@@ -236,6 +236,7 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
         directories.append(Path(value).resolve())
     if len(set(directories)) != len(directories):
         raise ValueError("Ein Modellordner wurde mehrfach ausgewählt.")
+    directories.sort(key=str)
     if not isinstance(modes, (tuple, list)) or not modes:
         raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
     for value in modes:
@@ -267,12 +268,28 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
 
     common["model_file"] = str(factory)
     selected_seeds = model_plans[0]["test_seeds"]
+    if len(model_plans) > 1:
+        common_seeds = set(selected_seeds)
+        for model_plan in model_plans[1:]:
+            common_seeds.intersection_update(model_plan["test_seeds"])
+        if not common_seeds:
+            raise ValueError("Die ausgewählten Netze haben keine gemeinsamen gespeicherten Test-Seeds.")
+        selected_seeds = sorted(common_seeds)
     if test_seeds is not None:
         selected_seeds = list(test_seeds)
     seeds = _seeds(selected_seeds, "Test-Seeds")
     for manifest, model_plan in zip(manifests, model_plans):
-        if not model_file_matches(factory, manifest["artifact_context"]["model_sha256"]):
+        context = manifest["artifact_context"]
+        if not model_file_matches(factory, context["model_sha256"]):
             raise ValueError("Für einen gemeinsamen Vergleich müssen alle Netze dieselbe Fabrik verwenden.")
+        for name in ("global_weights", "baseline_reference_values"):
+            if context.get(name) != common.get(name):
+                raise ValueError("Die ausgewählten Netze haben unterschiedliche Bewertungsgewichte oder Zeitreferenzen. Für einen direkten Vergleich sind gemeinsame Bewertungsbedingungen erforderlich.")
+        for name, default in (("max_simulation_time", None), ("response_timeout", 120.0), ("cost_version", "legacy")):
+            if context["environment"].get(name, default) != common["environment"].get(name, default):
+                raise ValueError("Die ausgewählten Netze haben unterschiedliche Simulationszeitgrenzen oder Umgebungsbedingungen. Nur Netze mit gemeinsamem Vergleichsbudget können zusammen gestartet werden.")
+        if len(model_plans) > 1 and not set(seeds).issubset(model_plan["test_seeds"]):
+            raise ValueError("Die gemeinsamen Test-Seeds müssen bei jedem ausgewählten Netz als Testfälle gespeichert sein.")
         forbidden = set(manifest["train_seeds"]) | set(manifest["baseline"]["seeds"])
         forbidden.update(manifest.get("validation_seeds") or [])
         settings = manifest.get("training_settings") or {}
@@ -282,6 +299,10 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
             raise ValueError("Die gemeinsamen Test-Seeds wurden von einem ausgewählten Netz zum Lernen oder Prüfen verwendet.")
         if Path(model_plan["model_file"]) != factory:
             raise ValueError("Die lokalen Fabrikdateien der ausgewählten Netze unterscheiden sich.")
+    # Trainingszuschläge dürfen sich unterscheiden; der Endvergleich verwendet
+    # für jedes Netz dieselbe Kostenformel. Originalkontexte bleiben erhalten.
+    common["environment"].update(training_wait_weight=1.0, unfinished_job_weight=20.0,
+                                 time_limit_penalty=30.0)
     payload, weights = _optimized_payload(optimized_weights)
     provenance = deepcopy(optimization_provenance or (payload or {}).get("provenance") or {})
     warnings = []
@@ -325,7 +346,13 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
             mode_label = "stochastisch"
             if deterministic:
                 mode_label = "deterministisch"
-            label = f"Monte Carlo · {directory.name} · {mode_label}"
+            model_label = directory.name
+            if sum(item.name == directory.name for item in directories) > 1:
+                try:
+                    model_label = str(directory.relative_to(root))
+                except ValueError:
+                    model_label = str(directory)
+            label = f"Monte Carlo · {model_label} · {mode_label}"
             controllers.append({"id": f"monte_carlo_{index}_{mode}", "kind": "monte_carlo", "label": label,
                                 "run_dir": str(directory), "checkpoint_file": manifest.get("checkpoint_file", "model.pt"),
                                 "deterministic": deterministic, "mask_wait": mask_wait,
@@ -460,9 +487,19 @@ def running_evaluations(project_root=None) -> list[dict]:
             status, detail = "unverified", "Der Prozessstatus kann nicht sicher geprüft werden."
         elif pid is None and data.get("status") == "starting":
             status, detail = "unverified", "Ein Startprotokoll ohne bestätigte Prozessnummer muss zuerst geklärt werden."
+        run_dirs = data.get("run_dirs")
+        if not isinstance(run_dirs, list) or not run_dirs:
+            try:
+                plan = _read_json(path.with_name("plan.json"))
+                run_dirs = plan.get("run_dirs")
+                if not run_dirs and isinstance(plan.get("run_dir"), str):
+                    run_dirs = [plan["run_dir"]]
+            except (OSError, ValueError):
+                run_dirs = []
         jobs.append({"directory": str(path.parent), "report_file": str(path.with_name("evaluation.json")),
                      "status": status, "blocks_start": status != "stale", "detail": detail,
                      "model_file": data.get("model_file"),
+                     "run_dirs": run_dirs,
                      "evaluator_pid": data.get("evaluator_pid"), "supervisor_pid": data.get("supervisor_pid"),
                      "deterministic": data.get("deterministic"), "started_at_utc": data.get("started_at_utc")})
     return jobs
@@ -521,6 +558,10 @@ def _start_plan(plan) -> dict:
     plan = deepcopy(plan)
     root = Path(plan["project_root"])
     with _start_lock(root):
+        from apps._internal.optimization.optimization_export import running_optimizations
+
+        if running_optimizations(root):
+            raise EvaluationBusyError("Eine heuristische Gewichtssuche läuft bereits.")
         for job in running_evaluations(root):
             if job["blocks_start"]:
                 raise EvaluationBusyError("Eine Auswertung läuft bereits oder ihr Prozessstatus ist unklar.")
@@ -555,6 +596,7 @@ def _start_plan(plan) -> dict:
                     "expected_runs": plan["expected_runs"], "test_seeds": plan["test_seeds"],
                     "policy_seeds": plan["policy_seeds"], "deterministic": deterministic,
                     "model_file": plan["model_file"],
+                    "run_dirs": plan.get("run_dirs") or [plan.get("run_dir")],
                     "simulated_time_limit_hours": plan["simulated_time_limit_hours"],
                     "real_process_time_limit": None, "controller": "web_evaluation",
                     "format_version": plan.get("format_version", 1),

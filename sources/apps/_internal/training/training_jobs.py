@@ -517,6 +517,10 @@ def _launch_console(plan, directory):
 
 
 def _assert_no_active_jobs(root):
+    from apps._internal.optimization.optimization_export import running_optimizations
+
+    if running_optimizations(root):
+        raise TrainingBusyError("Es läuft bereits eine heuristische Gewichtssuche.")
     if running_trainings(root):
         raise TrainingBusyError("Es läuft bereits ein Training, oder sein Prozessstatus ist unklar.")
     for row in _helpers().running_evaluations(root):

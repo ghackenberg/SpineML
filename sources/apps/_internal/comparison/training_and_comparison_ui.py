@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
 import json
 import math
 import os
@@ -799,6 +800,8 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         else:
             report = Path(launched["report_file"])
             st.session_state["control_comparison_new_report_path"] = str(report)
+            st.session_state["control_comparison_auto_view_report"] = str(report)
+            st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
             st.session_state["control_comparison_new_models"] = list(map(str, selected_models))
             st.session_state["control_comparison_started_notice"] = str(report.parent.name)
             st.rerun()
@@ -814,6 +817,83 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         if matching_pending or (pending_models is None and _belongs_to_model(pending, selected_models, model_file=model_file, deterministic=True)):
             return Path(pending)
     return None
+
+
+def _comparison_matches_factory(path, model_file):
+    """Archivansicht prüft die Fabrik, nicht die Auswahl für einen neuen Lauf."""
+    if model_file is None:
+        return False
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+    try:
+        report = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        context = report.get("artifact_context") or {}
+        return model_file_matches(model_file, context.get("model_sha256") or report.get("model_sha256"))
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def _saved_comparison_selection(model_file, st, pd):
+    from apps._internal.comparison.comparison_report import list_comparison_results
+
+    if model_file is None:
+        return None
+    try:
+        reports = list_comparison_results(model_file, project_root=SOURCES_DIRECTORY.parent)
+    except (OSError, ValueError, TypeError) as error:
+        st.warning(f"Gespeicherte Auswertungen sind nicht lesbar: {error}")
+        return None
+    st.subheader("Gespeicherte Steuerungsvergleiche")
+    if not reports:
+        st.caption("Für diese Fabrik ist noch keine passende Auswertung gespeichert.")
+        return None
+    modes = {"deterministic": "Deterministisch", "stochastic": "Stochastisch", "mixed": "Getrennte Modi", "unknown": "Nicht angegeben"}
+    statuses = {"finished": "Abgeschlossen", "in_progress": "Zwischenstand", "failed": "Fehlgeschlagen", "incomplete": "Unvollständig"}
+    rows = []
+    for report in reports:
+        status = "Unterbrochen" if report.get("interrupted") else statuses.get(report.get("status"), "Unbekannt")
+        elapsed = report.get("elapsed_seconds")
+        rows.append({
+            "Auswertung": report["id"],
+            "Netze": ", ".join(report.get("model_names") or []) or "Nicht angegeben",
+            "Netzauswahl": modes.get(report.get("selection_mode"), "Nicht angegeben"),
+            "Status": status,
+            "Simulationen erfasst / geplant": f"{report['recorded_runs']} / {report['expected_runs']}",
+            "Zeitlimit": report.get("truncated_runs"),
+            "Laufzeit (min)": elapsed / 60 if elapsed is not None else None,
+        })
+    # Nach neuen/entfernten Berichten dürfen alte Zeilenindizes keinen anderen
+    # Bericht auswählen. Ein ausdrücklicher neuer Start setzt die Ansicht zurück.
+    factory = str(Path(model_file).resolve())
+    automatic = None
+    if st.session_state.get("control_comparison_auto_view_factory") == factory:
+        automatic = st.session_state.get("control_comparison_auto_view_report")
+    view_key = "comparison_archive_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
+    view = dict(st.session_state.get(view_key) or {})
+    if automatic and view.get("last_auto") != automatic:
+        view = {"last_auto": automatic, "path": None}
+    st.session_state[view_key] = view
+    identity = factory + "\0" + "\0".join(report["report_file"] for report in reports)
+    identity += "\0" + str(automatic or "")
+    key = "comparison_archive_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    selected = st.dataframe(pd.DataFrame(rows).style.format({"Laufzeit (min)": "{:.2f}"}, na_rep="—"),
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=key)
+    st.caption("Eine Zeile zeigt die zugehörigen Tabellen und Graphen. Diese Auswahl ändert nicht die Netze für einen neuen Vergleich.")
+    selected_rows = selected.selection.rows
+    if not selected_rows:
+        saved_path = view.get("path")
+        if saved_path and any(report["report_file"] == saved_path for report in reports):
+            return Path(saved_path)
+        view["path"] = None
+        st.session_state[view_key] = view
+        return None
+    index = selected_rows[0]
+    if type(index) is not int or not 0 <= index < len(reports):
+        st.warning("Das Archiv hat sich geändert. Bitte erneut auswählen.")
+        return None
+    view["path"] = reports[index]["report_file"]
+    st.session_state[view_key] = view
+    return Path(view["path"])
 
 
 def render_control_comparison(report_path: Path | None = None, *, model_file=None, optimization_state=None,
@@ -858,6 +938,8 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
                         if job.get("report_file"):
                             st.session_state["control_comparison_new_report_path"] = job["report_file"]
                             st.session_state["control_comparison_new_models"] = active_models
+                            st.session_state["control_comparison_auto_view_report"] = job["report_file"]
+                            st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
                         break
                     if key not in st.session_state:
                         previous = st.session_state.get("comparison_model_" + factory_key)
@@ -886,33 +968,32 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
         if invalid_selection:
             st.error("Ein ausgewähltes Netz ist nicht mehr verfügbar oder passt nicht mehr zur Fabrik. Dieses Netz aus der Auswahl entfernen, bevor ein neuer Vergleich startet.")
             st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
-            return
-        new_report = _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
-                                            cpu_workers=cpu_workers, trained_models=current_models,
-                                            global_weights=global_weights)
-        if not current_models:
-            return
-        history = _matching_report_paths(current_models, model_file=model_file, deterministic=True)
-        if new_report:
-            selected_path = new_report.resolve()
-            if selected_path.exists() and _belongs_to_model(selected_path, current_models, model_file=model_file, deterministic=True) and history:
-                selected_path = history[0]
-        elif report_path and (not report_path.exists() or _belongs_to_model(report_path, current_models, model_file=model_file, deterministic=True)):
-            selected_path = report_path.resolve()
-        elif history:
-            selected_path = history[0]
         else:
-            factory_name = "selected_factory"
-            if model_file:
-                factory_name = Path(model_file).stem
-            selected_path = SOURCES_DIRECTORY.parent / "rl_runs/comparison" / factory_name / "evaluation.json"
+            _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
+                                   cpu_workers=cpu_workers, trained_models=current_models,
+                                   global_weights=global_weights)
+        selected_path = _saved_comparison_selection(model_file, st, pd)
+        if selected_path is None:
+            automatic = st.session_state.get("control_comparison_auto_view_report")
+            automatic_factory = st.session_state.get("control_comparison_auto_view_factory")
+            if automatic and model_file is not None and automatic_factory == str(Path(model_file).resolve()):
+                candidate = Path(automatic)
+                if candidate.exists() and _comparison_matches_factory(candidate, model_file):
+                    selected_path = candidate
+                elif not candidate.exists():
+                    st.info("Für die gestartete Auswertung liegt noch keine Berichtsdatei vor.")
+                    return
+        if selected_path is None and report_path is not None:
+            selected_path = report_path.resolve()
+        if selected_path is None:
+            return
         if not selected_path.exists():
-            st.info("Noch kein passender Steuerungsvergleich gestartet. "
-                    "Nach Gewichtsoptimierung und Netzprüfung auf ‚Steuerungsvergleich‘ klicken.")
+            st.info("Die ausgewählte Auswertung ist nicht mehr vorhanden. Bitte erneut auswählen.")
             return
-        if not _belongs_to_model(selected_path, current_models, model_file=model_file, deterministic=True):
-            st.warning("Dieser Bericht gehört nicht genau zur ausgewählten Fabrik, Netzgruppe oder deterministischen Auswahl und wird hier nicht angezeigt.")
+        if not _comparison_matches_factory(selected_path, model_file):
+            st.warning("Dieser Bericht gehört nicht zur ausgewählten Fabrikkonfiguration und wird hier nicht angezeigt.")
             return
+        st.caption(f"Angezeigte Auswertung: {selected_path.parent.name}. Netzgruppe und Auswahlmodus werden aus diesem gespeicherten Bericht übernommen.")
         _render_report(selected_path, st, pd)
 
     results()

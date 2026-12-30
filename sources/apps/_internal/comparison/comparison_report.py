@@ -1,4 +1,4 @@
-"""Read-only tables for the evaluator's JSON report; no Torch or simulation imports."""
+"""Read-only evaluator report tables; no training or simulation execution."""
 
 from __future__ import annotations
 
@@ -533,3 +533,100 @@ def records_csv(rows: list[dict]) -> str:
             exported[key] = value
         writer.writerow(exported)
     return output.getvalue()
+
+
+def _saved_comparison_models(report: dict) -> tuple[list[str], list[str], str]:
+    """Describe recorded networks without resolving or opening their paths."""
+    from pathlib import PurePosixPath, PureWindowsPath
+
+    def recorded_path(value):
+        # Archives may have been produced on another operating system. In
+        # particular, a Windows checkpoint still has a parent on a POSIX host.
+        if "\\" in value or PureWindowsPath(value).drive:
+            return PureWindowsPath(value)
+        return PurePosixPath(value)
+
+    directories, names, modes = [], [], set()
+    if report.get("format_version") == 2:
+        for controller in report["controllers"]:
+            if controller["kind"] != "monte_carlo":
+                continue
+            directory = controller.get("run_dir")
+            if isinstance(directory, str) and directory.strip():
+                if directory not in directories:
+                    directories.append(directory)
+                    names.append(recorded_path(directory).name or directory)
+            modes.add(controller["deterministic"])
+    else:
+        checkpoint = report.get("checkpoint")
+        if isinstance(checkpoint, str) and checkpoint.strip():
+            directory = recorded_path(checkpoint).parent
+            directories.append(str(directory))
+            names.append(directory.name or str(directory))
+        if type(report.get("deterministic")) is bool:
+            modes.add(report["deterministic"])
+    selection_mode = "unknown"
+    if modes == {True}:
+        selection_mode = "deterministic"
+    elif modes == {False}:
+        selection_mode = "stochastic"
+    elif modes == {True, False}:
+        selection_mode = "mixed"
+    return directories, names, selection_mode
+
+
+def list_comparison_results(model_file, *, project_root=None) -> list[dict]:
+    """List this factory's saved comparisons, independently of selected networks.
+
+    Each valid ``rl_runs/comparison/*/evaluation.json`` is a separate row, in
+    newest-file-first order. The existing report view supplies all run counts;
+    incomplete, failed and interrupted reports keep their original semantics.
+    Neither network files nor the factory are executed or changed.
+    """
+    import json
+    from pathlib import Path
+
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+    root = Path(project_root) if project_root is not None else Path(__file__).resolve().parents[4]
+    directory = root.resolve() / "rl_runs/comparison"
+    try:
+        paths = list(directory.glob("*/evaluation.json"))
+    except OSError:
+        return []
+    results = []
+    for path in paths:
+        try:
+            report = json.loads(path.read_text(encoding="utf-8-sig"))
+            if not isinstance(report, dict):
+                continue
+            context = report.get("artifact_context")
+            expected = context.get("model_sha256") if isinstance(context, dict) else None
+            if expected is None:
+                expected = report.get("model_sha256")
+            if not model_file_matches(model_file, expected):
+                continue
+            view = build_comparison_view(report)
+            model_dirs, model_names, selection_mode = _saved_comparison_models(report)
+            report_file = str(path.resolve())
+            row = {"id": path.parent.name, "report_file": report_file,
+                   "status": view["status"], "raw_status": report.get("status"),
+                   "interrupted": report.get("interrupted", False),
+                   "model_dirs": model_dirs, "model_names": model_names,
+                   "selection_mode": selection_mode,
+                   "test_seeds": list(view["test_seeds"]),
+                   "expected_runs": view["expected_runs"],
+                   "recorded_runs": view["recorded_runs"],
+                   "completed_runs": view["completed_runs"],
+                   "truncated_runs": view["truncated_runs"],
+                   "elapsed_seconds": view["elapsed_seconds"]}
+            if "failed_runs" in view:
+                row["failed_runs"] = view["failed_runs"]
+            results.append((path.stat().st_mtime, report_file, row))
+        except (OSError, UnicodeError, ValueError, TypeError, AttributeError,
+                KeyError, OverflowError, RecursionError):
+            # One malformed, disappearing or unreadable archive must not hide
+            # any independently valid comparison.
+            continue
+    results.sort(key=lambda result: (-result[0], result[1]))
+    return [result[2] for result in results]

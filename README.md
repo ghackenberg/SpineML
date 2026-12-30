@@ -213,6 +213,21 @@ Seite. Von Seite 3 führt Weiter wieder zu Seite 1. Fabrikauswahl und Status ble
 auf allen Seiten sichtbar. Eingaben und laufende Rechenaufträge bleiben beim
 Seitenwechsel erhalten; das Blättern startet keinen Auftrag.
 
+**Laufende Berechnungen stoppen:** Oben erscheint beim aktiven Auftrag ein roter
+Stoppknopf. Dafür muss keine Ergebniszeile ausgewählt werden.
+
+- **„Heuristik stoppen“:** Beendet den eigenen Simulationspool. Gesicherte Referenz- und Suchergebnisse bleiben erhalten.
+- **„Training stoppen“:** Beendet den Trainer mit seinen Workern. Die letzte vollständige Trainingssicherung bleibt erhalten.
+- **„Vergleich stoppen“:** Beendet die Vergleichsworker. Fertige Testfälle bleiben gespeichert.
+
+Erst nach bestätigtem Worker-Ende werden neue Starts freigegeben. Unterbrochene
+Läufe können in ihrer Ergebnistabelle ausgewählt und fortgesetzt werden;
+ungesicherte Arbeit wird wiederholt. Ohne Trainingssicherung ist stattdessen
+ein erneuter Start nötig. Vor dieser Erweiterung gestartete Prozesse unterstützen
+den neuen Stopp teilweise noch nicht; ein älterer Trainer kann nur nach einer
+gesicherten Lernphase pausieren. Nach einem Neustart der Weboberfläche verwenden
+neue und fortgesetzte Aufträge die neuen Stoppfunktionen.
+
 Heuristikoptimierung
 und Netztraining können in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
 Ein passendes fertiges Netz oder passende gespeicherte Heuristikgewichte
@@ -2489,7 +2504,7 @@ Unter **„2 · Optimierungsergebnisse“** werden die gespeicherten Suchläufe 
 
 Die Auswahl dient nur zum Ansehen. Die teilnehmenden Gewichtssätze werden separat unter **„5 · Steuerungsvergleich“ → „Optimierte Heuristiken“** gewählt. Dort sind mehrere gespeicherte Ergebnisse gleichzeitig auswählbar. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
 
-**Optimierung fortsetzen:** Nur bei einem unvollständigen, fortsetzbaren Suchlauf erscheint **„Optimierung fortsetzen“**. **„Zusätzliche Suchrunden“** erweitert das Suchbudget; `0` behält bei einem unterbrochenen Lauf das bisherige Ziel bei. Bei **„Abgeschlossen“** werden weder der Fortsetzen-Knopf noch dieses Eingabefeld angezeigt; eine neue Suche wird ausdrücklich mit **„Gewichtsoptimierung starten“** gestartet. Neue Suchläufe speichern nach fertigen Kandidaten-Seed-Läufen eine `optimization_checkpoint.json`: Gewichtssätze, fertige Seed-Ergebnisse, bester Satz, Schrittweite, Zähler und Suchzufall. Beim Fortsetzen werden diese Ergebnisse übernommen, nicht erneut simuliert. Noch nicht gesicherte Referenzläufe müssen gegebenenfalls erneut berechnet werden.
+**Optimierung fortsetzen:** Nur bei einem unvollständigen, fortsetzbaren Suchlauf erscheint **„Optimierung fortsetzen“**. **„Zusätzliche Suchrunden“** erweitert das Suchbudget; `0` behält bei einem unterbrochenen Lauf das bisherige Ziel bei. Bei **„Abgeschlossen“** werden weder der Fortsetzen-Knopf noch dieses Eingabefeld angezeigt; eine neue Suche wird ausdrücklich mit **„Gewichtsoptimierung starten“** gestartet. **„Heuristik stoppen“** oben unterbricht einen aktiven Suchlauf. Neue Suchläufe speichern nach fertigen Referenz- und Kandidaten-Seed-Läufen eine `optimization_checkpoint.json`: Referenzergebnisse, Gewichtssätze, fertige Seed-Ergebnisse, bester Satz, Schrittweite, Zähler und Suchzufall. Beim Fortsetzen werden gesicherte Ergebnisse übernommen, nicht erneut simuliert. Noch nicht gesicherte Läufe müssen erneut berechnet werden.
 
 Ältere unvollständige Berichte ohne Suchsicherung erlauben zusätzliche Runden **ab ihrem gespeicherten besten Gewichtssatz**. Schrittweite, Zähler und Suchzufall starten dabei neu; die Oberfläche nennt diesen Unterschied ausdrücklich. Jede Fortsetzung erhält einen neuen Ordner mit Verweis auf den bisherigen Bericht. Fabrik, Bewertungsziele und feste Referenzen müssen passen; für eine exakte Wiederaufnahme muss auch der relevante Simulations- und Steuerungscode unverändert sein.
 
@@ -4919,7 +4934,7 @@ Zum Beispiel:
 
    Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Vergleich starten“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
 
-5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Direkt bei der per Häkchen ausgewählten Tabellenzeile eines unvollständigen, fortsetzbaren Trainings steht **„Training fortsetzen“**; bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Der Knopf übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
+5. **Stoppen oder fortsetzen:** Oben in der gemeinsamen Statuszeile steht **„Training stoppen“**. Der Knopf beendet den eigenen Trainingsprozess mit seinen Workern. Die letzte vollständig gespeicherte Lernphase bleibt erhalten; noch nicht gesicherte Arbeit wird beim Fortsetzen wiederholt. Direkt bei der per Häkchen ausgewählten Tabellenzeile eines unvollständigen, fortsetzbaren Trainings steht **„Training fortsetzen“**; bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Fortsetzen übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand.
 
    **Noch keine Sicherung vorhanden:** Ein vor der ersten Lernphase gescheiterter Lauf mit `0` gesicherten Episoden kann nicht an einem Lernstand weiterlernen. Dafür gibt es **„Training erneut starten“**: Die gespeicherten Lernparameter werden für einen neuen unabhängigen Lauf mit der aktuellen Produktionsbewertung übernommen. Der alte Ordner bleibt erhalten. Das ist kein Fortsetzen bereits gelernter Episoden.
 
@@ -4936,7 +4951,7 @@ Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden d
 - **Web-Tab:** Der letzte zugehörige Tab muss während des Trainings offen bleiben. Wird er geschlossen, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
 - **Standby verhindern:** Der Rechner muss während des Trainings eingeschaltet bleiben.
 - **Kontrolliert beenden:** `Strg+C` im Starter-Terminal beendet die Websitzung und ihre Aufträge. Der letzte vollständig gespeicherte Trainingsstand bleibt erhalten.
-- **Sicher pausieren:** **„Training sicher stoppen“** ist für eine Pause mit anschließendem Fortsetzen vorgesehen. Vorbereitung, laufende Simulationen oder Prüfungen können vorher noch zu Ende laufen.
+- **Training stoppen:** Der Stoppknopf oben bleibt auf allen drei Seiten erreichbar. Für das Fortsetzen zählt die letzte vollständige Sicherung, nicht eine gerade angefangene Lernphase.
 - **Laufumgebung:** Während des Trainings müssen Pakete, Quellcode und Fabrikdatei unverändert bleiben. Im selben Laufordner darf kein zweiter Trainer gestartet werden.
 
 Startbefehl und Verhalten des Webstarters stehen unter [Optimierung mit Webinterface](#optimierung-mit-webinterface).
@@ -5390,7 +5405,7 @@ In diesem Beispiel fehlen noch 962 Episoden; es werden nicht weitere 1.000 angeh
 - **Vollständiger Checkpoint:** Ältere Läufe ohne diese Sicherung können nicht zuverlässig fortgesetzt werden.
 - **Unveränderter Webauftrag:** Die Oberfläche prüft Fabrik und Quellcode gegen den gespeicherten Startplan. Abweichungen werden als Fehler gemeldet, statt unbemerkt mit einem anderen Programmstand weiterzulernen.
 
-Im direkt gestarteten internen Trainer bewirkt `Strg+C` den Rückgriff auf den letzten vollständig gesicherten Lernstand und versucht, diesen auch als `model.pt` zu exportieren. Für die Wiederaufnahme zählt `training_checkpoint.pt`. Im Webbetrieb ist stattdessen **„Training sicher stoppen“** vorgesehen. Nach einem Rechnerneustart wird die Tabellenzeile des Laufs erneut unter **„4 · Trainingsergebnisse“** per Häkchen ausgewählt und **„Training fortsetzen“** angeklickt.
+Im direkt gestarteten internen Trainer bewirkt `Strg+C` den Rückgriff auf den letzten vollständig gesicherten Lernstand und versucht, diesen auch als `model.pt` zu exportieren. Für die Wiederaufnahme zählt `training_checkpoint.pt`. Im Webbetrieb ist stattdessen **„Training stoppen“** vorgesehen. Nach einem Rechnerneustart wird die Tabellenzeile des Laufs erneut unter **„4 · Trainingsergebnisse“** per Häkchen ausgewählt und **„Training fortsetzen“** angeklickt.
 
 Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur für den neuen Aufruf (`timing_scope=current_invocation`). Die Webauftragsanzeige führt die reale Laufzeit der bisherigen Aufrufe zusammen.
 
@@ -5401,6 +5416,9 @@ Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur fü
 #### Steuerungen auf getrennten Testfällen vergleichen
 
 **Der Vergleich prüft, wie gut die fertigen Steuerungen dieselbe Fabrik steuern. Dabei wird nicht mehr gelernt.**
+
+Ein aktiver Vergleich lässt sich oben über **„Vergleich stoppen“** anhalten.
+Fertige Testfälle bleiben gespeichert. Das Fortsetzen wird weiter unten erklärt.
 
 1. **Teilnehmer auswählen:** Unter **„Steuerungen“** sind Zufallssteuerung und Standardheuristik einzeln auswählbar. **„Optimierte Heuristiken“** enthält die passenden gespeicherten Gewichtssuchen; mehrere Ergebnisse können gleichzeitig gewählt werden. Unter **„Gespeicherte Netze für den Steuerungsvergleich“** können ebenfalls mehrere fertige Netze ausgewählt werden. Mindestens zwei Teilnehmer sind erforderlich. Nicht ausgewählte Varianten werden nicht ausgeführt.
 

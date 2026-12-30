@@ -16,8 +16,10 @@ import json
 import math
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
+import stat
 import subprocess
 import sys
+from time import monotonic
 from uuid import uuid4
 
 
@@ -552,6 +554,76 @@ def _process_snapshot(pid):
         return {"alive": None, "created_at_utc": None}
 
 
+def _comparison_stop_target(directory_or_report_file, root):
+    """Validate an exact web-owned comparison path without following links."""
+    selected = Path(directory_or_report_file)
+    if not selected.is_absolute():
+        selected = root / selected
+    selected = Path(os.path.abspath(selected))
+    directory = selected.parent if selected.name == "evaluation.json" else selected
+    allowed = root / "rl_runs/comparison"
+    if directory.parent != allowed:
+        raise ValueError("Nur ein eigener gespeicherter Steuerungsvergleich kann gestoppt werden.")
+    for path in (root / "rl_runs", allowed, directory, directory / "execution.json", directory / "plan.json"):
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Verknüpfungen werden für Stoppanforderungen nicht verwendet.")
+        if not (stat.S_ISDIR(info.st_mode) if path in (root / "rl_runs", allowed, directory)
+                else stat.S_ISREG(info.st_mode)):
+            raise ValueError("Der Vergleichspfad ist keine gewöhnliche Datei oder kein Ordner.")
+    metadata, plan = _read_json(directory / "execution.json"), _read_json(directory / "plan.json")
+    if (metadata.get("controller") != "web_evaluation" or metadata.get("format_version") != 2
+            or metadata.get("stop_protocol_version") != 1
+            or plan.get("format_version") != 2
+            or Path(plan.get("project_root", "")).resolve() != root
+            or Path(plan.get("evaluator", "")).resolve()
+                != root / "sources/apps/_internal/comparison/parallel_control_comparison.py"
+            or Path(plan.get("report_file", "")).resolve() != directory / "evaluation.json"
+            or Path(plan.get("progress_file", "")).resolve() != directory / "progress.json"
+            or Path(metadata.get("report_file", "")).resolve() != directory / "evaluation.json"
+            or _moment(metadata.get("started_at_utc")) is None):
+        raise ValueError("Der Auftrag ist kein eindeutig zugeordneter eigener Steuerungsvergleich.")
+    if (metadata.get("status") not in ("starting", "running")
+            or metadata.get("cleanup_uncertain") or metadata.get("cleanup_error")):
+        raise ValueError("Nur ein startender oder laufender Vergleich kann gestoppt werden.")
+    pids = [metadata.get("supervisor_pid"), metadata.get("evaluator_pid")]
+    if any(pid is not None and (type(pid) is not int or not 1 <= pid <= 2**32 - 1) for pid in pids):
+        raise ValueError("Der gespeicherte Vergleichsprozess ist nicht eindeutig.")
+    if metadata["status"] == "running" and not any(
+            pid is not None and _process_snapshot(pid)["alive"] is not False for pid in pids):
+        raise ValueError("Der protokollierte Vergleich läuft nicht mehr; seine Bereinigung muss geklärt werden.")
+    for optional in ("stop_requested.json", "evaluation.json", "progress.json"):
+        candidate = directory / optional
+        if not candidate.exists() and not candidate.is_symlink():
+            continue
+        info = candidate.lstat()
+        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & 0x400):
+            raise ValueError("Vergleichsdateien dürfen keine Verknüpfungen sein.")
+    return directory, metadata, plan
+
+
+def _comparison_stop_requested(directory):
+    from apps._internal.comparison.parallel_control_comparison import _stop_requested
+
+    return _stop_requested({"report_file": str(directory / "evaluation.json")})
+
+
+def request_comparison_stop(directory_or_report_file, *, project_root=None) -> dict:
+    """Request a cooperative stop of this owned job; never signal a stored PID."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    directory, metadata, _ = _comparison_stop_target(directory_or_report_file, root)
+    if not _comparison_stop_requested(directory):
+        _atomic_json(directory / "stop_requested.json", {
+            "format_version": 1, "controller": "web_evaluation",
+            "report_file": str(directory / "evaluation.json"),
+            "requested_at_utc": datetime.now(timezone.utc).isoformat(),
+        })
+    return {"directory": str(directory), "report_file": str(directory / "evaluation.json"),
+            "status": "stop_requested", "stop_requested": True, "can_stop": False,
+            "job_status": metadata["status"], "blocks_start": True}
+
+
 def running_evaluations(project_root=None) -> list[dict]:
     """Report active/uncertain/stale jobs, including pre-existing manual launches."""
     root = Path(project_root or PROJECT_ROOT).resolve()
@@ -561,9 +633,11 @@ def running_evaluations(project_root=None) -> list[dict]:
             data = _read_json(path)
         except (OSError, ValueError):
             jobs.append({"directory": str(path.parent), "report_file": str(path.with_name("evaluation.json")),
-                         "status": "unverified", "blocks_start": True, "detail": "Startprotokoll nicht lesbar."})
+                         "status": "unverified", "blocks_start": True, "can_stop": False,
+                         "stop_requested": False, "detail": "Startprotokoll nicht lesbar."})
             continue
-        if data.get("status") not in _NONTERMINAL:
+        if (data.get("status") not in _NONTERMINAL and not data.get("cleanup_uncertain")
+                and data.get("cleanup_confirmed") is not False and not data.get("cleanup_error")):
             continue
         try:
             launch = _read_json(path.with_name("launch.json"))
@@ -572,7 +646,10 @@ def running_evaluations(project_root=None) -> list[dict]:
         pid = data.get("evaluator_pid") or data.get("supervisor_pid") or launch.get("supervisor_pid")
         snapshot = _process_snapshot(pid)
         status, detail = "stale", "Der protokollierte Prozess ist nicht mehr aktiv."
-        if data.get("status") == "cleanup_uncertain":
+        if (data.get("status") == "cleanup_uncertain" or data.get("cleanup_uncertain")
+                or data.get("cleanup_error")
+                or (data.get("status") not in ("starting", "running")
+                    and data.get("cleanup_confirmed") is False)):
             status, detail = "unverified", "Prozessbereinigung ist nicht bestätigt."
         elif snapshot["alive"] is True:
             created, started = _moment(snapshot["created_at_utc"]), _moment(data.get("started_at_utc"))
@@ -584,6 +661,15 @@ def running_evaluations(project_root=None) -> list[dict]:
             status, detail = "unverified", "Der Prozessstatus kann nicht sicher geprüft werden."
         elif pid is None and data.get("status") == "starting":
             status, detail = "unverified", "Ein Startprotokoll ohne bestätigte Prozessnummer muss zuerst geklärt werden."
+        stop_requested = _comparison_stop_requested(path.parent)
+        can_stop = False
+        try:
+            _comparison_stop_target(path.parent, root)
+            can_stop = not stop_requested
+        except (OSError, ValueError, TypeError):
+            pass
+        if stop_requested and status != "stale":
+            detail = "Stopp angefordert; die eigenen Vergleichsworker werden bereinigt."
         run_dirs = data.get("run_dirs")
         selection = {key: data.get(key) for key in ("base_controllers", "optimized_runs", "reference_run_dir")}
         if not isinstance(run_dirs, list) or not run_dirs:
@@ -598,7 +684,8 @@ def running_evaluations(project_root=None) -> list[dict]:
             except (OSError, ValueError):
                 run_dirs = []
         jobs.append({"directory": str(path.parent), "report_file": str(path.with_name("evaluation.json")),
-                     "status": status, "blocks_start": status != "stale", "detail": detail,
+                     "status": status, "blocks_start": True, "detail": detail,
+                     "can_stop": can_stop, "stop_requested": stop_requested,
                      "model_file": data.get("model_file"),
                      "run_dirs": run_dirs,
                      **selection,
@@ -696,7 +783,8 @@ def _comparison_resume_plan(report_file, root):
     if not isinstance(old_hashes, dict) or not old_hashes:
         raise ValueError("Die Herkunft der Eingabedateien ist nicht gespeichert.")
     orchestration = {str(Path(__file__).resolve()), str(Path(plan["evaluator"]).resolve()),
-                     str(root / "sources/apps/_internal/comparison/comparison_report.py")}
+                     str(root / "sources/apps/_internal/comparison/comparison_report.py"),
+                     str(root / "sources/SpineML/SimulationExecution/ParallelSimulationRunner.py")}
     weight_search = root / "sources/SpineML/Control/HeuristicPolicy/WeightOptimization"
     for filename, digest in plan["input_hashes"].items():
         if filename in orchestration or Path(filename).is_relative_to(weight_search):
@@ -808,8 +896,11 @@ def _start_plan(plan) -> dict:
                     "run_dirs": plan.get("run_dirs", [plan.get("run_dir")]),
                     "simulated_time_limit_hours": plan["simulated_time_limit_hours"],
                     "real_process_time_limit": None, "controller": "web_evaluation",
+                    "cleanup_confirmed": False,
                     "format_version": plan.get("format_version", 1),
                     "cpu_workers": plan.get("cpu_workers"), "gpu_workers": plan.get("gpu_workers")}
+        if plan.get("format_version") == 2:
+            metadata["stop_protocol_version"] = 1
         for key in ("base_controllers", "optimized_runs", "reference_run_dir"):
             if key in plan:
                 metadata[key] = plan[key]
@@ -830,6 +921,7 @@ def _start_plan(plan) -> dict:
             _atomic_json(directory / "launch.json", {"supervisor_pid": process.pid})
         except OSError as error:
             metadata.update(status="failed", finished_at_utc=datetime.now(timezone.utc).isoformat(),
+                            cleanup_confirmed=process is None,
                             error={"type": type(error).__name__, "message": str(error)})
             if process is not None:
                 # The launch succeeded but recording it failed. Only this owned
@@ -838,6 +930,7 @@ def _start_plan(plan) -> dict:
                 try:
                     from apps._internal.web.process_cleanup import _stop_owned_tree
                     _stop_owned_tree(process, supervisor_command)
+                    metadata["cleanup_confirmed"] = True
                 except BaseException as cleanup_error:
                     metadata["status"] = "cleanup_uncertain"
                     metadata["cleanup_error"] = str(cleanup_error)
@@ -852,7 +945,21 @@ def _supervise(directory: Path) -> int:
     saved = _read_json(directory / "plan.json")
     process = None
     code = 1
+    forced_stop = False
+    metadata.update(supervisor_pid=os.getpid(), cleanup_confirmed=False)
     try:
+        _atomic_json(directory / "execution.json", metadata)
+        if saved.get("format_version") == 2 and _comparison_stop_requested(directory):
+            # A stop during startup must not launch even an evaluator/worker.
+            # The normal report builder can safely checkpoint the validated
+            # empty/reused subset because it reads the signal before pools.
+            from apps._internal.comparison.parallel_control_comparison import run_comparison
+
+            report = run_comparison(saved)
+            metadata.update(status="failed", interrupted=True, stop_requested=True,
+                            stop_reason="user_request", returncode=1,
+                            cleanup_confirmed=report.get("cleanup_confirmed") is True)
+            return 1
         if saved.get("format_version") == 2:
             if saved.get("resume_source_report"):
                 plan = _comparison_resume_plan(saved["resume_source_report"], Path(saved["project_root"]))
@@ -877,6 +984,14 @@ def _supervise(directory: Path) -> int:
         report_path = directory / "evaluation.json"
         if report_path.exists():
             raise ValueError("Ein vorhandener Auswertungsbericht wird nicht überschrieben.")
+        if plan.get("format_version") == 2 and _comparison_stop_requested(directory):
+            from apps._internal.comparison.parallel_control_comparison import run_comparison
+
+            report = run_comparison(plan)
+            metadata.update(status="failed", interrupted=True, stop_requested=True,
+                            stop_reason="user_request", returncode=1,
+                            cleanup_confirmed=report.get("cleanup_confirmed") is True)
+            return 1
         command = _command(plan, directory)
         with (directory / "stdout.log").open("x", encoding="utf-8") as stdout, \
                 (directory / "stderr.log").open("x", encoding="utf-8") as stderr:
@@ -888,7 +1003,35 @@ def _supervise(directory: Path) -> int:
             metadata.update(status="running", supervisor_pid=os.getpid(), evaluator_pid=process.pid,
                             command=command, python_executable=plan["python_executable"])
             _atomic_json(directory / "execution.json", metadata)
-            code = process.wait()
+            stop_started = None
+            while True:
+                try:
+                    code = process.wait(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    if plan.get("format_version") == 2 and _comparison_stop_requested(directory):
+                        if stop_started is None:
+                            stop_started = monotonic()
+                            metadata["stop_requested"] = True
+                            _atomic_json(directory / "execution.json", metadata)
+                        elif monotonic() - stop_started >= 30.0:
+                            # The evaluator normally aborts its owned pools in
+                            # <=250 ms. Only its actual Popen tree is a bounded
+                            # fallback if that cooperative cleanup gets stuck.
+                            from apps._internal.web.process_cleanup import _stop_owned_tree
+
+                            metadata["interrupted"] = True
+                            try:
+                                _stop_owned_tree(process, command)
+                            except BaseException as cleanup_error:
+                                # Reaping the launcher alone cannot undo a
+                                # failed tree cleanup or prove its workers gone.
+                                metadata.update(status="cleanup_uncertain", cleanup_uncertain=True,
+                                                cleanup_error=str(cleanup_error))
+                                raise
+                            forced_stop = True
+                            code = process.returncode if process.returncode is not None else 1
+                            break
         metadata["returncode"] = code
         unchanged = True
         for path, digest in plan["input_hashes"].items():
@@ -896,10 +1039,29 @@ def _supervise(directory: Path) -> int:
                 unchanged = False
                 break
         metadata["inputs_unchanged"] = unchanged
-        report = _read_json(report_path)
-        if report.get("cleanup_uncertain"):
+        stopping = plan.get("format_version") == 2 and _comparison_stop_requested(directory)
+        if stopping and (forced_stop or not report_path.exists()):
+            from apps._internal.comparison.parallel_control_comparison import (
+                preserve_interrupted_report, run_comparison,
+            )
+
+            if report_path.exists():
+                report = preserve_interrupted_report(plan, cleanup_confirmed=True)
+            else:
+                report = run_comparison(plan)
+        else:
+            report = _read_json(report_path)
+        if stopping and report.get("interrupted"):
+            metadata.update(interrupted=True, stop_requested=True, stop_reason="user_request")
+        if report.get("cleanup_uncertain") or report.get("cleanup_confirmed") is False:
             metadata["cleanup_uncertain"] = True
             raise RuntimeError("Die Bereinigung der eigenen Vergleichsworker ist nicht bestätigt.")
+        if report.get("interrupted"):
+            if not stopping:
+                raise ValueError("Ein unterbrochener Bericht enthält keine passende Stoppanforderung.")
+            metadata.update(status="failed", interrupted=True, stop_requested=True,
+                            stop_reason="user_request", cleanup_confirmed=True)
+            return code or 1
         if code != 0 or report.get("status") != "finished" or not unchanged:
             raise RuntimeError(f"Auswertung nicht erfolgreich abgeschlossen (Endcode {code}).")
         if not isinstance(report.get("runs"), list) or len(report["runs"]) != plan["expected_runs"]:
@@ -917,8 +1079,22 @@ def _supervise(directory: Path) -> int:
             except BaseException as cleanup_error:
                 metadata["status"] = "cleanup_uncertain"
                 metadata["cleanup_error"] = str(cleanup_error)
+        if metadata.get("interrupted") and (directory / "evaluation.json").exists():
+            try:
+                from apps._internal.comparison.parallel_control_comparison import preserve_interrupted_report
+
+                preserve_interrupted_report(saved, cleanup_confirmed=metadata["status"] != "cleanup_uncertain")
+            except (OSError, ValueError, TypeError, KeyError) as checkpoint_error:
+                metadata["checkpoint_error"] = str(checkpoint_error)
         code = code or 1
     finally:
+        if metadata.get("status") == "cleanup_uncertain" or metadata.get("cleanup_uncertain"):
+            metadata["cleanup_confirmed"] = False
+        elif process is None or process.poll() is not None:
+            metadata["cleanup_confirmed"] = True
+        else:
+            metadata.update(status="cleanup_uncertain", cleanup_confirmed=False,
+                            cleanup_error="Der eigene Auswertungsprozess ist nicht bestätigt beendet.")
         metadata["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
         _atomic_json(directory / "execution.json", metadata)
     return code

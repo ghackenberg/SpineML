@@ -385,30 +385,33 @@ def _collect_baseline_metrics(state, optimizer, *, seeds=None):
     if not seed_values:
         raise ValueError("Mindestens ein Seed ist erforderlich.")
 
-    state["phase"] = f"Baseline: 0/{len(seed_values)} seeds completed"
+    saved = state.setdefault("baseline_seed_metrics", {})
+    state["phase"] = f"Referenzläufe: {len(saved)}/{len(seed_values)} abgeschlossen"
     factory = HeuristicPolicyFactory(HeuristicWeights())
     requests = []
-    for seed in seed_values:
+    remaining = [seed for seed in seed_values if str(seed) not in saved]
+    for seed in remaining:
         requests.append(SimulationRunRequest(factory, seed))
-    completed_indices = set()
 
     def on_completed(index, result):
         # Nur Statusdaten ändern; dieser Callback läuft im Elternprozess.
-        completed_indices.add(index)
-        state["phase"] = (
-            f"Baseline: {len(completed_indices)}/{len(seed_values)} seeds completed"
-        )
+        saved[str(remaining[index])] = asdict(result.metrics)
+        state["phase"] = f"Referenzläufe: {len(saved)}/{len(seed_values)} abgeschlossen"
+        _save_optimization_progress(state)
 
-    results = tuple(optimizer.simulation_runner.run_many(requests, on_completed=on_completed))
-    if len(results) != len(seed_values):
+    results = tuple(optimizer.simulation_runner.run_many(requests, on_completed=on_completed)) if requests else ()
+    if len(results) != len(remaining):
         raise ValueError("Der Runner muss genau ein Ergebnis je Seed liefern.")
-    state["phase"] = f"Baseline: {len(seed_values)}/{len(seed_values)} seeds completed"
+    for index, result in enumerate(results):
+        if str(remaining[index]) not in saved:
+            on_completed(index, result)
+    state["phase"] = f"Referenzläufe: {len(seed_values)}/{len(seed_values)} abgeschlossen"
 
     baseline_metrics = []
     baseline_rows = []
-    for result in results:
-        baseline_metrics.append(result.metrics)
-        baseline_rows.append(asdict(result.metrics))
+    for seed in seed_values:
+        baseline_rows.append(saved[str(seed)])
+        baseline_metrics.append(GlobalSimulationMetrics(**saved[str(seed)]))
     state["baseline_metrics"] = baseline_rows
     state["baseline_reference_values"] = (
         optimizer.global_evaluation.calculate_baseline_reference_values(baseline_metrics)
@@ -442,9 +445,19 @@ def _save_optimization_progress(state):
         best = min((item["evaluation"] for item in evaluations), key=lambda item: item["mean_global_cost"])
         result = {"best_weights": best["weights"], "best_mean_global_cost": best["mean_global_cost"],
                   "best_evaluation": best, "evaluations": []}
-    status = "failed" if state.get("error") else "in_progress" if state["running"] else "finished"
+    if state.get("cleanup_uncertain"):
+        status = "cleanup_uncertain"
+    elif state.get("stopped"):
+        status = "paused"
+    elif state.get("error"):
+        status = "failed"
+    elif state["running"]:
+        status = "stopping" if state.get("stop_requested") else "in_progress"
+    else:
+        status = "finished"
     checkpoint = {"format_version": 1, "configuration": state["configuration"], "settings": state["settings"],
                   "baseline_metrics": state["baseline_metrics"],
+                  "baseline_seed_metrics": state.get("baseline_seed_metrics", {}),
                   "baseline_reference_values": state["baseline_reference_values"],
                   "search_state": state.get("search_state"), "started_at_utc": state["started_at_utc"],
                   "elapsed_seconds": elapsed, "resume_from": state.get("resume_from")}
@@ -452,7 +465,7 @@ def _save_optimization_progress(state):
         _atomic_json(directory / "optimization_checkpoint.json", checkpoint)
     recorded_runs = _saved_search_runs(state.get("search_state")) if state.get("search_state") else sum(
         len(item["evaluation"]["metrics_by_seed"]) for item in evaluations)
-    simulation_count = len(state["baseline_metrics"]) + recorded_runs
+    simulation_count = max(len(state["baseline_metrics"]), len(state.get("baseline_seed_metrics", {}))) + recorded_runs
     report = {"status": status, "execution_mode": "parallel", "max_workers": state["settings"]["max_workers"],
               "started_at_utc": state["started_at_utc"], "elapsed_seconds": elapsed,
               "phase_seconds": dict(state["phase_seconds"]), "configuration": state["configuration"],
@@ -525,8 +538,9 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
             state["resume_from"] = str(Path(resume_from).resolve())
             state["search_state"] = resumed["resume_state"]
             state["baseline_metrics"] = resumed["baseline_metrics"]
+            state["baseline_seed_metrics"] = resumed.get("baseline_seed_metrics", {})
             state["baseline_reference_values"] = resumed["baseline_reference_values"]
-            state["reused_simulation_count"] = len(resumed["baseline_metrics"]) + _saved_search_runs(resumed["resume_state"])
+            state["reused_simulation_count"] = max(len(resumed["baseline_metrics"]), len(state["baseline_seed_metrics"])) + _saved_search_runs(resumed["resume_state"])
         try:
             register_optimization(SOURCES_DIRECTORY.parent, state, model_file)
         except Exception:
@@ -538,6 +552,37 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
     pending_evaluations = {}
     next_to_plot = 1
     iteration_offset = 0
+
+    def record_evaluation(candidate, evaluation):
+        state["candidate_evaluations"].append({
+            "iteration": progress_iteration,
+            "candidate": candidate,
+            "evaluation": evaluation,
+        })
+        global_candidate = iteration_offset + candidate
+        # Eine Pause kann spätere vollständige Kandidaten vor ihren Vorgängern
+        # freigeben. Deren Originalposition erhalten; fehlend ist null, nicht 0.
+        state["costs"].extend([None] * max(0, global_candidate - len(state["costs"])))
+        state["costs"][global_candidate - 1] = evaluation.mean_global_cost
+        metrics_by_seed = evaluation.metrics_by_seed
+        if metrics_by_seed:
+            state["metrics"].append({
+                "Candidate": global_candidate,
+                "Makespan": _mean_metric(metrics_by_seed, "makespan"),
+                "Total job tardiness": _mean_metric(metrics_by_seed, "total_tardiness"),
+                "Transport time": _mean_metric(metrics_by_seed, "total_transport_time"),
+                "Tool change time": _mean_metric(metrics_by_seed, "tool_change_time"),
+                "Scrap rate (%)": _mean_metric(metrics_by_seed, "scrap_rate") * 100.0,
+                "Rework rate (%)": _mean_metric(metrics_by_seed, "rework_rate") * 100.0,
+                "Downgrade rate (%)": _mean_metric(metrics_by_seed, "downgrade_rate") * 100.0,
+            })
+
+    def flush_completed_candidates():
+        # Auch hinter einer Lücke wartende fertige Kandidaten gehören zum
+        # gesicherten Zwischenstand und zur Wahl seines besten Gewichtssatzes.
+        for candidate in sorted(pending_evaluations):
+            record_evaluation(candidate, pending_evaluations[candidate])
+        pending_evaluations.clear()
 
     def progress(iteration, evaluation, candidate, total_candidates):
         nonlocal progress_iteration, next_to_plot, iteration_offset
@@ -565,26 +610,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         # Später fertige Vorgänger geben gepufferte Ergebnisse in Originalreihenfolge frei.
         # So bleibt Kandidat 1 auch für die Abweichungskurve die ursprüngliche Referenz.
         while next_to_plot in pending_evaluations:
-            completed_evaluation = pending_evaluations.pop(next_to_plot)
-            state["candidate_evaluations"].append({
-                "iteration": iteration,
-                "candidate": next_to_plot,
-                "evaluation": completed_evaluation,
-            })
-            global_candidate = iteration_offset + next_to_plot
-            state["costs"].append(completed_evaluation.mean_global_cost)
-            metrics_by_seed = completed_evaluation.metrics_by_seed
-            if metrics_by_seed:
-                state["metrics"].append({
-                    "Candidate": global_candidate,
-                    "Makespan": _mean_metric(metrics_by_seed, "makespan"),
-                    "Total job tardiness": _mean_metric(metrics_by_seed, "total_tardiness"),
-                    "Transport time": _mean_metric(metrics_by_seed, "total_transport_time"),
-                    "Tool change time": _mean_metric(metrics_by_seed, "tool_change_time"),
-                    "Scrap rate (%)": _mean_metric(metrics_by_seed, "scrap_rate") * 100.0,
-                    "Rework rate (%)": _mean_metric(metrics_by_seed, "rework_rate") * 100.0,
-                    "Downgrade rate (%)": _mean_metric(metrics_by_seed, "downgrade_rate") * 100.0,
-                })
+            record_evaluation(next_to_plot, pending_evaluations.pop(next_to_plot))
             next_to_plot += 1
 
     def worker():
@@ -597,6 +623,9 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
             state["configuration"]["initial_weights"] = asdict(initial_weights)
             _save_optimization_progress(state)
             optimizer = create_optimizer(model_file, max_workers=worker_count)
+            state["runner"] = optimizer.simulation_runner
+            if state.get("stop_requested"):
+                optimizer.simulation_runner.request_stop()
             state["phase_seconds"]["initialization"] = (
                 time.perf_counter() - state["started_at"]
             )
@@ -635,6 +664,9 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 checkpoint_callback=checkpoint,
             )
             state["phase_seconds"]["weight_search"] = time.perf_counter() - phase_started_at
+        except SimulationStoppedError:
+            state["stopped"] = True
+            state["phase"] = "Optimierung pausiert. Gesicherte Ergebnisse bleiben erhalten."
         except Exception as error:
             state["error"] = str(error)
         finally:
@@ -646,6 +678,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                         state["phase"] = "Simulationsworker beenden …"
                         close_runner()
             except Exception as error:
+                state["cleanup_uncertain"] = True
                 close_error = f"Simulation workers could not be closed: {error}"
                 if state["error"]:
                     state["error"] = f"{state['error']}\n{close_error}"
@@ -665,13 +698,21 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 except Exception as error:
                     state["error"] = str(error)
                 finally:
-                    state["running"] = False
+                    state["running"] = bool(state.get("cleanup_uncertain"))
+                    if not state["running"]:
+                        state["runner"] = None
+                    if state.get("cleanup_uncertain"):
+                        state["phase"] = "Worker-Bereinigung ungeklärt. Weitere Starts bleiben gesperrt."
+                    elif state.get("stopped"):
+                        state["phase"] = "Optimierung pausiert. Gesicherte Ergebnisse bleiben erhalten."
                     try:
+                        flush_completed_candidates()
                         _save_optimization_progress(state)
                     except Exception as error:
                         state["error"] = str(error)
                     finally:
-                        finish_optimization(SOURCES_DIRECTORY.parent, state)
+                        if not state.get("cleanup_uncertain"):
+                            finish_optimization(SOURCES_DIRECTORY.parent, state)
 
     try:
         threading.Thread(target=worker, daemon=True).start()
@@ -697,11 +738,13 @@ from SpineML.Control.HeuristicPolicy.HeuristicPolicyFactory import HeuristicPoli
 from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
 from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import (
     GlobalSimulationEvaluation,
+    GlobalSimulationMetrics,
     GlobalSimulationWeights,
 )
 from SpineML.Control.HeuristicPolicy.WeightOptimization.LocalHeuristicWeightOptimizer import LocalHeuristicWeightOptimizer
 from SpineML.SimulationExecution.ParallelSimulationRunner import (
     ParallelSimulationRunner,
+    SimulationStoppedError,
     SimulationRunRequest,
 )
 from SpineML.SimulationExecution.FactoryLoader import _resolve_model_path
@@ -735,6 +778,11 @@ def _empty_optimization_state():
         "search_state": None,
         "resume_from": None,
         "reused_simulation_count": 0,
+        "baseline_seed_metrics": {},
+        "runner": None,
+        "stop_requested": False,
+        "stopped": False,
+        "cleanup_uncertain": False,
     }
 
 
@@ -750,7 +798,9 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
     if not runs:
         st.info("Für diese Fabrik ist noch kein passender Optimierungsbericht gespeichert.")
         return
-    status_labels = {"finished": "Abgeschlossen", "partial": "Teilbericht", "failed": "Fehlgeschlagen", "in_progress": "Zwischenstand"}
+    status_labels = {"finished": "Abgeschlossen", "partial": "Zwischenstand", "failed": "Zwischenstand",
+                     "in_progress": "Zwischenstand", "paused": "Zwischenstand", "interrupted": "Zwischenstand",
+                     "stopping": "Wird gestoppt", "cleanup_uncertain": "Prozessstatus ungeklärt"}
     rows = []
     for run in runs:
         elapsed = run.get("elapsed_seconds")
@@ -786,7 +836,7 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
         return
     run = runs[index]
     st.session_state[view_key] = run["report_file"]
-    if run.get("status") in ("in_progress", "failed", "partial"):
+    if run.get("status") in ("in_progress", "failed", "partial", "paused", "interrupted"):
         additional = st.number_input("Zusätzliche Suchrunden", min_value=0,
             value=None if "optimization_extra_rounds_" + run["id"] in st.session_state else 0,
             key="optimization_extra_rounds_" + run["id"],
@@ -834,7 +884,7 @@ def _streamlit_app():
     from apps._internal import factory_catalog
     from apps._internal.comparison import comparison_jobs as comparison_controller
     from apps._internal.training import training_jobs as training_controller
-    from apps._internal.optimization.optimization_export import running_optimizations
+    from apps._internal.optimization.optimization_export import running_optimizations, request_optimization_stop
     from apps._internal.web.page_navigation import current_book_page, restore_page_inputs, render_page_navigation
 
     st.set_page_config(page_title="SpineML · Werkzeug für Fabriksteuerungen", layout="wide")
@@ -961,6 +1011,50 @@ def _streamlit_app():
         if active_comparison:
             comparison_status = "Aktiv / Status prüfen"
         third.metric("Steuerungsvergleich", comparison_status)
+        if active_optimization:
+            job = active_optimization[0]
+            if first.button("Heuristik stoppen", type="primary", key="stop_active_optimization",
+                            disabled=not job.get("can_stop")):
+                try:
+                    request_optimization_stop(root)
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    first.error(f"Stoppen nicht möglich: {error}")
+                else:
+                    st.rerun()
+            if job.get("stop_requested"):
+                first.caption("Wird gestoppt. Gesicherte Teilergebnisse bleiben erhalten.")
+            elif not job.get("stop_supported"):
+                first.caption("Dieser Lauf wurde vor dem Update gestartet und unterstützt den neuen Stoppknopf noch nicht.")
+            if job.get("cleanup_uncertain"):
+                first.warning("Worker-Ende nicht bestätigt. Weitere Starts bleiben gesperrt.")
+        for job in active_training:
+            if second.button("Training stoppen", type="primary", key="stop_active_training_" + job["directory"],
+                             disabled=not job.get("can_stop") or bool(job.get("stop_requested"))):
+                try:
+                    training_controller.stop_training(job["directory"])
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    second.error(f"Stoppen nicht möglich: {error}")
+                else:
+                    st.rerun()
+            if job.get("stop_requested"):
+                second.caption(job.get("phase") or "Training wird gestoppt.")
+            elif not job.get("immediate_stop_supported") and job.get("can_stop"):
+                second.caption("Dieser ältere Lauf pausiert erst nach der nächsten gesicherten Lernphase.")
+            elif not job.get("can_stop"):
+                second.warning(job.get("detail") or "Prozessstatus ungeklärt. Weitere Starts bleiben gesperrt.")
+        for job in active_comparison:
+            if third.button("Vergleich stoppen", type="primary", key="stop_active_comparison_" + job["directory"],
+                            disabled=not job.get("can_stop")):
+                try:
+                    comparison_controller.request_comparison_stop(job["directory"], project_root=root)
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    third.error(f"Stoppen nicht möglich: {error}")
+                else:
+                    st.rerun()
+            if job.get("stop_requested"):
+                third.caption("Wird gestoppt. Fertige Testfälle bleiben erhalten.")
+            elif not job.get("can_stop"):
+                third.caption(job.get("detail") or "Prozessstatus ungeklärt oder Lauf vor dem Update gestartet.")
         if optimizing:
             next_step = "Gewichtssuche auf Seite 1 verfolgen. Die übrigen Starts bleiben gesperrt."
         elif active_training:

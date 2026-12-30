@@ -159,6 +159,66 @@ def _atomic_json(path: Path, payload: dict) -> None:
             temporary.unlink()
 
 
+def _stop_requested(plan) -> bool:
+    """Read the cooperative signal for this exact report, never a PID."""
+    report = Path(plan["report_file"]).resolve()
+    signal = report.with_name("stop_requested.json")
+    try:
+        if signal.is_symlink():
+            return False
+        with signal.open(encoding="utf-8-sig") as stream:
+            request = json.load(stream)
+        return (isinstance(request, dict) and request.get("format_version") == 1
+                and request.get("controller") == "web_evaluation"
+                and isinstance(request.get("report_file"), str)
+                and Path(request["report_file"]).resolve() == report)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _mark_interrupted(report, *, cleanup_confirmed):
+    # Keep the existing status vocabulary so partial reports remain resumable.
+    # In particular, interrupted work is neither a completed simulation nor a
+    # simulation-time-limit result, and receives no invented run/metric entry.
+    report.update(status="failed", interrupted=True, stop_reason="user_request",
+                  stop_requested=True, cleanup_confirmed=cleanup_confirmed)
+
+
+def preserve_interrupted_report(plan, *, cleanup_confirmed=True) -> dict:
+    """Finalize an existing checkpoint after the supervisor reaped its process."""
+    from apps._internal.comparison.evaluate_trained_policy import summarize_results
+
+    report_path, progress_path = Path(plan["report_file"]), Path(plan["progress_file"])
+    with report_path.open(encoding="utf-8-sig") as stream:
+        report = json.load(stream)
+    if not isinstance(report, dict) or report.get("format_version") != 2:
+        raise ValueError("Der Vergleichszwischenstand ist nicht lesbar.")
+    for name in ("controllers", "artifact_context", "test_seeds", "policy_seeds"):
+        if report.get(name) != plan.get(name):
+            raise ValueError("Der Vergleichszwischenstand gehört nicht zum gestoppten Auftrag.")
+    if report.get("cases") != build_cases(plan) or not isinstance(report.get("runs"), list):
+        raise ValueError("Die gespeicherten Testfälle gehören nicht zum gestoppten Auftrag.")
+    _mark_interrupted(report, cleanup_confirmed=cleanup_confirmed)
+    report["summary"] = summarize_results(report["runs"], report["cases"], execution_ok=False)
+    report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+    if not cleanup_confirmed:
+        report["cleanup_uncertain"] = True
+    _atomic_json(report_path, report)
+    _atomic_json(progress_path, {"format_version": 2, "status": "failed", "interrupted": True,
+                                "stop_requested": True, "cleanup_confirmed": cleanup_confirmed,
+                                "cleanup_uncertain": not cleanup_confirmed,
+                                "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                                "elapsed_seconds": report.get("elapsed_seconds", 0.0),
+                                "expected_runs": len(report["cases"]),
+                                "recorded_runs": len(report["runs"]),
+                                "failed_runs": len(report.get("failed_cases") or []),
+                                "pending_runs": len(report["cases"]) - len(report["runs"])
+                                                - len(report.get("failed_cases") or []),
+                                "active_cases": [], "cpu_workers": plan["cpu_workers"],
+                                "gpu_workers": plan["gpu_workers"]})
+    return report
+
+
 def _case_key(case):
     return case["policy"], case["seed"], case["policy_seed"]
 
@@ -386,7 +446,13 @@ def _shutdown_pool(executor, *, abort=False):
     for process in processes:
         if process.is_alive():
             process.terminate()
-    deadline = monotonic() + 10
+    deadline = monotonic() + 5
+    for process in processes:
+        process.join(timeout=max(0.0, deadline - monotonic()))
+    for process in processes:
+        if process.is_alive() and hasattr(process, "kill"):
+            process.kill()
+    deadline = monotonic() + 5
     for process in processes:
         process.join(timeout=max(0.0, deadline - monotonic()))
     executor.shutdown(wait=False, cancel_futures=True)
@@ -473,9 +539,18 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
                                     "failed_runs": len(failed),
                                     "pending_runs": len(cases) - len(runs) - len(failed) - len(active),
                                     "active_cases": list(active.values()),
+                                    "interrupted": bool(report.get("interrupted")),
+                                    "stop_requested": bool(report.get("stop_requested")),
+                                    "cleanup_confirmed": report.get("cleanup_confirmed"),
+                                    "cleanup_uncertain": bool(report.get("cleanup_uncertain")),
                                     "cpu_workers": plan["cpu_workers"], "gpu_workers": plan["gpu_workers"]})
 
     save()
+    if _stop_requested(plan):
+        _mark_interrupted(report, cleanup_confirmed=True)
+        report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        save()
+        return report  # No queue, executor, worker, CUDA context or simulation was started.
     context = multiprocessing.get_context("spawn")
     progress_queue = context.Queue(maxsize=1024)
     pools = {}
@@ -484,7 +559,7 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
     aborted = False
     try:
         for kind in ("cpu", "gpu"):
-            if queues[kind]:
+            if queues[kind] and not _stop_requested(plan):
                 pools[kind] = executor_factory(max_workers=limits[kind], mp_context=context,
                                                initializer=_initialize_worker, initargs=(progress_queue,))
 
@@ -494,7 +569,7 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
                 for pending_kind, pending_case in pending.values():
                     if pending_kind == kind:
                         inflight += 1
-                while queues[kind] and inflight < limits[kind]:
+                while queues[kind] and inflight < limits[kind] and not _stop_requested(plan):
                     case = queues[kind].popleft()
                     job = {"case": case, "controller": controllers[case["policy"]],
                            "artifact_context": plan["artifact_context"], "model_file": plan["model_file"]}
@@ -516,6 +591,9 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
                 if key not in completed_keys:
                     active[key] = update
                     telemetry_changed = True
+            # Harvest every result already available before aborting; do not
+            # discard a just-completed case merely because Stop was clicked.
+            finished.update(future for future in pending if future.done())
             for future in finished:
                 _, case = pending.pop(future)
                 result = future.result()  # Broken workers abort scheduling, not masquerade as limits.
@@ -533,11 +611,19 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
                           f"Kosten={result['global_cost']:.5f}", flush=True)
                 save()
                 last_save = perf_counter()
+            if _stop_requested(plan) and len(runs) + len(failed) < len(cases):
+                aborted = True
+                _mark_interrupted(report, cleanup_confirmed=False)
+                save()
+                break
             submit_available()
             if telemetry_changed and perf_counter() - last_save >= 0.5:
                 save()
                 last_save = perf_counter()
-        if failed:
+        if _stop_requested(plan) and len(runs) + len(failed) < len(cases):
+            aborted = True
+            _mark_interrupted(report, cleanup_confirmed=False)
+        elif failed:
             report['status'] = 'failed'
         else:
             report['status'] = 'finished'
@@ -548,6 +634,9 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
         raise
     finally:
         cleanup_errors = []
+        if aborted:
+            for future in pending:
+                future.cancel()
         for pool in pools.values():
             try:
                 _shutdown_pool(pool, abort=aborted)
@@ -557,6 +646,9 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
             report["status"] = "failed"
             report["cleanup_uncertain"] = True
             report["cleanup_errors"] = cleanup_errors
+            report["cleanup_confirmed"] = False
+        else:
+            report["cleanup_confirmed"] = True
         active.clear()
         report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
         save()

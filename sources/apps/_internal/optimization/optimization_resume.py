@@ -133,6 +133,7 @@ def read_optimization_resume(report_file, model_file, *, project_root=None, glob
             raise ValueError("Zusätzliche Suchrunden größer als 0 sind für diesen abgeschlossenen oder älteren Lauf nötig.")
     data = {"settings": settings, "configuration": deepcopy(configuration),
             "baseline_metrics": deepcopy(baseline_metrics), "baseline_reference_values": deepcopy(references),
+            "baseline_seed_metrics": deepcopy((checkpoint or {}).get("baseline_seed_metrics") or {}),
             "resume_state": None, "history": [],
             "initial_local_weights": asdict(HeuristicWeights(**configuration.get("initial_weights", {}))),
             "source_report": str(path), "mode": "preparation",

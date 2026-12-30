@@ -24,7 +24,8 @@ from uuid import uuid4
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _IS_WINDOWS = os.name == "nt"
-_NONTERMINAL = {"starting", "running", "cleanup_uncertain"}
+_NONTERMINAL = {"starting", "running", "stopping", "cleanup_uncertain"}
+_STOP_POLL_SECONDS = 0.25
 _CHECKPOINT_PROGRESS = re.compile(r"Trainingsstand gesichert:\s*(\d+)\s*/\s*(\d+)")
 _DEVELOPMENT = re.compile(r"(?m)^Entwicklungsprüfung\s+(\d+):\s*(\w+)[^\r\n]*$")
 
@@ -340,18 +341,24 @@ def _check_inputs(plan):
     if not isinstance(plan.get("input_hashes"), dict) or not plan["input_hashes"]:
         raise ValueError("Die Herkunft des Trainingsprogramms fehlt.")
     root = Path(plan["project_root"]).resolve()
-    interface_files = {root / "sources/apps/web_app.py",
-                       root / "sources/apps/_internal/training/training_jobs.py"}
+    orchestration_files = {root / "sources/apps/web_app.py",
+                           root / "sources/apps/_internal/training/training_jobs.py",
+                           root / "sources/SpineML/SimulationExecution/ParallelSimulationRunner.py"}
     for filename, digest in plan["input_hashes"].items():
         path = Path(filename)
         if not path.is_absolute():
             path = root / path
         path = Path(os.path.abspath(path))
-        # Oberfläche und Auftragsverwaltung führen keine Lernupdates aus.
+        # Oberfläche, Auftragsverwaltung und reine Poolsteuerung führen keine
+        # Lernupdates aus. Nur diese drei exakten, unverlinkten Pfade sind frei.
         # Fabrik, Encoder, Reward, Trainer und Checkpoint-Code bleiben streng geprüft.
-        if (path in interface_files and path.is_file() and not path.is_symlink()
-                and not getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
-            continue
+        if path in orchestration_files and path.is_file():
+            components = [path]
+            components.extend(parent for parent in path.parents if parent.is_relative_to(root))
+            if all(not component.is_symlink()
+                   and not getattr(component.lstat(), "st_file_attributes", 0) & 0x400
+                   for component in components):
+                continue
         if not path.is_file() or helper._sha256(path) != digest:
             raise ValueError("Fabrik oder Trainingsprogramm wurden seit dem Start verändert. "
                              "Dieser Lauf kann nicht unverändert fortgesetzt werden.")
@@ -421,7 +428,32 @@ def _process_state(metadata, launch):
         return "failed", False, "Der Auftrag scheiterte vor dem Start eines Trainingsprozesses."
     if uncertain or not has_pid:
         return "unverified", True, "Der Trainingsprozessstatus ist nicht sicher geklärt."
+    protocol = metadata.get("stop_protocol_version", 0)
+    modern_owner = type(protocol) is int and protocol >= 1
+    cleanup_pending = (metadata.get("status") == "stopping"
+                       or modern_owner and metadata.get("status") in _NONTERMINAL)
+    if cleanup_pending and not metadata.get("cleanup_confirmed"):
+        return "cleanup_uncertain", True, "Das Ende des Besitzprozesses bestätigt noch keine Bereinigung seiner Trainings-Worker."
     return "failed", False, "Der Prozess endete ohne bestätigten vollständigen Trainingsabschluss."
+
+
+def _training_stop_request(directory, metadata, plan):
+    """Read a request for this attempt only; old requests must not stop a resume."""
+    try:
+        request = _read_json(Path(directory) / "stop_requested.json")
+    except (OSError, ValueError, TypeError):
+        return None
+    if request.get("output_dir") != plan.get("output_dir"):
+        return None
+    if "attempt" in request and request["attempt"] != metadata.get("attempt", 1):
+        return None
+    helper = _helpers()
+    requested = helper._moment(request.get("requested_at_utc"))
+    started = helper._moment(metadata.get("attempt_started_at_utc") or metadata.get("started_at_utc"))
+    if requested is None or (started is not None and requested < started):
+        return None
+    request["mode"] = "immediate" if request.get("mode") == "immediate" else "checkpoint"
+    return request
 
 
 def read_training_job(directory):
@@ -448,6 +480,9 @@ def read_training_job(directory):
     development = list(_DEVELOPMENT.finditer(logs))
     if development and logs.rstrip().endswith(development[-1].group(0)):
         phase = "Entwicklungsprüfung"
+    stop_request = _training_stop_request(directory, metadata, plan)
+    stop_protocol = metadata.get("stop_protocol_version", 0)
+    immediate_supported = type(stop_protocol) is int and stop_protocol >= 1
     result = {**metadata, "directory": str(directory), "output_dir": str(output),
               "model_file": plan["model_file"], "total_episodes": target, "episodes": episodes,
               "episodes_safe": episodes, "settings": _plan_settings(plan),
@@ -457,7 +492,11 @@ def read_training_job(directory):
               "gradient_updates": saved["gradient_updates"],
               "phase": phase, "log_tail": logs, "stderr_tail": stderr,
               "blocks_start": False, "execution_status": metadata.get("status"),
-              "resumable": False, "stop_requested": (directory / "stop_requested.json").is_file()}
+              "resumable": False, "restartable": False, "can_restart": False,
+              "stop_requested": stop_request is not None,
+              "stop_mode": stop_request["mode"] if stop_request else None,
+              "stop_protocol_version": stop_protocol,
+              "immediate_stop_supported": immediate_supported}
     try:
         launch = _read_json(directory / "launch.json")
     except (OSError, ValueError):
@@ -482,15 +521,24 @@ def read_training_job(directory):
         process_status, blocked, detail = _process_state(metadata, launch)
         if blocked:
             result.update(status=process_status, blocks_start=True, detail=detail)
-        elif status in ("paused", "interrupted"):
+        elif status == "interrupted":
+            result.update(status="interrupted", phase="Gestoppt")
+        elif status == "paused":
             result.update(status="paused", phase="Pausiert")
         else:
             result["phase"] = "Fehlgeschlagen"
     else:
         result.update(status="unverified", blocks_start=True, detail="Unbekannter Trainingsstatus.")
     if result["blocks_start"] and result["stop_requested"] and result["status"] == "active":
-        result.update(status="stopping", phase="Pause nach der nächsten gesicherten Lernphase angefordert")
-    result["can_stop"] = result["blocks_start"] and result["status"] == "active" and not result["stop_requested"]
+        phase = "Pause nach der nächsten gesicherten Lernphase angefordert"
+        if result["stop_mode"] == "immediate":
+            phase = "Training wird gestoppt; letzter gesicherter Lernstand bleibt erhalten"
+        elif not immediate_supported:
+            phase = "Ältere Trainingsprozessversion: Pause nach der nächsten gesicherten Lernphase angefordert"
+        result.update(status="stopping", phase=phase)
+    # A previous soft pause may be upgraded to an explicit immediate stop.
+    result["can_stop"] = (result["blocks_start"] and result["status"] in ("active", "stopping")
+                          and result["stop_mode"] != "immediate")
     if not result["blocks_start"] and result["status"] != "finished":
         try:
             _check_inputs(plan)
@@ -500,8 +548,18 @@ def read_training_job(directory):
             # und der bestätigte Abschluss fehlen. Fortsetzen sammelt dann
             # keine zusätzliche Episode, sondern schließt den Lauf sauber ab.
             result["resumable"] = episodes <= target
+            if result["status"] == "interrupted":
+                result.update(status="paused", phase="Pausiert")
         except (OSError, ValueError, TypeError, KeyError) as error:
             result["resume_error"] = str(error)
+            try:
+                _restart_settings(plan, result)
+            except (OSError, ValueError, TypeError, RuntimeError) as restart_error:
+                result["restart_error"] = str(restart_error)
+            else:
+                result.update(restartable=True, can_restart=True)
+                if result["status"] in ("paused", "interrupted"):
+                    result.update(status="interrupted", phase="Gestoppt; Vorbereitung erneut starten")
     elapsed = metadata.get("elapsed_seconds", 0.0)
     if result["blocks_start"]:
         started = _helpers()._moment(metadata.get("attempt_started_at_utc") or metadata.get("started_at_utc"))
@@ -559,6 +617,8 @@ def _assert_no_active_jobs(root):
 
 def _launch_owner(plan, directory, metadata, show_console):
     helper = _helpers()
+    metadata["cleanup_confirmed"] = False
+    metadata["stop_protocol_version"] = 1
     helper._atomic_json(directory / "plan.json", plan)
     helper._atomic_json(directory / "launch.json", {})
     helper._atomic_json(directory / "execution.json", metadata)
@@ -651,19 +711,37 @@ def start_training(model_file, *, project_root=None, workers=None, settings=None
         return _launch_owner(plan, directory, metadata, show_console)
 
 
-def request_training_stop(directory):
-    """Fordert eine Pause an; beendet keinen Prozess mitten in einem Lernschritt."""
+def request_training_stop(directory, *, immediate=False):
+    """Ask the owner to pause, or stop promptly at the last atomic checkpoint.
+
+    No stored PID is terminated here. Only the supervisor holding the actual
+    ``Popen`` handle may stop its trainer and confirm owned-tree cleanup.
+    """
+    if type(immediate) is not bool:
+        raise ValueError("immediate muss True oder False sein.")
     directory, plan, root = _managed_job(directory)
     helper = _helpers()
     with helper._start_lock(root):
         job = read_training_job(directory)
         if not job.get("can_stop"):
-            if job.get("stop_requested"):
+            if job.get("stop_requested") and job.get("status") not in ("unverified", "cleanup_uncertain"):
                 return job
             raise TrainingBusyError("Dieser Trainingsprozess ist nicht eindeutig aktiv; keine neue Pausenanforderung.")
+        if job.get("stop_requested") and not immediate:
+            return job
+        # An owner that is already running old Python code cannot acquire the
+        # polling loop through a source edit. Its existing checkpoint pause is
+        # the only supported protocol; do not promise an immediate termination.
+        mode = "immediate" if immediate and job.get("immediate_stop_supported") else "checkpoint"
         helper._atomic_json(directory / "stop_requested.json", {
-            "requested_at_utc": datetime.now(timezone.utc).isoformat(), "output_dir": plan["output_dir"]})
+            "requested_at_utc": datetime.now(timezone.utc).isoformat(), "output_dir": plan["output_dir"],
+            "attempt": job.get("attempt", 1), "mode": mode})
     return read_training_job(directory)
+
+
+def stop_training(directory):
+    """Explicit UI stop: promptly stop the owned tree; retain committed checkpoints."""
+    return request_training_stop(directory, immediate=True)
 
 
 def _selected_training_job(value, root):
@@ -706,7 +784,10 @@ def _restart_settings(plan, job):
     if job.get("status") == "finished" or job.get("episodes", 0) != 0:
         raise ValueError("Ein vorhandener Lernstand wird nicht durch einen Neustart ersetzt.")
     output = Path(plan["output_dir"])
-    if output.is_dir() and any(path.stat().st_size for path in output.glob("*.pt") if path.is_file()):
+    # A killed atomic writer can leave a hidden temporary .pt file. It is not a
+    # committed checkpoint and must not turn a never-started run into a resume.
+    if output.is_dir() and any(path.stat().st_size for path in output.glob("*.pt")
+                              if path.is_file() and not path.name.startswith(".")):
         raise ValueError("Es sind bereits Netzdateien vorhanden. Für diesen Lauf ist eine passende Trainingssicherung erforderlich.")
     if not model_file_matches(plan["model_file"], plan.get("model_sha256")):
         raise ValueError("Die Fabrikdatei wurde seit diesem Trainingsauftrag verändert.")
@@ -779,8 +860,11 @@ def resume_training(directory, *, project_root=None, show_console=True):
             stop_file.unlink()
         plan.update(resume=True, stop_request_file=str(stop_file))
         metadata = _read_json(directory / "execution.json")
-        metadata.pop("error", None)
+        for name in ("error", "cleanup_error", "stop_mode", "stop_requested_at_utc", "stopped_at_utc",
+                     "stopped_by_user", "restartable", "can_restart", "resume_error"):
+            metadata.pop(name, None)
         metadata.update(status="starting", finished_at_utc=None, returncode=None,
+                        cleanup_confirmed=False, stop_protocol_version=1,
                         supervisor_pid=None, supervisor_created_at_utc=None,
                         trainer_pid=None, trainer_created_at_utc=None,
                         attempt=metadata.get("attempt", 1) + 1,
@@ -791,16 +875,38 @@ def resume_training(directory, *, project_root=None, show_console=True):
         return _launch_owner(plan, directory, metadata, show_console)
 
 
+def _record_training_stopped(metadata, plan, directory):
+    """Record an intentional stop only after owned-process cleanup succeeded."""
+    progress = _saved_progress(Path(plan["output_dir"]), _tail(directory / "stdout.log"), plan["episodes"])
+    metadata.update(status="interrupted", episodes=progress["episodes"], stop_mode="immediate",
+                    stopped_by_user=True, cleanup_confirmed=True,
+                    stopped_at_utc=datetime.now(timezone.utc).isoformat())
+    try:
+        _resume_manifest(plan)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        metadata["resume_error"] = str(error)
+    else:
+        metadata.update(status="paused")
+        metadata.pop("resume_error", None)
+
+
 def _supervise(directory):
     """Own the trainer; a viewer window may close without terminating this owner."""
     helper = _helpers()
     directory = Path(directory).resolve()
     metadata = _read_json(directory / "execution.json")
-    saved = _read_json(directory / "plan.json")
     process, code = None, 1
+    cleanup_attempted = False
     started = time.monotonic()
     try:
         directory, plan, root = _managed_job(directory)
+        metadata.update(supervisor_pid=os.getpid(),
+                        stop_protocol_version=1,
+                        supervisor_created_at_utc=helper._process_snapshot(os.getpid()).get("created_at_utc"))
+        request = _training_stop_request(directory, metadata, plan)
+        if request and request["mode"] == "immediate":
+            _record_training_stopped(metadata, plan, directory)
+            return 0  # Stop during startup: do not launch even a trainer.
         validate_training_settings(_plan_settings(plan))
         _check_inputs(plan)
         output = Path(plan["output_dir"])
@@ -810,6 +916,10 @@ def _supervise(directory):
             raise ValueError("Der neue Trainingsordner muss fehlen oder leer sein.")
         elif plan.get("global_weights") is not None and _current_global_weights(root) != plan["global_weights"]:
             raise ValueError("Die globalen Bewertungsgewichte wurden seit dem Trainingsstart verändert.")
+        request = _training_stop_request(directory, metadata, plan)
+        if request and request["mode"] == "immediate":
+            _record_training_stopped(metadata, plan, directory)
+            return 0
         command = _command(plan)
         options = {"cwd": plan["project_root"], "shell": False, "start_new_session": not _IS_WINDOWS}
         if _IS_WINDOWS:
@@ -821,8 +931,29 @@ def _supervise(directory):
                             supervisor_created_at_utc=helper._process_snapshot(os.getpid()).get("created_at_utc"),
                             trainer_created_at_utc=helper._process_snapshot(process.pid).get("created_at_utc"))
             helper._atomic_json(directory / "execution.json", metadata)
-            code = process.wait()
+            while True:
+                # This handle was created above by this owner. Never reconstruct
+                # a process from historical trainer_pid/supervisor_pid metadata.
+                request = _training_stop_request(directory, metadata, plan)
+                if request and request["mode"] == "immediate" and process.poll() is None:
+                    metadata.update(status="stopping", stop_mode="immediate",
+                                    stop_requested_at_utc=request["requested_at_utc"], cleanup_confirmed=False)
+                    helper._atomic_json(directory / "execution.json", metadata)
+                    from apps._internal.web.process_cleanup import _stop_owned_tree
+
+                    cleanup_attempted = True
+                    _stop_owned_tree(process, command)
+                    metadata["returncode"] = process.returncode
+                    _record_training_stopped(metadata, plan, directory)
+                    return 0
+                try:
+                    code = process.wait(timeout=_STOP_POLL_SECONDS)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        request = _training_stop_request(directory, metadata, plan)
         metadata["returncode"] = code
+        metadata["cleanup_confirmed"] = True
         try:
             _check_inputs(plan)
             metadata["inputs_unchanged"] = True
@@ -841,16 +972,24 @@ def _supervise(directory):
             _resume_manifest(plan)
             progress = _saved_progress(output, _tail(directory / "stdout.log"), plan["episodes"])
             metadata.update(status="paused", episodes=progress["episodes"])
+            if request:
+                metadata.update(stopped_by_user=True, stop_mode=request["mode"],
+                                stop_requested_at_utc=request["requested_at_utc"])
         else:
             raise ValueError("Der Trainingsprozess hat keinen gültigen Abschluss oder gesicherten Pausenstand gemeldet.")
     except BaseException as error:
         metadata.update(status="failed", error={"type": type(error).__name__, "message": str(error)})
-        if process is not None and process.poll() is None:
+        if cleanup_attempted:
+            # A failed tree cleanup is deliberately not retried as a successful
+            # direct-child kill: descendants may still own CUDA/worker resources.
+            metadata.update(status="cleanup_uncertain", cleanup_confirmed=False, cleanup_error=str(error))
+        elif process is not None and process.poll() is None:
             try:
                 from apps._internal.web.process_cleanup import _stop_owned_tree
                 _stop_owned_tree(process, metadata.get("command", []))
+                metadata["cleanup_confirmed"] = True
             except BaseException as cleanup_error:
-                metadata.update(status="cleanup_uncertain", cleanup_error=str(cleanup_error))
+                metadata.update(status="cleanup_uncertain", cleanup_confirmed=False, cleanup_error=str(cleanup_error))
         code = code or 1
     finally:
         metadata["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
@@ -882,7 +1021,7 @@ def _console(directory):
                     line_ending = ""
                 print(text[overlap:], end=line_ending, flush=True)
                 previous_text = text
-            if job["status"] in ("finished", "paused", "failed", "cleanup_uncertain"):
+            if job["status"] in ("finished", "paused", "interrupted", "failed", "cleanup_uncertain"):
                 print(f"\nStatus: {job['status']}", flush=True)
                 if job.get("stderr_tail"):
                     print(job["stderr_tail"], flush=True)

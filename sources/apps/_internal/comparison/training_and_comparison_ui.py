@@ -286,18 +286,9 @@ def _render_training_progress(job_directory, st):
     elif status in ("failed", "unverified", "cleanup_uncertain"):
         st.error(job.get("detail") or "Das Training ist fehlgeschlagen oder sein Prozessstatus ist unklar.")
     elif status == "stopping" or job.get("stop_requested"):
-        st.info("Stoppen angefordert. Am nächsten sicheren Trainingsstand wird pausiert; Vorbereitung oder Prüfung können noch dauern.")
+        st.info(job.get("phase") or "Training wird gestoppt. Die letzte vollständige Sicherung bleibt erhalten.")
     else:
         st.info("Training läuft · " + str(job.get("phase") or "Vorbereitung"))
-    if job.get("blocks_start") and status in ("starting", "running", "active", "stopping"):
-        if st.button("Training sicher stoppen", key="stop_training_" + str(job_directory), type="primary",
-                     disabled=not job.get("can_stop") or status == "stopping" or bool(job.get("stop_requested"))):
-            try:
-                training_controller.request_training_stop(job_directory)
-            except (OSError, ValueError, TypeError, RuntimeError) as error:
-                st.error(f"Stoppen nicht möglich: {error}")
-            else:
-                st.rerun()
     if job.get("error"):
         st.error(str(job["error"]))
     if status != "finished":

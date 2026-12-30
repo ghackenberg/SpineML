@@ -100,7 +100,7 @@ def _saved_ordered_evaluations(records):
         return []
     indexed = any("candidate" in item or "iteration" in item for item in records)
     if not indexed:
-        ordered = records
+        ordered = list(enumerate(records, 1))
     else:
         indexed_records = []
         for item in records:
@@ -112,31 +112,34 @@ def _saved_ordered_evaluations(records):
         indexed_records.sort(key=lambda item: item[:2])
         previous_iteration = 0
         previous_candidate = 0
-        for iteration, candidate, _ in indexed_records:
+        offset = 0
+        ordered = []
+        for iteration, candidate, item in indexed_records:
             if iteration != previous_iteration:
                 if iteration != previous_iteration + 1:
                     raise ValueError("Im gespeicherten Verlauf fehlen Suchrunden.")
+                offset += previous_candidate
                 previous_iteration = iteration
                 previous_candidate = 0
-            if candidate != previous_candidate + 1:
-                raise ValueError("Im gespeicherten Verlauf fehlen Kandidaten oder kommen doppelt vor.")
+            if candidate <= previous_candidate:
+                raise ValueError("Im gespeicherten Verlauf kommen Kandidaten doppelt vor.")
+            ordered.append((offset + candidate, item))
             previous_candidate = candidate
-        ordered = [item for _, _, item in indexed_records]
     evaluations = []
-    for item in ordered:
+    for candidate, item in ordered:
         evaluation = item.get("evaluation", item)
         if not isinstance(evaluation, dict):
             raise ValueError("Der gespeicherte Kandidatenverlauf enthält eine ungültige Auswertung.")
-        evaluations.append(evaluation)
+        evaluations.append((candidate, evaluation))
     return evaluations
 
 
 def _saved_direct_costs(value):
     if not isinstance(value, list) or not value:
         return []
-    if not all(_saved_number(item) is not None for item in value):
-        raise ValueError("Der gespeicherte Kostenverlauf enthält fehlende oder ungültige Werte.")
-    return list(value)
+    if not all(item is None or _saved_number(item) is not None for item in value):
+        raise ValueError("Der gespeicherte Kostenverlauf enthält ungültige Werte.")
+    return list(value) if any(item is not None for item in value) else []
 
 
 def _saved_direct_metrics(value):
@@ -168,12 +171,13 @@ def _saved_history(payload, results):
             continue
         try:
             evaluations = _saved_ordered_evaluations(records)
-            values = [_saved_number(item.get("mean_global_cost")) for item in evaluations]
-            if all(value is not None for value in values):
-                costs = values
-            else:
-                warnings.append("Gespeicherte Kandidatenkosten fehlen; die unvollständige Kostenkurve wird nicht angezeigt.")
-            for candidate, evaluation in enumerate(evaluations, 1):
+            values = {candidate: _saved_number(item.get("mean_global_cost"))
+                      for candidate, item in evaluations}
+            if any(value is not None for value in values.values()):
+                costs = [values.get(candidate) for candidate in range(1, max(values) + 1)]
+            if any(value is None for value in values.values()):
+                warnings.append("Gespeicherte Kandidatenkosten fehlen teilweise; Lücken werden nicht durch Nullwerte ersetzt.")
+            for candidate, evaluation in evaluations:
                 row = _saved_metric_row(evaluation, candidate)
                 if row is not None:
                     metrics.append(row)
@@ -303,7 +307,37 @@ def running_optimizations(project_root) -> list[dict]:
             del _OPTIMIZATION_REGISTRY[root]
             return []
         return [{"model_file": entry["model_file"], "status": "active",
-                 "blocks_start": True, "phase": state.get("phase")}]
+                 "blocks_start": True, "phase": state.get("phase"),
+                 "stop_requested": bool(state.get("stop_requested")),
+                 "cleanup_uncertain": bool(state.get("cleanup_uncertain")),
+                 "stop_supported": "runner" in state,
+                 "can_stop": "runner" in state and not state.get("stop_requested") and not state.get("cleanup_uncertain")}]
+
+
+def request_optimization_stop(project_root):
+    """Fordert nur den eigenen aktiven Prozesspool zum Stoppen auf."""
+    root = Path(project_root).resolve()
+    with _OPTIMIZATION_REGISTRY_LOCK:
+        entry = _OPTIMIZATION_REGISTRY.get(root)
+        if entry is None or not entry["state"].get("running"):
+            raise RuntimeError("Es läuft keine heuristische Optimierung.")
+        state = entry["state"]
+        if state.get("cleanup_uncertain"):
+            raise RuntimeError("Der Prozessstatus ist ungeklärt; es wird kein fremder Prozess beendet.")
+        if "runner" not in state:
+            raise RuntimeError("Dieser Lauf wurde vor dem Update gestartet. Die neue Stoppfunktion ist erst nach einem Neustart der Weboberfläche verfügbar.")
+        state["stop_requested"] = True
+        # Erst das Flag setzen: Ein gleichzeitig startender Worker sieht es,
+        # oder sein inzwischen veröffentlichter Runner wird hier gestoppt.
+        runner = state.get("runner")
+        request_stop = getattr(runner, "request_stop", None) if runner is not None else None
+        if runner is not None and not callable(request_stop):
+            state["stop_requested"] = False
+            raise RuntimeError("Der laufende Prozesspool unterstützt noch keinen Stopp.")
+        state["phase"] = "Optimierung stoppen und gesicherte Ergebnisse behalten …"
+    if runner is not None:
+        request_stop()
+    return {"stop_requested": True, "model_file": entry["model_file"]}
 
 
 def register_optimization(project_root, state, model_file) -> None:

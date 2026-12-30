@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 import multiprocessing
 import os
 from pathlib import Path
+import subprocess
+import threading
 import time
 from typing import Callable, Iterable
 
@@ -14,6 +16,24 @@ from ..SimulationInterface.PolicyInterface import Policy
 from ..GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetrics
 from .FactoryLoader import _resolve_model_path, load_layout_and_scenario
 from .SimulationRunner import SimulationRunner
+
+
+_IS_WINDOWS = os.name == "nt"
+_STOP_POLL_SECONDS = 0.1
+_STOP_CLEANUP_SECONDS = 10.0
+
+
+class SimulationStoppedError(RuntimeError):
+    """Die angeforderte Pause wurde nach bestätigter Poolbereinigung erreicht."""
+
+
+class SimulationCleanupError(RuntimeError):
+    """Eigene Worker konnten nicht sicher beendet werden; keinen neuen Pool starten."""
+
+    def __init__(self, worker_pids, failures):
+        self.worker_pids = tuple(worker_pids)
+        self.failures = tuple(failures)
+        super().__init__("Bereinigung des Simulationspools unbestätigt: " + "; ".join(self.failures))
 
 
 @dataclass(frozen=True)
@@ -63,6 +83,46 @@ def _execute_simulation_request(request: SimulationRunRequest) -> SimulationRunR
     )
 
 
+def _terminate_owned_pool_workers(workers, deadline, failures) -> None:
+    for worker in workers:
+        try:
+            alive = worker.is_alive()
+            if _IS_WINDOWS and alive:
+                taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                        "System32", "taskkill.exe")
+                try:
+                    result = subprocess.run(
+                        [taskkill, "/PID", str(worker.pid), "/T", "/F"],
+                        shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        text=True, errors="replace", check=False,
+                        timeout=max(0.001, deadline - time.monotonic()),
+                    )
+                    if result.returncode != 0:
+                        failures.append(f"Worker {worker.pid}: taskkill {result.returncode}: "
+                                        f"{result.stdout or ''} {result.stderr or ''}".strip())
+                except (OSError, subprocess.SubprocessError) as error:
+                    failures.append(f"Worker {worker.pid}: Baumterminierung fehlgeschlagen: {error}")
+            elif _IS_WINDOWS and not alive:
+                # Nach einem unerwartet verstorbenen Launcher ist eine
+                # nachträgliche PID-Suche weder sicher noch ausreichend.
+                failures.append(f"Worker {worker.pid} war vor der Baumterminierung bereits beendet")
+            if worker.is_alive():
+                worker.terminate()
+        except (OSError, RuntimeError, ValueError) as error:
+            failures.append(f"Worker {getattr(worker, 'pid', '?')}: {error}")
+
+    for worker in workers:
+        try:
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
+            if worker.is_alive():
+                worker.kill()
+                worker.join(timeout=max(0.0, deadline - time.monotonic()))
+            if worker.is_alive():
+                failures.append(f"Worker {worker.pid} wurde nicht rechtzeitig beendet")
+        except (OSError, RuntimeError, ValueError) as error:
+            failures.append(f"Worker {getattr(worker, 'pid', '?')} nicht bestätigt beendet: {error}")
+
+
 class ParallelSimulationRunner:
     """Verteilt Simulationsläufe auf mehrere Prozesse und sammelt ihre Ergebnisse."""
 
@@ -81,6 +141,95 @@ class ParallelSimulationRunner:
         self.max_workers = max_workers
         self._executor: ProcessPoolExecutor | None = None
         self._closed = False
+        self._stop_event = threading.Event()
+        self._cleanup_complete = True
+        self._cleanup_error: SimulationCleanupError | None = None
+
+    @property
+    def stop_requested(self) -> bool:
+        return self._stop_event.is_set()
+
+    @property
+    def cleanup_complete(self) -> bool:
+        """Nur True, wenn kein eigener Pool mehr bereinigt werden muss."""
+        return self._cleanup_complete
+
+    def request_stop(self) -> None:
+        """Fordert eine Pause an; blockiert weder UI-Thread noch laufende Callbacks."""
+        # Nur run_many()/close() verändern den Executor. Insbesondere niemals
+        # aus einem UI-Callback shutdown(wait=True) oder Worker-Terminierung aufrufen.
+        self._stop_event.set()
+
+    def _stop_executor(self) -> None:
+        """Beendet ausschließlich die eigenen Worker, mit begrenzter Wartezeit.
+
+        Unter Windows muss die Baumterminierung VOR terminate() erfolgen: Ein
+        zuerst beendeter venv-/Python-Launcher könnte sein echtes Python-Kind
+        verwaisen lassen. taskkill verwendet nur die aktuellen, noch lebenden
+        Worker-Handles dieses Executors, niemals Prozessnamen oder fremde PIDs.
+        Ein fehlgeschlagener Baumbefehl bleibt auch nach direktem Fallback ein
+        Bereinigungsfehler; der Aufrufer darf dann keinen neuen Lauf freigeben.
+        """
+        self._closed = True
+        if self._cleanup_error is not None:
+            raise self._cleanup_error
+        executor = self._executor
+        if executor is None:
+            self._cleanup_complete = True
+            return
+        self._cleanup_complete = False
+        failures = []
+        processes = getattr(executor, "_processes", None)
+        if not isinstance(processes, dict):
+            failures.append("Eigene Worker-Handles konnten nicht ermittelt werden")
+            workers = ()
+        else:
+            # Vor shutdown() sichern, das die privaten Referenzen entfernt.
+            # Ohne max_tasks_per_child startet der Manager keine Ersatzworker;
+            # alle submit()-Aufrufe sind hier bereits beendet.
+            workers = tuple(processes.values())
+        manager = getattr(executor, "_executor_manager_thread", None)
+        deadline = time.monotonic() + _STOP_CLEANUP_SECONDS
+
+        # Der Broken-Pool-Manager würde nach dem ersten toten Worker die
+        # übrigen Launcher direkt terminieren. Seine eigene Shutdown-Sperre
+        # verhindert das, bis alle eigenen Bäume beendet wurden.
+        shutdown_lock = getattr(executor, "_shutdown_lock", None)
+        lock_held = False
+        if _IS_WINDOWS and shutdown_lock is not None:
+            lock_held = shutdown_lock.acquire(timeout=max(0.0, deadline - time.monotonic()))
+            if not lock_held:
+                failures.append("Die Pool-Shutdown-Sperre wurde nicht rechtzeitig verfügbar")
+        elif _IS_WINDOWS and manager is not None:
+            failures.append("Die Pool-Shutdown-Sperre konnte nicht ermittelt werden")
+        try:
+            _terminate_owned_pool_workers(workers, deadline, failures)
+        finally:
+            if lock_held:
+                shutdown_lock.release()
+
+        try:
+            # Zuerst begrenzt auf den nach Worker-Ende aufwachenden Manager
+            # warten. shutdown() selbst würde auf dessen Sperre warten und
+            # könnte bei unbestätigter Manager-Bereinigung unbegrenzt hängen.
+            if manager is not None:
+                manager.join(timeout=max(0.0, deadline - time.monotonic()))
+                if manager.is_alive():
+                    failures.append("Der Pool-Verwaltungsthread wurde nicht rechtzeitig beendet")
+                else:
+                    executor.shutdown(wait=False, cancel_futures=True)
+            else:
+                executor.shutdown(wait=False, cancel_futures=True)
+        except (OSError, RuntimeError, ValueError) as error:
+            failures.append(f"Poolabschluss fehlgeschlagen: {error}")
+        if failures:
+            # Executor und Worker-Handles behalten; Fehler nicht in einen
+            # vermeintlich erfolgreichen Stop umwandeln oder später vergessen.
+            self._cleanup_error = SimulationCleanupError(
+                [getattr(worker, "pid", None) for worker in workers], failures)
+            raise self._cleanup_error
+        self._executor = None
+        self._cleanup_complete = True
 
     def run_many(
         self,
@@ -88,44 +237,94 @@ class ParallelSimulationRunner:
         on_completed: Callable[[int, SimulationRunResult], None] | None = None,
     ) -> tuple[SimulationRunResult, ...]:
         """Meldet fertige Läufe sofort und gibt Ergebnisse in Eingabereihenfolge zurück."""
+        if self._stop_event.is_set():
+            self._stop_executor()
+            raise SimulationStoppedError("Die Simulationsläufe wurden angehalten.")
         if self._closed:
             raise RuntimeError("Der ParallelSimulationRunner wurde bereits geschlossen.")
 
         # Sammelt die Simulationsaufträge; jeder enthält eine Policy-Factory und einen Seed.
         batch = tuple(requests)
+        if self._stop_event.is_set():
+            self._stop_executor()
+            raise SimulationStoppedError("Die Simulationsläufe wurden angehalten.")
         if not batch:
             return ()
 
         # Den Pool beim ersten Auftrag starten und für weitere Aufrufe behalten.
-        if self._executor is None:
-            self._executor = ProcessPoolExecutor(
-                max_workers=self.max_workers,
-                mp_context=multiprocessing.get_context("spawn"),
-                initializer=_initialize_simulation_worker,
-                initargs=(str(self.model_path),),
-            )
-
         futures = {}
         results = {}
+
+        def record_completed(future, *, stopping=False):
+            index = futures[future]
+            if index in results or future.cancelled():
+                return
+            # Ein Stop bewahrt erfolgreiche fertige Seeds auch dann, wenn ein
+            # anderer Future gleichzeitig fehlschlug. Unvollständige Seeds
+            # bleiben im Checkpoint offen und werden beim Fortsetzen neu geplant.
+            if stopping and future.exception() is not None:
+                return
+            result = future.result()
+            results[index] = result
+            if on_completed is not None:
+                on_completed(index, result)
+
+        def stop():
+            try:
+                for future in futures:
+                    if future.done():
+                        record_completed(future, stopping=True)
+            finally:
+                for future in futures:
+                    future.cancel()
+                self._stop_executor()
+            # Auch Resultate übernehmen, die während der Bereinigung noch
+            # regulär im Elternprozess angekommen sind; keinen Callback doppeln.
+            for future in futures:
+                if future.done():
+                    record_completed(future, stopping=True)
+            raise SimulationStoppedError("Die Simulationsläufe wurden angehalten.")
+
         try:
+            # Den Pool beim ersten Auftrag starten und für weitere Aufrufe behalten.
+            if self._stop_event.is_set():
+                stop()
+            if self._executor is None:
+                self._executor = ProcessPoolExecutor(
+                    max_workers=self.max_workers,
+                    mp_context=multiprocessing.get_context("spawn"),
+                    initializer=_initialize_simulation_worker,
+                    initargs=(str(self.model_path),),
+                )
+                self._cleanup_complete = False
             # Übergibt jeden Simulationsauftrag an den Pool.
             for index, request in enumerate(batch):
+                if self._stop_event.is_set():
+                    stop()
                 # Beauftragt einen Worker mit diesem Lauf;
                 # der Future macht das Ergebnis nach Abschluss abrufbar.
                 future = self._executor.submit(_execute_simulation_request, request)
                 futures[future] = index
 
-            # Fertige Läufe sofort melden, auch wenn frühere Aufträge noch laufen.
-            for future in as_completed(futures):
-                index = futures[future]
-                result = future.result()
-                results[index] = result
-                if on_completed is not None:
-                    on_completed(index, result)
+            # Nicht unbegrenzt in as_completed() warten: Eine UI-Pause wird
+            # auch dann bemerkt, wenn kein einziger Seed zeitnah fertig wird.
+            pending = set(futures)
+            while pending:
+                if self._stop_event.is_set():
+                    stop()
+                completed, pending = wait(pending, timeout=_STOP_POLL_SECONDS,
+                                          return_when=FIRST_COMPLETED)
+                if self._stop_event.is_set():
+                    stop()
+                for future in completed:
+                    record_completed(future)
+            if self._stop_event.is_set():
+                stop()
         except BaseException:
-            # Bereits laufende Aufträge lassen sich nicht abbrechen; close() wartet auf sie.
             for future in futures:
                 future.cancel()
+            if self._stop_event.is_set():
+                self._stop_executor()
             raise
 
         # Die Rückgabe folgt der Auftragsreihenfolge, nicht der Fertigstellung.
@@ -137,9 +336,13 @@ class ParallelSimulationRunner:
     def close(self) -> None:
         """Beendet den Pool und wartet auf bereits laufende Simulationen."""
         self._closed = True
+        if self._stop_event.is_set():
+            self._stop_executor()
+            return
         if self._executor is not None:
             self._executor.shutdown(wait=True, cancel_futures=True)
             self._executor = None
+        self._cleanup_complete = True
 
     def __enter__(self) -> ParallelSimulationRunner:
         return self

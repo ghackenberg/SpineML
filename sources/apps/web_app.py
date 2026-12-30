@@ -767,20 +767,28 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
     # einen anderen Lauf verschieben. Dann wird die Auswahl zurückgesetzt.
     identity = str(Path(model_file).resolve()) + "\0" + "\0".join(run["id"] for run in runs)
     table_key = "optimization_results_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    view_key = "optimization_results_view_" + str(Path(model_file).resolve())
+    defaults = [index for index, run in enumerate(runs)
+                if run["report_file"] == st.session_state.get(view_key)]
     formats = {"Bester Suchkostenwert ↓": "{:.4f}", "Max. Suchrunden": "{:.0f}", "Worker": "{:.0f}", "Laufzeit (min)": "{:.2f}"}
     selection = st.dataframe(pd.DataFrame(rows).style.format(formats, na_rep="—"),
-        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=table_key)
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=table_key,
+        selection_default={"selection": {"rows": defaults}})
     selected_rows = selection.selection.rows
     if not selected_rows:
+        st.session_state[view_key] = None
         st.caption("Einen Suchlauf in der Tabelle auswählen, um seine Graphen zu sehen.")
         return
     index = selected_rows[0]
     if type(index) is not int or not 0 <= index < len(runs):
+        st.session_state[view_key] = None
         st.warning("Die gespeicherten Läufe haben sich geändert. Bitte erneut auswählen.")
         return
     run = runs[index]
+    st.session_state[view_key] = run["report_file"]
     if run.get("status") in ("in_progress", "failed", "partial"):
-        additional = st.number_input("Zusätzliche Suchrunden", min_value=0, value=0,
+        additional = st.number_input("Zusätzliche Suchrunden", min_value=0,
+            value=None if "optimization_extra_rounds_" + run["id"] in st.session_state else 0,
             key="optimization_extra_rounds_" + run["id"],
             help="0 behält bei einem unterbrochenen Lauf das bisherige Rundenziel bei.", disabled=blocked)
         resume = None
@@ -827,10 +835,15 @@ def _streamlit_app():
     from apps._internal.comparison import comparison_jobs as comparison_controller
     from apps._internal.training import training_jobs as training_controller
     from apps._internal.optimization.optimization_export import running_optimizations
+    from apps._internal.web.page_navigation import current_book_page, restore_page_inputs, render_page_navigation
 
     st.set_page_config(page_title="SpineML · Werkzeug für Fabriksteuerungen", layout="wide")
     st.title("SpineML · Werkzeug für Fabriksteuerungen")
     st.caption("Steuerungen entwickeln · Heuristiken optimieren · Netze trainieren · Ergebnisse vergleichen")
+    page = current_book_page(st)
+    restore_page_inputs(st, page)
+    page_titles = {1: "Heuristikoptimierung", 2: "Neuronale Netze", 3: "Steuerungsvergleich"}
+    st.caption(f"Seite {page} von 3 · {page_titles[page]}")
     if os.environ.get("SPINEML_WEB_SESSION_ID"):
         st.caption("Verwaltete Sitzung: Schließen des letzten SpineML-Tabs beendet nach etwa 8 Sekunden "
                    "auch laufende Optimierungen, Trainings und Vergleiche. Gespeicherte Dateien bleiben erhalten.")
@@ -949,40 +962,58 @@ def _streamlit_app():
             comparison_status = "Aktiv / Status prüfen"
         third.metric("Steuerungsvergleich", comparison_status)
         if optimizing:
-            next_step = "Gewichtssuche läuft. Die übrigen Starts bleiben gesperrt."
+            next_step = "Gewichtssuche auf Seite 1 verfolgen. Die übrigen Starts bleiben gesperrt."
         elif active_training:
-            next_step = "Trainingsfortschritt unten ansehen; bei Bedarf sicher stoppen."
+            next_step = "Trainingsfortschritt auf Seite 2 ansehen; bei Bedarf sicher stoppen."
         elif active_comparison:
-            next_step = "Ergebnisse unten im Steuerungsvergleich verfolgen."
+            next_step = "Ergebnisse auf Seite 3 im Steuerungsvergleich verfolgen."
         elif not heuristic_ready and not nets:
-            next_step = "Heuristikoptimierung oder Netztraining einrichten und ausdrücklich starten."
+            next_step = "Auf Seite 1 optimieren oder auf Seite 2 ein Netz trainieren."
         elif not nets:
-            next_step = "Ein neues Netz trainieren oder einen unterbrochenen Lauf fortsetzen."
+            next_step = "Auf Seite 2 ein neues Netz trainieren oder einen unterbrochenen Lauf fortsetzen."
         else:
-            next_step = "Steuerungen, Heuristik-Ergebnisse und Netze unten für den Vergleich auswählen."
+            next_step = "Auf Seite 3 die gewünschten Steuerungen für den Vergleich auswählen."
         st.caption("Nächster Schritt: " + next_step)
 
     workflow_status()
+    cpu_workers = (state.get("settings") or default_optimization_settings())["max_workers"]
+    if page == 2:
+        st.header("3 · Passendes neuronales Netz")
+        render_training_stage(selected_model_path, optimization_state=optimization_view,
+                              cpu_workers=int(cpu_workers), global_weights=global_weights)
+        render_page_navigation(st, page)
+        return
+    if page == 3:
+        st.header("5 · Steuerungsvergleich")
+        report = os.environ.get("SPINEML_COMPARISON_REPORT")
+        render_control_comparison(Path(report) if report else None,
+                                  model_file=selected_model_path, optimization_state=optimization_view,
+                                  cpu_workers=int(cpu_workers), global_weights=global_weights)
+        render_page_navigation(st, page)
+        return
     st.header("1 · Heuristische Optimierung")
     optimization_settings = default_optimization_settings()
     optimization_blocked = state["running"] or optimization_busy or training_busy or comparison_busy
-    with st.form("heuristic_settings_" + selected_model_path.stem):
+    input_prefix = "optimization_input_" + hashlib.sha256(str(selected_model_path).encode("utf-8")).hexdigest()[:16] + "_"
+    def input_default(name, default):
+        return None if input_prefix + name in st.session_state else default
+    with st.container():
         basic, search, randomness = st.tabs(["Grundeinstellungen", "Suchverfahren", "Seeds"])
         with basic:
             first, second = st.columns(2)
-            optimization_settings["iterations"] = first.number_input("Maximale Suchrunden", min_value=1, value=int(optimization_settings["iterations"]), disabled=optimization_blocked)
-            optimization_settings["max_workers"] = second.number_input("Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS, value=int(optimization_settings["max_workers"]), disabled=optimization_blocked)
+            optimization_settings["iterations"] = first.number_input("Maximale Suchrunden", min_value=1, value=input_default("iterations", int(optimization_settings["iterations"])), key=input_prefix + "iterations", disabled=optimization_blocked)
+            optimization_settings["max_workers"] = second.number_input("Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS, value=input_default("workers", int(optimization_settings["max_workers"])), key=input_prefix + "workers", disabled=optimization_blocked)
             st.caption("Jeder Gewichtssatz wird mit allen Optimierungs-Seeds simuliert. Mehr Runden und Seeds erhöhen die Rechenzeit.")
         with search:
             first, second = st.columns(2)
-            optimization_settings["initial_weight_step"] = first.number_input("Anfangsschrittweite", min_value=0.000001, max_value=1.0, value=float(optimization_settings["initial_weight_step"]), step=0.05, format="%.6f", help="Addierter oder abgezogener Betrag je lokalem Gewicht, kein Prozentsatz.", disabled=optimization_blocked)
-            optimization_settings["exploration_candidates"] = second.number_input("Zufällige Gewichtssätze pro Runde", min_value=0, value=int(optimization_settings["exploration_candidates"]), disabled=optimization_blocked)
-            optimization_settings["restart_after_no_improvement"] = first.number_input("Breiter suchen nach N erfolglosen Runden", min_value=1, value=int(optimization_settings["restart_after_no_improvement"]), help="Setzt die Schrittweite zurück. Der bisher beste Gewichtssatz bleibt erhalten.", disabled=optimization_blocked)
-            optimization_settings["stop_after_no_improvement"] = second.number_input("Abbrechen nach N erfolglosen Runden", min_value=1, value=int(optimization_settings["stop_after_no_improvement"]), help="Zählt seit der letzten Verbesserung; ein Neustart setzt diesen Zähler nicht zurück.", disabled=optimization_blocked)
+            optimization_settings["initial_weight_step"] = first.number_input("Anfangsschrittweite", min_value=0.000001, max_value=1.0, value=input_default("step", float(optimization_settings["initial_weight_step"])), step=0.05, format="%.6f", help="Addierter oder abgezogener Betrag je lokalem Gewicht, kein Prozentsatz.", key=input_prefix + "step", disabled=optimization_blocked)
+            optimization_settings["exploration_candidates"] = second.number_input("Zufällige Gewichtssätze pro Runde", min_value=0, value=input_default("candidates", int(optimization_settings["exploration_candidates"])), key=input_prefix + "candidates", disabled=optimization_blocked)
+            optimization_settings["restart_after_no_improvement"] = first.number_input("Breiter suchen nach N erfolglosen Runden", min_value=1, value=input_default("restart", int(optimization_settings["restart_after_no_improvement"])), help="Setzt die Schrittweite zurück. Der bisher beste Gewichtssatz bleibt erhalten.", key=input_prefix + "restart", disabled=optimization_blocked)
+            optimization_settings["stop_after_no_improvement"] = second.number_input("Abbrechen nach N erfolglosen Runden", min_value=1, value=input_default("stop", int(optimization_settings["stop_after_no_improvement"])), help="Zählt seit der letzten Verbesserung; ein Neustart setzt diesen Zähler nicht zurück.", key=input_prefix + "stop", disabled=optimization_blocked)
         with randomness:
-            optimization_seed_text = st.text_input("Optimierungs-Seeds", value=", ".join(map(str, optimization_settings["seeds"])), help="Einzelwerte oder Bereiche, zum Beispiel 1, 2 oder 1-5. Keine zurückgehaltenen Test-Seeds verwenden.", disabled=optimization_blocked)
-            optimization_settings["search_seed"] = st.number_input("Such-Seed für zufällige Gewichtssätze", min_value=0, max_value=2**32 - 1, value=int(optimization_settings["search_seed"]), help="Bestimmt die Zufallsfolge der Gewichtssuche, nicht den Fabrikzufall.", disabled=optimization_blocked)
-        start_optimization = st.form_submit_button("Gewichtsoptimierung starten", type="primary", disabled=optimization_blocked)
+            optimization_seed_text = st.text_input("Optimierungs-Seeds", value=input_default("seeds", ", ".join(map(str, optimization_settings["seeds"]))), help="Einzelwerte oder Bereiche, zum Beispiel 1, 2 oder 1-5. Keine zurückgehaltenen Test-Seeds verwenden.", key=input_prefix + "seeds", disabled=optimization_blocked)
+            optimization_settings["search_seed"] = st.number_input("Such-Seed für zufällige Gewichtssätze", min_value=0, max_value=2**32 - 1, value=input_default("search_seed", int(optimization_settings["search_seed"])), help="Bestimmt die Zufallsfolge der Gewichtssuche, nicht den Fabrikzufall.", key=input_prefix + "search_seed", disabled=optimization_blocked)
+        start_optimization = st.button("Gewichtsoptimierung starten", key="optimization_start_" + selected_model_path.stem, type="primary", disabled=optimization_blocked)
     if start_optimization:
         try:
             optimization_settings["seeds"] = _seed_values(optimization_seed_text)
@@ -991,7 +1022,6 @@ def _streamlit_app():
             st.error(f"Gewichtssuche nicht gestartet: {error}")
         else:
             st.rerun()
-    optimization_workers = int(optimization_settings["max_workers"])
     elapsed_display = st.empty()
 
     if state["running"]:
@@ -1057,18 +1087,7 @@ def _streamlit_app():
     _render_saved_optimization_results(selected_model_path, project_root=root, global_weights=global_weights,
                                        optimization_state=state, blocked=optimization_blocked)
 
-    st.header("3 · Passendes neuronales Netz")
-    trained_model = render_training_stage(selected_model_path, optimization_state=optimization_view,
-                                          cpu_workers=int(optimization_workers), global_weights=global_weights)
-    st.header("5 · Steuerungsvergleich")
-    comparison_report = os.environ.get("SPINEML_COMPARISON_REPORT")
-    report_path = None
-    if comparison_report:
-        report_path = Path(comparison_report)
-    render_control_comparison(report_path,
-                              model_file=selected_model_path, optimization_state=optimization_view,
-                              cpu_workers=int(optimization_workers), trained_model=trained_model,
-                              global_weights=global_weights)
+    render_page_navigation(st, page)
 
 
 if __name__ == "__main__" and st.runtime.exists():

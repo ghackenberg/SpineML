@@ -137,41 +137,52 @@ def _seed_values(text):
 
 def _new_training_form(model_file, st, defaults, blocked):
     settings = dict(defaults)
-    with st.form("training_settings_" + Path(model_file).stem):
+    factory = str(Path(model_file).resolve())
+    factory_hash = hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
+    prefix = "training_form_" + factory_hash + "_"
+
+    def initial_value(key, default):
+        # A restored session value must not compete with an explicit default.
+        return None if prefix + key in st.session_state else default
+
+    # Unlike a form, ordinary inputs send edits before navigation can hide them.
+    # The explicit start button below remains the only training trigger.
+    with st.container():
         basic, learning, reward, seeds = st.tabs(["Grundeinstellungen", "Lernen und Netz", "Belohnung und Grenzen", "Seeds"])
         with basic:
-            name = st.text_input("Name des neuen Modells", value=Path(model_file).stem + "_mc", disabled=blocked)
+            name = st.text_input("Name des neuen Modells", value=initial_value("name", Path(model_file).stem + "_mc"), key=prefix + "name", disabled=blocked)
             first, second = st.columns(2)
-            settings["episodes"] = first.number_input("Trainingsepisoden", min_value=1, value=int(defaults["episodes"]), step=100, disabled=blocked)
-            settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=min(20, os.cpu_count() or 1), value=min(int(defaults["workers"]), os.cpu_count() or 1), help="Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", disabled=blocked)
+            settings["episodes"] = first.number_input("Trainingsepisoden", min_value=1, value=initial_value("episodes", int(defaults["episodes"])), step=100, key=prefix + "episodes", disabled=blocked)
+            settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=min(20, os.cpu_count() or 1), value=initial_value("workers", min(int(defaults["workers"]), os.cpu_count() or 1)), help="Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", key=prefix + "workers", disabled=blocked)
             st.caption("Ein neues Training speichert ein eigenes Modell. Vorhandene Netze bleiben erhalten.")
         with learning:
             first, second = st.columns(2)
-            settings["learning_rate"] = first.number_input("Lernrate", min_value=0.00000001, value=float(defaults["learning_rate"]), step=0.00001, format="%.8f", help="Bestimmt die Stärke der Gewichtsänderungen durch Adam.", disabled=blocked)
-            settings["batch_size"] = second.number_input("Minibatchgröße", min_value=1, value=int(defaults["batch_size"]), help="Entscheidungseinträge pro Gewichtsupdate, nicht Episoden.", disabled=blocked)
-            settings["episodes_per_update"] = first.number_input("Episoden pro Lernphase", min_value=1, value=int(defaults["episodes_per_update"]), disabled=blocked)
-            settings["gamma"] = second.number_input("Gamma", min_value=0.0, max_value=1.0, value=float(defaults["gamma"]), step=0.01, help="1 wertet spätere Belohnungen nicht ab; kleinere Werte schwächen ihren Einfluss pro Entscheidungsschritt.", disabled=blocked)
+            settings["learning_rate"] = first.number_input("Lernrate", min_value=0.00000001, value=initial_value("learning_rate", float(defaults["learning_rate"])), step=0.00001, format="%.8f", help="Bestimmt die Stärke der Gewichtsänderungen durch Adam.", key=prefix + "learning_rate", disabled=blocked)
+            settings["batch_size"] = second.number_input("Minibatchgröße", min_value=1, value=initial_value("batch_size", int(defaults["batch_size"])), help="Entscheidungseinträge pro Gewichtsupdate, nicht Episoden.", key=prefix + "batch_size", disabled=blocked)
+            settings["episodes_per_update"] = first.number_input("Episoden pro Lernphase", min_value=1, value=initial_value("episodes_per_update", int(defaults["episodes_per_update"])), key=prefix + "episodes_per_update", disabled=blocked)
+            settings["gamma"] = second.number_input("Gamma", min_value=0.0, max_value=1.0, value=initial_value("gamma", float(defaults["gamma"])), step=0.01, help="1 wertet spätere Belohnungen nicht ab; kleinere Werte schwächen ihren Einfluss pro Entscheidungsschritt.", key=prefix + "gamma", disabled=blocked)
             baseline_modes = ["past-total-return", "none", "past-episode-mean"]
-            settings["baseline_mode"] = st.selectbox("Lernbaseline", baseline_modes, index=baseline_modes.index(defaults["baseline_mode"]), help="Vergleichswert für das Lernsignal. past-total-return verwendet frühere Episodenreturns; none schaltet die Baseline aus.", disabled=blocked)
+            baseline_index = None if prefix + "baseline_mode" in st.session_state else baseline_modes.index(defaults["baseline_mode"])
+            settings["baseline_mode"] = st.selectbox("Lernbaseline", baseline_modes, index=baseline_index, help="Vergleichswert für das Lernsignal. past-total-return verwendet frühere Episodenreturns; none schaltet die Baseline aus.", key=prefix + "baseline_mode", disabled=blocked)
             first, second = st.columns(2)
-            settings["embedding_dim"] = first.number_input("Merkmale je Tabellenzeile", min_value=1, value=int(defaults["embedding_dim"]), disabled=blocked)
-            settings["hidden_dim"] = second.number_input("Größe des Bewertungsnetzes", min_value=1, value=int(defaults["hidden_dim"]), disabled=blocked)
-            settings["development_every"] = first.number_input("Entwicklungsprüfung alle N Episoden", min_value=1, value=int(defaults["development_every"]), disabled=blocked)
-            settings["checkpoint_every"] = second.number_input("Trainingsstand alle N Lernphasen sichern", min_value=1, value=int(defaults["checkpoint_every"]), disabled=blocked)
+            settings["embedding_dim"] = first.number_input("Merkmale je Tabellenzeile", min_value=1, value=initial_value("embedding_dim", int(defaults["embedding_dim"])), key=prefix + "embedding_dim", disabled=blocked)
+            settings["hidden_dim"] = second.number_input("Größe des Bewertungsnetzes", min_value=1, value=initial_value("hidden_dim", int(defaults["hidden_dim"])), key=prefix + "hidden_dim", disabled=blocked)
+            settings["development_every"] = first.number_input("Entwicklungsprüfung alle N Episoden", min_value=1, value=initial_value("development_every", int(defaults["development_every"])), key=prefix + "development_every", disabled=blocked)
+            settings["checkpoint_every"] = second.number_input("Trainingsstand alle N Lernphasen sichern", min_value=1, value=initial_value("checkpoint_every", int(defaults["checkpoint_every"])), key=prefix + "checkpoint_every", disabled=blocked)
         with reward:
             first, second = st.columns(2)
-            settings["unfinished_job_weight"] = first.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=float(defaults["unfinished_job_weight"]), step=1.0, disabled=blocked)
-            settings["time_limit_penalty"] = second.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=float(defaults["time_limit_penalty"]), step=1.0, disabled=blocked)
+            settings["unfinished_job_weight"] = first.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=initial_value("unfinished_job_weight", float(defaults["unfinished_job_weight"])), step=1.0, key=prefix + "unfinished_job_weight", disabled=blocked)
+            settings["time_limit_penalty"] = second.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=initial_value("time_limit_penalty", float(defaults["time_limit_penalty"])), step=1.0, key=prefix + "time_limit_penalty", disabled=blocked)
             st.caption("Trainingskosten = Produktionskosten + Zuschlag × unfertiger Jobanteil + Zeitlimit-Zuschlag (nur bei Abbruch). Reward = 1 / (1 + Trainingskosten).")
-            settings["mask_wait"] = st.checkbox("Warten sperren, wenn eine andere gültige Aktion möglich ist", value=bool(defaults["mask_wait"]), disabled=blocked)
-            settings["limit_safety_factor"] = st.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=float(defaults["limit_safety_factor"]), step=0.25, help="Die längste vollständige Referenzsimulation wird mit diesem Faktor multipliziert.", disabled=blocked)
+            settings["mask_wait"] = st.checkbox("Warten sperren, wenn eine andere gültige Aktion möglich ist", value=initial_value("mask_wait", bool(defaults["mask_wait"])), key=prefix + "mask_wait", disabled=blocked)
+            settings["limit_safety_factor"] = st.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=initial_value("limit_safety_factor", float(defaults["limit_safety_factor"])), step=0.25, help="Die längste vollständige Referenzsimulation wird mit diesem Faktor multipliziert.", key=prefix + "limit_safety_factor", disabled=blocked)
         with seeds:
-            settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=int(defaults["seed"]), disabled=blocked)
+            settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=initial_value("seed", int(defaults["seed"])), key=prefix + "seed", disabled=blocked)
             seed_text = {}
             for key, label in (("train_seeds", "Trainings-Seeds"), ("baseline_seeds", "Heuristik-Seeds für Referenzen und Zeitgrenze"), ("development_seeds", "Entwicklungs-Seeds für Zwischenprüfungen"), ("evaluation_seeds", "Zurückgehaltene Test-Seeds für den Endvergleich")):
-                seed_text[key] = st.text_input(label, value=", ".join(map(str, defaults[key])), help="Einzelwerte oder Bereiche, zum Beispiel 1-30 oder 41, 42.", disabled=blocked)
+                seed_text[key] = st.text_input(label, value=initial_value(key, ", ".join(map(str, defaults[key]))), help="Einzelwerte oder Bereiche, zum Beispiel 1-30 oder 41, 42.", key=prefix + key, disabled=blocked)
             st.caption("Die vier Simulations-Seed-Gruppen müssen getrennt bleiben. Der Trainings-Seed steuert dagegen den Zufall des Lernprogramms.")
-        start = st.form_submit_button("Neues Netz trainieren", type="primary", disabled=blocked)
+        start = st.button("Neues Netz trainieren", key="training_start_" + factory_hash, type="primary", disabled=blocked)
     if not start:
         return None
     try:
@@ -376,6 +387,15 @@ def _result_archive_actions(st, kind, model_file, selected=None, *, protected=Fa
                     if selection_key in st.session_state:
                         st.session_state[selection_key] = [value for value in st.session_state[selection_key]
                                                            if str(Path(value).absolute()) != selected]
+                    # Die Vergleichsseite kann gerade ausgeblendet sein. Auch
+                    # ihre gemerkte Auswahl darf das gelöschte Netz nicht behalten.
+                    book_inputs = dict(st.session_state.get("_book_page_inputs") or {})
+                    comparison_inputs = dict(book_inputs.get(3) or {})
+                    if selection_key in comparison_inputs:
+                        comparison_inputs[selection_key] = [value for value in comparison_inputs[selection_key]
+                                                            if str(Path(value).absolute()) != selected]
+                        book_inputs[3] = comparison_inputs
+                        st.session_state["_book_page_inputs"] = book_inputs
                 else:
                     view_key = "comparison_archive_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
                     st.session_state[view_key] = {"path": None}
@@ -531,7 +551,11 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
         st.info("Eine Berechnung läuft oder ihr Prozessstatus ist unklar. Neue Trainingsstarts sind gesperrt.")
     if models:
         st.success(f"{len(models)} passendes fertiges Netz vorhanden." if len(models) == 1 else f"{len(models)} passende fertige Netze vorhanden.")
-    action = st.radio("Trainingsaufgabe", ["Neues Netz trainieren", "Training fortsetzen"], horizontal=True)
+    factory = str(Path(model_file).resolve())
+    choice_prefix = "training_choice_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16] + "_"
+    task_index = None if choice_prefix + "task" in st.session_state else 0
+    action = st.radio("Trainingsaufgabe", ["Neues Netz trainieren", "Training fortsetzen"],
+                      index=task_index, key=choice_prefix + "task", horizontal=True)
     if action == "Neues Netz trainieren":
         defaults = training_controller.default_training_settings()
         request = _new_training_form(model_file, st, defaults, blocked)
@@ -551,10 +575,15 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
         resumable = [job for job in matching if job.get("resumable")]
         if resumable:
             by_directory = {job["directory"]: job for job in resumable}
+            directory_key = choice_prefix + "rundirectory"
+            if directory_key in st.session_state and st.session_state[directory_key] not in by_directory:
+                del st.session_state[directory_key]
             def resume_label(directory):
                 job = by_directory[directory]
                 return f"{Path(job['output_dir']).name} · {job['episodes']} / {job['total_episodes']} Episoden"
-            directory = st.selectbox("Unterbrochenes Training", list(by_directory), format_func=resume_label)
+            directory = st.selectbox("Unterbrochenes Training", list(by_directory),
+                                     index=None if directory_key in st.session_state else 0,
+                                     key=directory_key, format_func=resume_label)
             st.caption("Fortsetzen übernimmt Gewichte, Optimierer, Lernbaseline, Einstellungen und gesicherten Episodenstand.")
             if st.button("Training fortsetzen", key="training_resume", type="primary", disabled=blocked):
                 try:
@@ -1032,7 +1061,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
     optimization_running = bool(optimization_state and optimization_state.get("running"))
     cpu_workers = st.number_input("CPU-Worker im Steuerungsvergleich", min_value=1,
                                  max_value=min(20, os.cpu_count() or 1),
-                                 value=min(max(1, int(cpu_workers)), 20, os.cpu_count() or 1),
+                                 value=None if "comparison_cpu_workers" in st.session_state else min(max(1, int(cpu_workers)), 20, os.cpu_count() or 1),
                                  key="comparison_cpu_workers",
                                  disabled=bool(blocked) or bool(trainings) or optimization_running)
     selection = selection or {}

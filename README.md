@@ -201,11 +201,24 @@ einer eigenen Fabrikdatei angeben. Hier wird kein Netz trainiert.
 ```
 
 Der Starter öffnet die gemeinsame Oberfläche unter `http://127.0.0.1:8501`.
-Im Browser zuerst die Fabrik auswählen. Danach können Heuristikoptimierung
-und Netztraining in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
+Im Browser zuerst die Fabrik auswählen. Die Oberfläche startet auf Buchseite 1
+und verteilt die bestehenden Bereiche auf drei Seiten:
+
+- **Seite 1:** **„1 · Heuristische Optimierung“** und **„2 · Optimierungsergebnisse“**.
+- **Seite 2:** **„3 · Passendes neuronales Netz“** und **„4 · Trainingsergebnisse“**.
+- **Seite 3:** **„5 · Steuerungsvergleich“** einschließlich gespeicherter Berichte.
+
+Unten wechseln die Zurück-/Weiter-Pfeile die Seite; ein Zähler zeigt die aktuelle
+Seite. Von Seite 3 führt Weiter wieder zu Seite 1. Fabrikauswahl und Status bleiben
+auf allen Seiten sichtbar. Eingaben und laufende Rechenaufträge bleiben beim
+Seitenwechsel erhalten; das Blättern startet keinen Auftrag.
+
+Heuristikoptimierung
+und Netztraining können in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
 Ein passendes fertiges Netz oder passende gespeicherte Heuristikgewichte
 stehen für die Auswahl im Steuerungsvergleich bereit. Dort können mehrere
-Heuristik-Ergebnisse und Netze gemeinsam verglichen werden.
+Heuristik-Ergebnisse und Netze gemeinsam verglichen werden. Berechnungen starten
+erst über den jeweiligen roten Startknopf.
 
 Das Terminal und für lange Läufe den Web-Tab offen lassen.
 Das Schließen des letzten verbundenen SpineML-Tabs beendet nach etwa acht Sekunden
@@ -4847,15 +4860,15 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 1. **Fabrik auswählen**, zum Beispiel Example 5.
 
-2. **Heuristik optimieren:** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
+2. **Heuristik optimieren (Seite 1):** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
 
-3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
+3. **Netz verwenden oder trainieren (Seite 2):** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Trainingsergebnisse ansehen:** Unter **„4 · Trainingsergebnisse“** wird die Tabellenzeile eines gespeicherten Trainingslaufs per Häkchen ausgewählt. Dort stehen Fortschritt, Lernkurven und Entwicklungsprüfungen. Das Ansehen startet kein Training.
+4. **Trainingsergebnisse ansehen (Seite 2):** Unter **„4 · Trainingsergebnisse“** wird die Tabellenzeile eines gespeicherten Trainingslaufs per Häkchen ausgewählt. Dort stehen Fortschritt, Lernkurven und Entwicklungsprüfungen. Das Ansehen startet kein Training.
 
-5. **Steuerungen vergleichen:** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile.
+5. **Steuerungen vergleichen (Seite 3):** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile. Gespeicherte Vergleichsberichte stehen auf derselben Seite.
 
-Oberhalb dieser Bereiche zeigt die Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
+Oberhalb der jeweiligen Buchseite zeigt die gemeinsame Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
 
 Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
 

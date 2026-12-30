@@ -4255,7 +4255,7 @@ Die folgenden Seed-Werte sind die **Vorgaben des Trainingsformulars**, keine fes
    **Die Prüfung macht das Netz nicht besser – sie zeigt uns, ob das bisherige
    Lernen etwas gebracht hat.**
 
-   Dafür werden echte Salabim-Prüfläufe mit einem eingefrorenen Netzstand ausgeführt. Die Ergebnisse werden gespeichert und unter **„Trainingsverlauf anzeigen“** dargestellt: als Kostenkurven je Entwicklungs-Seed und als Tabelle einschließlich Zeitlimit-Abbrüchen. Die dargestellten Kurven verwenden die deterministische Auswahl; zusätzlich werden stochastische Prüfberichte gespeichert.
+   Dafür werden echte Salabim-Prüfläufe mit einem eingefrorenen Netzstand ausgeführt. Die Ergebnisse werden gespeichert und nach Auswahl des Trainings per Häkchen unter **„4 · Trainingsergebnisse“** dargestellt: als Kostenkurven je Entwicklungs-Seed und als Tabelle einschließlich Zeitlimit-Abbrüchen. Die dargestellten Kurven verwenden die deterministische Auswahl; zusätzlich werden stochastische Prüfberichte gespeichert.
 
    Aus diesen Prüfungen wird **nicht gelernt**. Sie ändern weder automatisch die Lernrate noch die Netzgewichte und wählen auch nicht automatisch den besten Zwischenstand aus. Danach lernt das Netz mit den Trainings-Seeds weiter, bis das eingestellte Episodenziel erreicht ist. Das Prüfintervall ist einstellbar; geprüft wird an der nächsten vollständigen Lernphase und am Trainingsende.
 
@@ -4851,7 +4851,7 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Trainingsergebnisse ansehen:** Unter **„4 · Trainingsergebnisse“** wird ein gespeicherter Trainingslauf ausgewählt. Dort stehen Fortschritt, Lernkurven und Entwicklungsprüfungen. Das Ansehen startet kein Training.
+4. **Trainingsergebnisse ansehen:** Unter **„4 · Trainingsergebnisse“** wird die Tabellenzeile eines gespeicherten Trainingslaufs per Häkchen ausgewählt. Dort stehen Fortschritt, Lernkurven und Entwicklungsprüfungen. Das Ansehen startet kein Training.
 
 5. **Steuerungen vergleichen:** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile.
 
@@ -4897,7 +4897,7 @@ Zum Beispiel:
 
    Der zugehörige Webauftrag wird unter `rl_runs/training_jobs/` gespeichert. Diese Status- und Startdaten bleiben für die Wiederaufnahme über die Oberfläche erhalten; die Netzdateien liegen im Modellordner.
 
-4. **Fortschritt beobachten:** Im Bereich **„4 · Trainingsergebnisse“** wird unter **„Trainingsverlauf anzeigen“** der gewünschte Lauf ausgewählt. Angezeigt werden gesicherte gelernte Episoden, verbleibende Episoden und reale Laufzeit. Dazu gehören:
+4. **Fortschritt beobachten:** Im Bereich **„4 · Trainingsergebnisse“** zeigt eine Tabelle die gespeicherten Trainings. Jede Zeile enthält Training, Status (**„Abgeschlossen“** oder **„Zwischenstand“**), gesicherte Episoden im Verhältnis zum Episodenziel, Zustand (**„Läuft“**, **„Pausiert“**, **„Fehlgeschlagen“** oder **„ungeklärt“**) und reale Laufzeit. **„Abgeschlossen“** setzt einen nachweislich erfolgreich beendeten Lauf voraus; das erreichte Episodenziel allein genügt nicht. Das Häkchen einer Zeile zeigt die zugehörigen Details und Graphen; wird es entfernt, wird nur die Anzeige geleert, nicht die gespeicherten Dateien. Dazu gehören:
 
    - **Trainingsreward:** Einzelwerte und gleitender Mittelwert über bis zu 20 Episoden.
    - **Produktionskosten:** Werte der regulär beendeten Episoden; Zeitlimit-Abbrüche werden gesondert gezählt.
@@ -4906,13 +4906,13 @@ Zum Beispiel:
 
    Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Vergleich starten“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
 
-5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Direkt beim ausgewählten unvollständigen, fortsetzbaren Trainingsergebnis steht **„Training fortsetzen“**; bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Der Knopf übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
+5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Direkt bei der per Häkchen ausgewählten Tabellenzeile eines unvollständigen, fortsetzbaren Trainings steht **„Training fortsetzen“**; bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Der Knopf übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
 
    **Noch keine Sicherung vorhanden:** Ein vor der ersten Lernphase gescheiterter Lauf mit `0` gesicherten Episoden kann nicht an einem Lernstand weiterlernen. Dafür gibt es **„Training erneut starten“**: Die gespeicherten Lernparameter werden für einen neuen unabhängigen Lauf mit der aktuellen Produktionsbewertung übernommen. Der alte Ordner bleibt erhalten. Das ist kein Fortsetzen bereits gelernter Episoden.
 
 6. **Modelle für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeicherte Netze für den Steuerungsvergleich“**. Frühere fertige Netze bleiben erhalten. Ein einzelnes Netz oder mehrere Netze können gemeinsam ausgewählt werden; jedes erhält im Ergebnis eine eigene Zeile.
 
-**Trainingsergebnisse löschen oder wiederherstellen:** Im Bereich **„4 · Trainingsergebnisse“** zuerst den Lauf auswählen, dann **„Training löschen“** und **„Löschen bestätigen“** anklicken. Netz, Trainingssicherungen, Lernprotokolle und der zugehörige Webauftrag werden gemeinsam nach `rl_runs/training_archive/` verschoben. Das Netz verschwindet damit auch aus der Auswahl für neue Vergleiche. Bereits gespeicherte Vergleichsberichte bleiben erhalten.
+**Trainingsergebnisse löschen oder wiederherstellen:** Im Bereich **„4 · Trainingsergebnisse“** zuerst die Tabellenzeile des Laufs per Häkchen auswählen, dann **„Training löschen“** und **„Löschen bestätigen“** anklicken. Netz, Trainingssicherungen, Lernprotokolle und der zugehörige Webauftrag werden gemeinsam nach `rl_runs/training_archive/` verschoben. Das Netz verschwindet damit auch aus der Auswahl für neue Vergleiche. Bereits gespeicherte Vergleichsberichte bleiben erhalten.
 
 Unter **„Gelöschtes Training“** zuerst den gewünschten archivierten Lauf auswählen. Erst danach wird **„Löschen rückgängig machen“** aktiv und stellt genau dessen Dateien an den ursprünglichen Speicherorten wieder her. Das funktioniert auch nach einem Neustart der Oberfläche und startet kein Training. Vorhandene Dateien werden nicht überschrieben; laufende oder ungeklärte Aufträge bleiben geschützt.
 
@@ -5355,7 +5355,7 @@ Die erste Sammlung enthielt `945` Entscheidungseinträge und verwendete zunächs
 
 1. **Alten Trainer beenden.** Seine Worker dürfen nicht mehr laufen.
 2. **Den gesamten Laufordner behalten.** `manifest.json` und `training_checkpoint.pt` müssen zum selben Lauf gehören. Bei Webtrainings werden auch `episodes.jsonl` und `collections.jsonl` benötigt.
-3. **Im Bereich „4 · Trainingsergebnisse“ den Lauf auswählen und „Training fortsetzen“ anklicken.** Alternativ bleibt die gleichnamige Trainingsaufgabe im Einstellungsbereich verfügbar. Ein interner CLI-Lauf kann mit `--resume` weiterlernen. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
+3. **Im Bereich „4 · Trainingsergebnisse“ die Tabellenzeile des Laufs per Häkchen auswählen und „Training fortsetzen“ anklicken.** Bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Alternativ bleibt die gleichnamige Trainingsaufgabe im Einstellungsbereich verfügbar. Ein interner CLI-Lauf kann mit `--resume` weiterlernen. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume trained_models/monte-carlo/mein_lauf --model sources/simulationexamples/example_5.py
@@ -5379,7 +5379,7 @@ In diesem Beispiel fehlen noch 962 Episoden; es werden nicht weitere 1.000 angeh
 - **Vollständiger Checkpoint:** Ältere Läufe ohne diese Sicherung können nicht zuverlässig fortgesetzt werden.
 - **Unveränderter Webauftrag:** Die Oberfläche prüft Fabrik und Quellcode gegen den gespeicherten Startplan. Abweichungen werden als Fehler gemeldet, statt unbemerkt mit einem anderen Programmstand weiterzulernen.
 
-Im direkt gestarteten internen Trainer bewirkt `Strg+C` den Rückgriff auf den letzten vollständig gesicherten Lernstand und versucht, diesen auch als `model.pt` zu exportieren. Für die Wiederaufnahme zählt `training_checkpoint.pt`. Im Webbetrieb ist stattdessen **„Training sicher stoppen“** vorgesehen. Nach einem Rechnerneustart wird der Lauf erneut unter **„Training fortsetzen“** ausgewählt.
+Im direkt gestarteten internen Trainer bewirkt `Strg+C` den Rückgriff auf den letzten vollständig gesicherten Lernstand und versucht, diesen auch als `model.pt` zu exportieren. Für die Wiederaufnahme zählt `training_checkpoint.pt`. Im Webbetrieb ist stattdessen **„Training sicher stoppen“** vorgesehen. Nach einem Rechnerneustart wird die Tabellenzeile des Laufs erneut unter **„4 · Trainingsergebnisse“** per Häkchen ausgewählt und **„Training fortsetzen“** angeklickt.
 
 Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur für den neuen Aufruf (`timing_scope=current_invocation`). Die Webauftragsanzeige führt die reale Laufzeit der bisherigen Aufrufe zusammen.
 
@@ -5597,7 +5597,7 @@ Die Entwicklungs-Seeds **41 und 42** wurden bereits an Zwischenständen während
 
 Die Einzelwerte stehen in den Berichten mit [deterministischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json) und [stochastischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_stochastic.json).
 
-Im Modellordner liegen außerdem die Entwicklungsberichte der früheren Zwischenstände. Die Oberfläche stellt deren deterministische Ergebnisse unter **„Trainingsverlauf anzeigen“** dar. Die Ergebnisse des abschließenden Testvergleichs erscheinen dagegen im Bereich **„Steuerungsvergleich“**, nachdem dieser ausdrücklich gestartet wurde.
+Im Modellordner liegen außerdem die Entwicklungsberichte der früheren Zwischenstände. Die Oberfläche stellt deren deterministische Ergebnisse nach Auswahl des Trainings per Häkchen unter **„4 · Trainingsergebnisse“** dar. Die Ergebnisse des abschließenden Testvergleichs erscheinen dagegen im Bereich **„Steuerungsvergleich“**, nachdem dieser ausdrücklich gestartet wurde.
 
 **Diese Ergebnisse stammen aus Entwicklungsprüfungen, nicht aus dem abschließenden Vergleich auf den Test-Seeds.** Außerdem war die Wartemaske aktiv. Die Werte zeigen deshalb die Leistung von Netz und Maske gemeinsam. „24 Jobs beendet“ bedeutet nicht, dass alle Produkte intakt waren; Ausschuss und Herabstufungen werden in den Produktionskosten berücksichtigt.
 

@@ -433,6 +433,76 @@ def _training_resume_controls(st, selected, model_file, *, blocked=False):
             st.rerun()
 
 
+def _training_result_row(output_dir, job):
+    """Ein Episodenziel allein ist noch kein bestätigter Trainingsabschluss."""
+    if job is not None:
+        episodes = job.get("episodes_safe", job.get("episodes"))
+        total = job.get("total_episodes")
+        state = job.get("status")
+        finished = state == "finished" and not job.get("blocks_start")
+        elapsed = job.get("elapsed_seconds")
+    else:
+        # Diese Ordner stammen ausschließlich aus der geprüften Modellliste.
+        try:
+            path = Path(output_dir)
+            report = json.loads((path / "training_report.json").read_text(encoding="utf-8-sig"))
+            manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8-sig"))
+            episodes = report.get("episodes")
+            total = manifest.get("requested_episodes", report.get("requested_episodes"))
+            finished = (report.get("status") == "finished" and type(episodes) is int
+                        and type(total) is int and total > 0 and episodes >= total)
+            state = "finished" if finished else "unverified"
+            elapsed = report.get("total_elapsed_seconds", report.get("elapsed_seconds"))
+        except (OSError, ValueError, TypeError, AttributeError):
+            episodes, total, elapsed, state, finished = None, None, None, "unverified", False
+    labels = {"finished": "Fertig", "starting": "Vorbereitung", "running": "Läuft", "active": "Läuft",
+              "stopping": "Wird pausiert", "paused": "Pausiert", "interrupted": "Unterbrochen",
+              "failed": "Fehlgeschlagen", "unverified": "Prozessstatus ungeklärt", "cleanup_uncertain": "Bereinigung ungeklärt"}
+    minutes = None
+    if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and math.isfinite(elapsed) and elapsed >= 0:
+        minutes = elapsed / 60
+    return {"Training": Path(output_dir).name, "Status": "Abgeschlossen" if finished else "Zwischenstand",
+            "Gesicherte Episoden": episodes, "Episodenziel": total,
+            "Zustand": labels.get(state, "Ungeklärt"),
+            "Laufzeit (min)": minutes}
+
+
+def _training_result_selection(st, model_file, history):
+    """Nur eine angehakte Tabellenzeile öffnet die Trainingsdetails."""
+    import pandas as pd
+
+    factory = str(Path(model_file).resolve())
+    view_key = "training_results_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
+    view = dict(st.session_state.get(view_key) or {})
+    pending_key = "training_results_selection_" + factory
+    if pending_key in st.session_state:
+        pending = st.session_state.pop(pending_key)
+        view = {"path": pending if pending in history else None, "generation": view.get("generation", 0) + 1}
+    paths = list(history)
+    if not paths:
+        view["path"] = None
+        st.session_state[view_key] = view
+        st.info("Für diese Fabrik sind noch keine Trainingsergebnisse gespeichert.")
+        return None
+    rows = [_training_result_row(path, history[path]) for path in paths]
+    identity = factory + "\0" + "\0".join(paths) + "\0" + str(view.get("generation", 0))
+    key = "training_results_table_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    defaults = [index for index, path in enumerate(paths) if path == view.get("path")]
+    selection = st.dataframe(pd.DataFrame(rows).style.format(
+        {"Gesicherte Episoden": "{:.0f}", "Episodenziel": "{:.0f}", "Laufzeit (min)": "{:.2f}"}, na_rep="—"),
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=key,
+        selection_default={"selection": {"rows": defaults}})
+    st.caption("Häkchen setzen: Trainingsdetails anzeigen. Häkchen entfernen: Anzeige leeren. Gespeicherte Dateien bleiben erhalten.")
+    selected = None
+    if selection.selection.rows:
+        index = selection.selection.rows[0]
+        if type(index) is int and 0 <= index < len(paths):
+            selected = paths[index]
+    view["path"] = selected
+    st.session_state[view_key] = view
+    return selected
+
+
 def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2, global_weights=None):
     """Neue Läufe und Fortsetzungen starten ausschließlich per Klick."""
     import streamlit as st
@@ -475,7 +545,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                 st.error(f"Training nicht gestartet: {error}")
             else:
                 st.session_state["training_stage_job_directory"] = launched["directory"]
-                st.session_state.pop("training_history_" + Path(model_file).stem, None)
+                st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
                 st.rerun()
     else:
         resumable = [job for job in matching if job.get("resumable")]
@@ -493,48 +563,50 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                     st.error(f"Training nicht fortgesetzt: {error}")
                 else:
                     st.session_state["training_stage_job_directory"] = launched["directory"]
-                    st.session_state.pop("training_history_" + Path(model_file).stem, None)
+                    st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
                     st.rerun()
         else:
             st.info("Kein unterbrochenes Training mit fortsetzbarem Trainingsstand für diese Fabrik vorhanden.")
     st.header("4 · Trainingsergebnisse")
-    history = {job["output_dir"]: job for job in matching if job.get("output_dir")}
-    for path in models:
-        history.setdefault(str(path), None)
-    history_key = "training_history_" + Path(model_file).stem
-    pending_key = "training_results_selection_" + str(Path(model_file).resolve())
-    if pending_key in st.session_state:
-        pending = st.session_state.pop(pending_key)
-        st.session_state.pop(history_key, None)
-        if pending in history:
-            st.session_state[history_key] = pending
-    if st.session_state.get(history_key) not in history:
-        st.session_state.pop(history_key, None)
-    if history:
-        def history_label(value):
-            return Path(value).name
-        selected = st.selectbox("Trainingsverlauf anzeigen", list(history), format_func=history_label,
-                                key=history_key)
+    @st.fragment(run_every=5)
+    def training_results():
+        try:
+            current_jobs = training_controller.training_jobs(project_root=root)
+            current_models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
+            current_blocked = any(job.get("blocks_start") for job in current_jobs)
+            current_blocked = current_blocked or bool(optimization_state and optimization_state.get("running"))
+            current_blocked = current_blocked or any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Die Trainingsergebnisse sind nicht lesbar: {error}")
+            return
+        if current_blocked != blocked:
+            st.rerun()
+        history = {}
+        for job in current_jobs:
+            if (job.get("output_dir") and job.get("model_file")
+                    and Path(job["model_file"]).resolve() == Path(model_file).resolve()
+                    and (not job.get("model_sha256") or model_file_matches(model_file, job["model_sha256"]))):
+                history[job["output_dir"]] = job
+        for path in current_models:
+            history.setdefault(str(path), None)
+        selected = _training_result_selection(st, model_file, history)
+        if selected is not None:
+            _training_resume_controls(st, selected, model_file, blocked=current_blocked)
+        _result_archive_actions(st, "training", model_file, selected, protected=current_blocked)
+        if selected is None:
+            return
         job = history[selected]
-        _training_resume_controls(st, selected, model_file, blocked=blocked)
-        _result_archive_actions(st, "training", model_file, selected, protected=blocked)
-        refresh = 5 if job and job.get("blocks_start") else None
-        @st.fragment(run_every=refresh)
-        def progress():
-            if job:
-                _render_training_progress(job["directory"], st)
-            else:
-                try:
-                    report = json.loads((Path(selected) / "training_report.json").read_text(encoding="utf-8-sig"))
-                    completed = report.get("episodes", 0)
-                except (OSError, ValueError, TypeError):
-                    completed = 0
-                st.caption(f"Gespeichertes Training: {completed} gelernte Episoden.")
-                _render_training_charts(selected, st, completed)
-        progress()
-    else:
-        st.info("Für diese Fabrik sind noch keine Trainingsergebnisse gespeichert.")
-        _result_archive_actions(st, "training", model_file, protected=blocked)
+        if job is not None:
+            _render_training_progress(job["directory"], st)
+        else:
+            try:
+                report = json.loads((Path(selected) / "training_report.json").read_text(encoding="utf-8-sig"))
+                completed = report.get("episodes", 0)
+            except (OSError, ValueError, TypeError):
+                completed = 0
+            st.caption(f"Gespeichertes Training: {completed} gelernte Episoden.")
+            _render_training_charts(selected, st, completed)
+    training_results()
     if models:
         return models[0]
     return None

@@ -23,10 +23,8 @@ if str(SOURCES) not in sys.path:
 
 
 def _read_json(path):
-    value = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not isinstance(value, dict):
-        raise ValueError("Erwartet wird ein JSON-Dictionary.")
-    return value
+    from apps._internal.visualization.visualization_io import read_json
+    return read_json(path)
 
 
 def _enter_owned_job(plan):
@@ -93,14 +91,21 @@ class ActionProgress:
         now = time.monotonic()
         if not force and now - self.last_write < 0.25:
             return
-        from apps._internal.comparison.comparison_jobs import _atomic_json
+        from apps._internal.visualization.visualization_io import write_json, is_temporary_error
 
         self.details.update(extra)
         value = {"status": status, "simulation_time_hours": self.simulation_time_hours,
                  "decision_count": self.decision_count,
                  "selected_action_count": self.selected_action_count,
                  "recent_actions": list(self.recent_actions), "scene": self.scene, **self.details}
-        _atomic_json(self.directory / "progress.json", _plain(value))
+        try:
+            write_json(self.directory / "progress.json", _plain(value), retry_seconds=2.0 if force else 0.05)
+        except OSError as error:
+            # Ein gesperrtes Live-Bild darf die Fabriksimulation nicht beenden.
+            # Abschlussdaten bleiben dagegen verpflichtend und werden erneut versucht.
+            if not force and is_temporary_error(error):
+                return
+            raise
         self.last_write = now
 
     def record(self, observation, decision):
@@ -218,7 +223,7 @@ def run_simulation(plan, progress, *, animate=False):
             now = float(env.now())
             progress.simulation_time_hours = now
             progress.scene = scene.snapshot(now)
-            progress.write(force=True)
+            progress.write()
             if outcome is None and time_limit is not None and now >= time_limit:
                 outcome = "time_limit"
             # Keine zusätzliche Simulationszeit während des Wartens erfinden.
@@ -241,7 +246,10 @@ def run_simulation(plan, progress, *, animate=False):
         progress.simulation_time_hours = float(env.now())
         progress.scene = scene.snapshot(float(env.now()))
         metrics = SimulationRunner(layout, scenario).collect_global_metrics(sim_layout, sim_scenario, env.now())
-        progress.write(status="failed", force=True, outcome="failed", metrics=asdict(metrics))
+        try:
+            progress.write(status="failed", force=True, outcome="failed", metrics=asdict(metrics))
+        except OSError as error:
+            print(f"Fehlerbericht konnte nicht gespeichert werden: {error}", file=sys.stderr, flush=True)
         raise
 
 
@@ -265,7 +273,10 @@ def main(argv=None):
     except Exception as error:
         message = f"{type(error).__name__}: {error}"
         if progress is not None:
-            progress.write(status="failed", force=True, outcome="failed", error=message)
+            try:
+                progress.write(status="failed", force=True, outcome="failed", error=message)
+            except OSError as write_error:
+                print(f"Fehlerbericht konnte nicht gespeichert werden: {write_error}", file=sys.stderr, flush=True)
         print(message, file=sys.stderr, flush=True)
         return 1
 

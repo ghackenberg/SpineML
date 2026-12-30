@@ -7,6 +7,16 @@ from . import visual_simulation_jobs as jobs
 from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
 
+def _refresh_after_end(st, directory, job):
+    """Auch ein sehr früh beendeter Start muss die äußeren Knöpfe auffrischen."""
+    key = "visualization_last_active_" + str(directory)
+    previous = st.session_state.get(key)
+    active = bool(job.get("blocks_start"))
+    st.session_state[key] = active
+    if previous is not False and not active:
+        st.rerun()
+
+
 def _last_visualization(model_file, root):
     """Nur gespeicherte Anzeigen lesen, keine Simulation starten."""
     folders = sorted((root / "rl_runs/visualization").glob("*/execution.json"),
@@ -98,7 +108,7 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
             st.session_state[view_key] = job["directory"]
             st.rerun()
     if locked:
-        st.info("Ein Rechenauftrag ist aktiv oder sein Prozessstatus ist ungeklärt. Ein weiterer Start ist gesperrt.")
+        st.info("Der Start ist gesperrt, solange oben in der Statuszeile ein Auftrag als aktiv oder ungeklärt angezeigt wird.")
     if view_key not in st.session_state:
         st.session_state[view_key] = _last_visualization(model_file, root)
         for job in active:
@@ -119,6 +129,7 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             st.warning(f"Simulationsstatus nicht lesbar: {error}")
             return
+        _refresh_after_end(st, directory, job)
         if not model_file_matches(model_file, job.get("model_sha256")):
             st.info("Die gespeicherte Anzeige gehört zu einem anderen Stand der Fabrikdatei. Eine neue Simulation kann gestartet werden.")
             return
@@ -130,20 +141,24 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
         st.write(job.get("label", "Simulation") + " · " + labels.get(status, "Status ungeklärt"))
         if job.get("blocks_start") and progress.get("phase"):
             st.caption(progress["phase"])
+        if job.get("error"):
+            message = str(job["error"])
+            if status == "failed" and ("PermissionError" in message or "WinError 5" in message):
+                st.error("Windows hat den Zugriff auf eine Fortschrittsdatei verweigert. Dieser Lauf ist beendet. "
+                         "Sobald kein anderer Auftrag läuft, kann die Simulation erneut gestartet werden.")
+            else:
+                st.error(message)
         simulated_time = progress.get("simulation_time_hours")
         st.metric("Simulationszeit (h)", f"{simulated_time:.2f}" if isinstance(simulated_time, (int, float)) else "—")
-        render_browser_scene(st, progress.get("scene"), key="visualization_scene_" + Path(directory).name)
-        st.caption("Schematische 3D-Ansicht aus den tatsächlichen Fabrikzuständen. Drehen und Zoomen verändern nur die Kamera.")
-        if job.get("error"):
-            st.error(str(job["error"]))
+        if status == "failed" and not progress.get("scene"):
+            st.caption("Für diesen fehlgeschlagenen Lauf ist keine Fabrikansicht vorhanden.")
+        else:
+            render_browser_scene(st, progress.get("scene"), key="visualization_scene_" + Path(directory).name)
+            st.caption("Schematische 3D-Ansicht aus den tatsächlichen Fabrikzuständen. Drehen und Zoomen verändern nur die Kamera.")
         if progress.get("outcome") in ("stopped", "time_limit", "interrupted", "window_closed"):
             st.warning("Der Lauf ist unvollständig. Gespeichert werden nur die bisherigen Teilkennzahlen.")
         elif progress.get("outcome") == "completed":
             st.success("Der Produktionslauf ist abgeschlossen. Die Kennzahlen stehen unten.")
-        previous = st.session_state.get("visualization_last_active_" + str(directory))
-        st.session_state["visualization_last_active_" + str(directory)] = bool(job.get("blocks_start"))
-        if previous is True and not job.get("blocks_start"):
-            st.rerun()
 
     @st.fragment(run_every=2)
     def saved_results():

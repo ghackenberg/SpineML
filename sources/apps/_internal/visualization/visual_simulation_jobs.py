@@ -22,15 +22,13 @@ _TERMINAL = {"finished", "stopped", "failed"}
 
 
 def _read_json(path):
-    value = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not isinstance(value, dict):
-        raise ValueError("Die Visualisierungsdatei muss ein Dictionary enthalten.")
-    return value
+    from .visualization_io import read_json
+    return read_json(path)
 
 
 def _write_json(path, value):
-    from apps._internal.comparison.comparison_jobs import _atomic_json
-    _atomic_json(Path(path), value)
+    from .visualization_io import write_json
+    write_json(path, value)
 
 
 def _directory(value, root):
@@ -130,6 +128,12 @@ def _log_tail(directory):
         return ""
 
 
+def _last_log_error(tail):
+    errors = [line.strip() for line in tail.splitlines()
+              if line.startswith(("PermissionError:", "RuntimeError:", "ValueError:", "OSError:", "TimeoutError:"))]
+    return errors[-1] if errors else None
+
+
 def read_visualization(directory, *, project_root=None):
     root = Path(project_root or PROJECT_ROOT).resolve()
     directory = _directory(directory, root)
@@ -160,6 +164,8 @@ def read_visualization(directory, *, project_root=None):
         except (ValueError, TypeError):
             pass
     value["log_tail"] = _log_tail(directory)
+    if value.get("status") == "failed" and value.get("error") in (None, "Die Visualisierung wurde ohne vollständigen Abschluss beendet."):
+        value["error"] = _last_log_error(value["log_tail"]) or value.get("error")
     if progress.get("error") and not value.get("error"):
         value["error"] = progress["error"]
     return value
@@ -222,7 +228,8 @@ def _monitor(directory, entry):
                 else:
                     value["status"] = "finished" if complete else "failed"
                 if not complete and not stopped:
-                    value["error"] = progress.get("error") or "Die Visualisierung wurde ohne vollständigen Abschluss beendet."
+                    value["error"] = progress.get("error") or (_last_log_error(_log_tail(directory)) or
+                                         "Die Visualisierung wurde ohne vollständigen Abschluss beendet.")
             _write_json(directory / "execution.json", value)
             if error is None:
                 _REGISTRY.pop(str(directory), None)

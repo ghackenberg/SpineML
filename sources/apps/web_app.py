@@ -1010,6 +1010,8 @@ def _streamlit_app():
     if description:
         st.caption(description)
 
+    rendered_busy = (bool(state.get("running") or optimization_busy), training_busy, comparison_busy, visualization_busy)
+
     @st.fragment(run_every=5)
     def workflow_status():
         try:
@@ -1027,7 +1029,8 @@ def _streamlit_app():
         snapshot = (identity, optimizing, bool(active_training), bool(active_comparison), bool(active_visualization), heuristic_ready, len(nets))
         previous_status = st.session_state.get("workflow_status_snapshot")
         st.session_state["workflow_status_snapshot"] = snapshot
-        if previous_status is not None and previous_status != snapshot:
+        current_busy = (optimizing, bool(active_training), bool(active_comparison), bool(active_visualization))
+        if current_busy != rendered_busy or (previous_status is not None and previous_status != snapshot):
             st.rerun()
         first, second, third, fourth = st.columns(4)
         heuristic_status = "Bereit" if heuristic_ready else "Noch offen"

@@ -5537,6 +5537,8 @@ Optimierte Heuristiken verwenden den gespeicherten Gewichtssatz. Das Netz verwen
 
 Ergebnisse und Fabrikzustände bleiben unter `rl_runs/visualization/<lauf>/` gespeichert. `actions.jsonl` ist weiterhin ein technisches Protokoll zur Fehlersuche; es wird nicht als Entscheidungsliste auf der Seite angezeigt.
 
+Schlägt ein Start fehl, steht die Fehlermeldung direkt über der Fabrikansicht. Nach bestätigtem Prozessende wird der Startknopf wieder freigegeben, auch wenn der Lauf schon vor der ersten Szene abgebrochen ist. Ein fehlgeschlagener Lauf startet nicht von selbst neu. Unter Windows werden das Lesen und das atomare Schreiben der Live-Daten koordiniert; eine kurzzeitig gesperrte Zwischenanzeige beendet nicht die Simulation.
+
 Während einer Visualisierung sind andere Rechenstarts und die Fabrikauswahl gesperrt. Der Seitenwechsel beendet die Simulation nicht. Das Schließen der verwalteten Websitzung beendet auch ihre Visualisierung. Die Beobachtung eines einzelnen Laufs ersetzt keinen Vergleich über mehrere Test-Seeds.
 
 #### Trainiertes Netz im normalen Runner einsetzen

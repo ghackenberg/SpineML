@@ -204,7 +204,8 @@ Der Starter öffnet die gemeinsame Oberfläche unter `http://127.0.0.1:8501`.
 Im Browser zuerst die Fabrik auswählen. Danach können Heuristikoptimierung
 und Netztraining in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
 Ein passendes fertiges Netz oder passende gespeicherte Heuristikgewichte
-werden wiederverwendet. Der Steuerungsvergleich benötigt beides.
+stehen für die Auswahl im Steuerungsvergleich bereit. Dort können mehrere
+Heuristik-Ergebnisse und Netze gemeinsam verglichen werden.
 
 Das Terminal und für lange Läufe den Web-Tab offen lassen.
 Das Schließen des letzten verbundenen SpineML-Tabs beendet nach etwa acht Sekunden
@@ -2473,11 +2474,11 @@ auf neuen Produktionsfällen.
 
 Unter **„2 · Optimierungsergebnisse“** werden die gespeicherten Suchläufe angezeigt, die zur ausgewählten Fabrikkonfiguration und Bewertung passen. Eine Tabellenzeile zeigt unter anderem Suchkostenwert, maximale Suchrunden, Seeds, Workerzahl und Laufzeit. Durch Anklicken eines Laufs erscheinen dessen gespeicherte Kostenkurve, Produktionskennzahlen und Abweichungen vom ersten Kandidaten. Das funktioniert auch nach einem Neustart, ohne die Suche erneut auszuführen.
 
-Die Auswahl dient nur zum Ansehen. Für den Steuerungsvergleich werden weiterhin die neuesten passenden Heuristikgewichte geladen. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
+Die Auswahl dient nur zum Ansehen. Die teilnehmenden Gewichtssätze werden separat unter **„4 · Steuerungsvergleich“ → „Optimierte Heuristiken“** gewählt. Dort sind mehrere gespeicherte Ergebnisse gleichzeitig auswählbar. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
 
 Der anschließende [Steuerungsvergleich](#vergleichsergebnisse-im-browser-ansehen)
 wird ausdrücklich gestartet, sobald auch ein passendes fertiges Netz vorhanden ist.
-Er prüft Zufallssteuerung, Standardheuristik, optimierte Heuristik und die ausgewählten Netze
+Er prüft ausschließlich die ausgewählten Steuerungen, Heuristik-Ergebnisse und Netze
 auf getrennten Test-Seeds. Während dieses Vergleichs werden keine Gewichte verändert.
 
 <a id="optimierung-starten"></a>
@@ -2516,7 +2517,7 @@ Mit den Vorgaben und den 25 Gewichten werden in zwei Iterationen höchstens
 `53 + 54 = 107` unterschiedliche Kandidaten innerhalb ihrer jeweiligen
 Iteration geprüft. Mit den zwei Baseline-Läufen sind das höchstens
 `2 + 107 × 2 = 216` Simulationen für die Suche.
-Andere Suchrunden, Kandidatenzahlen oder Seeds ändern diesen Umfang. Der spätere Steuerungsvergleich ist ein eigener Lauf: Bei zehn gemeinsamen Test-Seeds sind es 40 Simulationen für ein Netz, 50 für zwei Netze und jeweils zehn weitere je zusätzlichem Netz.
+Andere Suchrunden, Kandidatenzahlen oder Seeds ändern diesen Umfang. Der spätere Steuerungsvergleich ist ein eigener Lauf: Bei zehn gemeinsamen Test-Seeds braucht jede ausgewählte Steuerung zehn Simulationen. Zwei optimierte Heuristiken und zwei Netze ergeben beispielsweise 40 Simulationen, wenn keine weiteren Steuerungen ausgewählt sind.
 Der unten dokumentierte frühere Heuristikbenchmark umfasste 15 Läufe.
 
 **Produktionskennzahlen und globale Kosten im Einzelnen**
@@ -4256,7 +4257,7 @@ Die folgenden Seed-Werte sind die **Vorgaben des Trainingsformulars**, keine fes
 
 4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
 
-   Während des Trainings werden diese Seeds für den späteren Endvergleich gespeichert, aber noch nicht ausgeführt. Erst ein Klick auf **„Steuerungsvergleich“** startet die echten Salabim-Testläufe: die ausgewählten Netze, die Zufallssteuerung sowie Standardheuristik und optimierte Heuristik werden mit denselben gemeinsamen Test-Seeds geprüft. Dabei wird nicht gelernt. Der vollständige Ablauf steht unter [Steuerungen auf getrennten Testfällen vergleichen](#auf-getrennten-test-seeds-vergleichen).
+   Während des Trainings werden diese Seeds für den späteren Endvergleich gespeichert, aber noch nicht ausgeführt. Erst ein Klick auf **„Vergleich starten“** startet die echten Salabim-Testläufe: Alle ausgewählten Steuerungen werden mit denselben gemeinsamen Test-Seeds geprüft. Dabei wird nicht gelernt. Der vollständige Ablauf steht unter [Steuerungen auf getrennten Testfällen vergleichen](#auf-getrennten-test-seeds-vergleichen).
 
 Die konkreten Nummern sind frei gewählt. **Wichtig ist, Lern- und Prüffälle getrennt zu halten.**
 
@@ -4846,7 +4847,7 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und mindestens ein Netz fertig sind, werden ein oder mehrere passende gespeicherte Netze ausgewählt. **„Steuerungsvergleich“** startet neue Testsimulationen mit Zufallssteuerung, Standardheuristik, optimierter Heuristik und jedem ausgewählten Netz.
+4. **Steuerungen vergleichen:** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile.
 
 Oberhalb dieser Bereiche zeigt die Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
 
@@ -4857,7 +4858,7 @@ Zum Beispiel:
 1. Nach der Auswahl von **Example 1** läuft noch keine Berechnung.
 2. Ein Klick auf **„Gewichtsoptimierung starten“** startet die Optimierung. Währenddessen ist der Start des Netztrainings gesperrt.
 3. Sobald die Optimierung fertig ist, kann das Netztraining gestartet werden.
-4. Sobald beides fertig ist, kann der Steuerungsvergleich gestartet werden.
+4. Die gewünschten fertigen Varianten im Steuerungsvergleich auswählen und **„Vergleich starten“** drücken.
 
 **Die Reihenfolge von Netztraining und Heuristikoptimierung ist frei wählbar.** Die Weboberfläche lässt jedoch nur einen dieser Rechenvorgänge gleichzeitig zu.
 
@@ -4897,7 +4898,7 @@ Zum Beispiel:
    - **Fertige und unfertige Jobs:** Verlauf je Trainingsepisode.
    - **Entwicklungsprüfungen:** Kosten je Entwicklungs-Seed und Tabelle mit Zeitlimit-Abbrüchen. Dafür werden echte Salabim-Läufe mit einem eingefrorenen Netzstand ausgeführt, ohne daraus zu lernen.
 
-   Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Steuerungsvergleich“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
+   Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Vergleich starten“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
 
 5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Unter **„Training fortsetzen“** wird der unterbrochene Lauf mit seinen gespeicherten Einstellungen und seinem bisherigen Lernstand wiederaufgenommen. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
 
@@ -5378,28 +5379,32 @@ Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur fü
 
 **Der Vergleich prüft, wie gut die fertigen Steuerungen dieselbe Fabrik steuern. Dabei wird nicht mehr gelernt.**
 
-1. **Modelle auswählen:** Unter **„Gespeicherte Netze für den Steuerungsvergleich“** werden ein oder mehrere zur Fabrik passende fertige Netze gewählt. Die optimierten Heuristikgewichte müssen ebenfalls vorhanden sein. Ohne Netzauswahl bleibt der Start gesperrt.
+1. **Teilnehmer auswählen:** Unter **„Steuerungen“** sind Zufallssteuerung und Standardheuristik einzeln auswählbar. **„Optimierte Heuristiken“** enthält die passenden gespeicherten Gewichtssuchen; mehrere Ergebnisse können gleichzeitig gewählt werden. Unter **„Gespeicherte Netze für den Steuerungsvergleich“** können ebenfalls mehrere fertige Netze ausgewählt werden. Mindestens zwei Teilnehmer sind erforderlich. Nicht ausgewählte Varianten werden nicht ausgeführt.
 
 2. **Gemeinsame Bedingungen prüfen:** Die ausgewählten Netze müssen dieselbe Fabrik, globale Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze verwenden. Unterschiedliche Lernraten, Netzgrößen oder Trainingszuschläge sind erlaubt. Unvereinbare Vergleichsbedingungen werden als Fehler gemeldet, bevor Simulationen starten.
 
-3. **Testfälle festlegen und starten:** Bei mehreren Netzen wird die gemeinsame Schnittmenge ihrer gespeicherten `evaluation_seeds` verwendet. Die Oberfläche zeigt diese Seeds und die Zahl der geplanten Läufe vor dem Start. Ohne gemeinsame Test-Seeds oder bei Überschneidung mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds startet kein Vergleich. Erst **„Steuerungsvergleich“** führt die neuen Salabim-Läufe aus; Trainings- oder Suchergebnisse werden nicht als neue Testergebnisse übernommen.
+3. **Testfälle prüfen und starten:** Bei mehreren Netzen wird die gemeinsame Schnittmenge ihrer gespeicherten `evaluation_seeds` verwendet. Die Oberfläche zeigt diese Seeds und die Zahl der geplanten Läufe vor dem Start. Ohne gemeinsame Test-Seeds oder bei Überschneidung mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds startet kein Vergleich. Das wird für jedes ausgewählte Heuristik-Ergebnis geprüft. Erst **„Vergleich starten“** führt die neuen Salabim-Läufe aus; Trainings- oder Suchergebnisse werden nicht als neue Testergebnisse übernommen.
 
    Beispiel mit zehn gemeinsamen Test-Seeds:
 
    ```text
-   1 Netz  + 3 Referenzsteuerungen → 10 × 4 = 40 Simulationen
-   2 Netze + 3 Referenzsteuerungen → 10 × 5 = 50 Simulationen
+   2 optimierte Heuristiken + 2 Netze → 10 × 4 = 40 Simulationen
+   Zusätzlich Standardheuristik      → 10 × 5 = 50 Simulationen
    ```
 
 4. **Netze deterministisch ausführen:** Jedes Netz wählt den erlaubten Kandidaten mit dem höchsten Logit und behält seine gespeicherte Einstellung der Wartemaske. Bei eingeschalteter Maske wird **Netz und Wartemaske zusammen** beurteilt; bei einem ohne Maske trainierten Netz wird sie nicht nachträglich aktiviert. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
 
-5. **Ergebnisse ablesen:** Die CPU-Workerzahl für den Vergleich ist separat einstellbar. Die Referenzsteuerungen laufen in einem Prozesspool; ein CUDA-Worker führt die Netzläufe nacheinander aus. Jedes Netz bekommt eine eigene Ergebniszeile. Fortschritt, Abschlussstatus, Gesamtvergleich und Ergebnisse je Simulations-Seed aktualisieren sich automatisch. Ein Simulationslauf zählt erst als erfasst, wenn sein Ergebnis vorliegt.
+5. **Ergebnisse ablesen:** Die CPU-Workerzahl für den Vergleich ist separat einstellbar. Die ausgewählten Heuristiken und die Zufallssteuerung laufen in einem Prozesspool; ein CUDA-Worker führt die Netzläufe nacheinander aus. Jede ausgewählte Variante bekommt eine eigene Ergebniszeile. Fortschritt, Abschlussstatus, Gesamtvergleich und Ergebnisse je Simulations-Seed aktualisieren sich automatisch. Ein Simulationslauf zählt erst als erfasst, wenn sein Ergebnis vorliegt.
+
+**Ohne teilnehmendes Netz:** Ein passendes fertiges Netz kann ausschließlich seine gespeicherten Bewertungsbedingungen, Test-Seeds und Zeitgrenze bereitstellen. Die Oberfläche nennt diesen Kontextgeber ausdrücklich; das Netz wird nicht ausgeführt und es wird kein GPU-Worker gestartet. Fehlt ein solcher gespeicherter Kontext, bleibt der Start gesperrt. Die Oberfläche führt beim Auswählen keine neue Kalibrierung aus.
 
 Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten.
 
-Unter **„Gespeicherte Steuerungsvergleiche“** stehen alle lesbaren Auswertungen für die ausgewählte Fabrikkonfiguration in einer Tabelle. Jede Zeile zeigt die zugehörigen Netze, den gespeicherten Auswahlmodus, den Status, die erfassten Simulationen und die Laufzeit. Eine angeklickte Zeile öffnet die ursprünglichen Ergebnistabellen und Graphen. Auch ältere Netzgruppen und stochastische Auswertungen können angesehen werden, ohne die damaligen Netzdateien erneut laden zu müssen.
+Unter **„Gespeicherte Steuerungsvergleiche“** stehen alle lesbaren Auswertungen für die ausgewählte Fabrikkonfiguration in einer Tabelle. Jede Zeile zeigt alle teilnehmenden Steuerungen, den gespeicherten Netzauswahlmodus, den Status, die erfassten Simulationen und die Laufzeit. Eine angeklickte Zeile öffnet die ursprünglichen Ergebnistabellen und Graphen. Auch ältere Gruppen und stochastische Auswertungen können angesehen werden, ohne die damaligen Netzdateien erneut laden zu müssen.
 
-Diese Archivwahl ändert nicht die Netzauswahl für einen neuen Vergleich und startet keine Simulation. Netzgruppe und Auswahlmodus der angezeigten Ergebnisse stammen immer aus dem gewählten Bericht; unterschiedliche Berichte werden nicht vermischt. Die gewählte Archivansicht bleibt bei automatischen Aktualisierungen erhalten. Ein ausdrücklich neu gestarteter Vergleich wird zunächst automatisch angezeigt. Nach einem Neuladen wird außerdem die Modellgruppe eines noch laufenden Vergleichs wiederhergestellt.
+**Einen Vergleich entfernen:** Zuerst seine Tabellenzeile auswählen, anschließend das Entfernen bestätigen und **„Auswertung löschen“** anklicken. Der gesamte Vergleichsordner wird nach `rl_runs/comparison_archive/` verschoben und verschwindet aus der Liste. Die Dateien bleiben dort wiederherstellbar erhalten. Netze und Heuristik-Ergebnisse werden nicht gelöscht. Laufende Vergleiche und solche mit ungeklärtem Prozessstatus sind geschützt.
+
+Diese Archivwahl ändert nicht die Teilnehmerauswahl für einen neuen Vergleich und startet keine Simulation. Steuerungsgruppe und Auswahlmodus der angezeigten Ergebnisse stammen immer aus dem gewählten Bericht; unterschiedliche Berichte werden nicht vermischt. Die gewählte Archivansicht bleibt bei automatischen Aktualisierungen erhalten. Ein ausdrücklich neu gestarteter Vergleich wird zunächst automatisch angezeigt. Nach einem Neuladen wird außerdem die Teilnehmerauswahl eines noch laufenden Vergleichs wiederhergestellt.
 
 **Getrennte Berichte verschiedener Netze sind nur unter gleichen Vergleichsbedingungen direkt vergleichbar:** gleiche Fabrik, Test-Seeds, Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze. Der Trainingsreward allein eignet sich dafür nicht, weil neue Netze mit unterschiedlichen Zuschlägen trainiert werden können.
 
@@ -5412,7 +5417,7 @@ Diese Archivwahl ändert nicht die Netzauswahl für einen neuen Vergleich und st
 3. **Freiwilliger Warteanteil:** Wartewahlen trotz einer gültigen Nicht-Warteaktion geteilt durch alle Entscheidungen mit Auswahl. Ohne solche Entscheidungen ist der Anteil `0`.
 4. **Zeitlimit:** `1`, wenn der Lauf mit unfertigen Jobs an der Simulationszeitgrenze abgebrochen wird, sonst `0`.
 
-Daraus werden für alle ausgewählten Netze und die drei Referenzsteuerungen dieselben Gesamtkosten berechnet (`production_v3`):
+Daraus werden für alle ausgewählten Steuerungen dieselben Gesamtkosten berechnet (`production_v3`):
 
 ```text
 total_cost = global_cost + 20 × unfertiger Jobanteil

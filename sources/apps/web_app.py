@@ -838,7 +838,7 @@ def _streamlit_app():
         if active_training:
             network_status = "Training aktiv / Status prüfen"
         second.metric("Neuronale Netze", network_status)
-        comparison_status = "Bereit" if heuristic_ready and nets else "Voraussetzungen fehlen"
+        comparison_status = "Auswahl möglich" if nets else "Bewertungskontext fehlt"
         if optimizing or active_training:
             comparison_status = "Gesperrt"
         if active_comparison:
@@ -852,12 +852,10 @@ def _streamlit_app():
             next_step = "Ergebnisse unten im Steuerungsvergleich verfolgen."
         elif not heuristic_ready and not nets:
             next_step = "Heuristikoptimierung oder Netztraining einrichten und ausdrücklich starten."
-        elif not heuristic_ready:
-            next_step = "Heuristikgewichte optimieren, damit alle Steuerungen verglichen werden können."
         elif not nets:
             next_step = "Ein neues Netz trainieren oder einen unterbrochenen Lauf fortsetzen."
         else:
-            next_step = "Fertige Netze im Steuerungsvergleich auswählen und den Vergleich starten."
+            next_step = "Steuerungen, Heuristik-Ergebnisse und Netze unten für den Vergleich auswählen."
         st.caption("Nächster Schritt: " + next_step)
 
     workflow_status()

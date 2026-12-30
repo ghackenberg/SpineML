@@ -223,11 +223,13 @@ def _optimized_payload(value):
 def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
                           optimized_weights=None, modes=("deterministic",), cpu_workers=2,
                           policy_seeds=(501, 502, 503), optimization_provenance=None,
-                          python_executable=None, test_seeds=None) -> dict:
+                          python_executable=None, test_seeds=None, base_controllers=None,
+                          optimized_runs=None, reference_run_dir=None) -> dict:
     """Describe one common benchmark; reading/planning starts no worker or GPU."""
     root = Path(project_root or PROJECT_ROOT).resolve()
-    if not isinstance(run_dirs, (tuple, list)) or not run_dirs:
-        raise ValueError("Mindestens einen gespeicherten Monte-Carlo-Modellordner auswählen.")
+    explicit_selection = base_controllers is not None or optimized_runs is not None or reference_run_dir is not None
+    if not isinstance(run_dirs, (tuple, list)):
+        raise ValueError("Die ausgewählten Modellordner müssen als Liste vorliegen.")
     for value in run_dirs:
         if not isinstance(value, (str, Path)):
             raise ValueError("Mindestens einen gespeicherten Monte-Carlo-Modellordner auswählen.")
@@ -237,6 +239,29 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     if len(set(directories)) != len(directories):
         raise ValueError("Ein Modellordner wurde mehrfach ausgewählt.")
     directories.sort(key=str)
+    selected_base = ["random", "heuristic_default"]
+    if base_controllers is not None:
+        if (not isinstance(base_controllers, (tuple, list))
+                or any(value not in selected_base for value in base_controllers)
+                or len(set(base_controllers)) != len(base_controllers)):
+            raise ValueError("Nur Zufallssteuerung und Standardheuristik als Basissteuerungen auswählen.")
+        selected_base = [value for value in selected_base if value in base_controllers]
+    optimization_files = []
+    if optimized_runs is not None:
+        if not isinstance(optimized_runs, (tuple, list)):
+            raise ValueError("Die gespeicherten Heuristik-Ergebnisse müssen als Liste vorliegen.")
+        for value in optimized_runs:
+            if not isinstance(value, (str, Path)):
+                raise ValueError("Für jedes Heuristik-Ergebnis ist eine Berichtsdatei erforderlich.")
+            path = Path(value)
+            if not path.is_absolute():
+                path = root / path
+            optimization_files.append(path.resolve())
+        if len(set(optimization_files)) != len(optimization_files):
+            raise ValueError("Ein Heuristik-Ergebnis wurde mehrfach ausgewählt.")
+        optimization_files.sort(key=str)
+        if optimized_weights is not None:
+            raise ValueError("Gespeicherte Heuristik-Ergebnisse und einzelne Gewichte nicht gleichzeitig übergeben.")
     if not isinstance(modes, (tuple, list)) or not modes:
         raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
     for value in modes:
@@ -262,12 +287,26 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     manifests = []
     for directory in directories:
         manifests.append(_read_json(directory / "manifest.json"))
-    common = deepcopy(manifests[0]["artifact_context"])
-    factory = Path(model_plans[0]["model_file"])
+    reference_plan = None
+    reference_directory = None
+    if model_plans:
+        context_plan = model_plans[0]
+        context_manifest = manifests[0]
+    else:
+        if reference_run_dir is None:
+            raise ValueError("Für diesen Vergleich fehlen gespeicherte gemeinsame Bewertungsbedingungen. Ein passendes fertiges Netz kann diese Bedingungen bereitstellen, ohne selbst am Vergleich teilzunehmen.")
+        reference_directory = Path(reference_run_dir).resolve()
+        reference_plan = build_evaluation_plan(
+            reference_directory, True, project_root=root, model_file=model_file,
+            python_executable=python_executable)
+        context_plan = reference_plan
+        context_manifest = _read_json(reference_directory / "manifest.json")
+    common = deepcopy(context_manifest["artifact_context"])
+    factory = Path(context_plan["model_file"])
     from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
     common["model_file"] = str(factory)
-    selected_seeds = model_plans[0]["test_seeds"]
+    selected_seeds = context_plan["test_seeds"]
     if len(model_plans) > 1:
         common_seeds = set(selected_seeds)
         for model_plan in model_plans[1:]:
@@ -278,6 +317,8 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     if test_seeds is not None:
         selected_seeds = list(test_seeds)
     seeds = _seeds(selected_seeds, "Test-Seeds")
+    if reference_plan is not None and not set(seeds).issubset(reference_plan["test_seeds"]):
+        raise ValueError("Die Test-Seeds müssen zum gespeicherten Bewertungskontext gehören.")
     for manifest, model_plan in zip(manifests, model_plans):
         context = manifest["artifact_context"]
         if not model_file_matches(factory, context["model_sha256"]):
@@ -324,18 +365,48 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
         search_references = provenance.get("baseline_reference_values")
         if search_references and search_references != common["baseline_reference_values"]:
             warnings.append("Die Heuristik-Suche verwendete andere Zeitreferenzen. Für diesen Endvergleich werden alle Steuerungen neu mit den hier angezeigten gemeinsamen Referenzen bewertet; Suchkosten werden nicht übernommen.")
-    else:
+    elif not optimization_files:
         warnings.append("Keine optimierten Heuristikgewichte ausgewählt; diese Steuerung nimmt noch nicht teil.")
     for manifest in manifests:
         if manifest["artifact_context"]["model_sha256"] != _sha256(factory):
             warnings.append("Die Fabrik ist inhaltlich identisch; ein gespeicherter Dateihash verwendet andere LF/CRLF-Zeilenumbrüche. Originalmanifeste bleiben unverändert.")
             break
-    controllers = [
-        {"id": "random", "kind": "random", "label": "Zufallssteuerung"},
-        {"id": "heuristic_default", "kind": "heuristic", "label": "Standardheuristik", "weights": None},
-    ]
+    controllers = []
+    if "random" in selected_base:
+        controllers.append({"id": "random", "kind": "random", "label": "Zufallssteuerung"})
+    if "heuristic_default" in selected_base:
+        controllers.append({"id": "heuristic_default", "kind": "heuristic", "label": "Standardheuristik", "weights": None})
     if weights is not None:
         controllers.append({"id": "heuristic_optimized", "kind": "heuristic", "label": "Optimierte Heuristik", "weights": weights})
+    for index, path in enumerate(optimization_files):
+        saved_payload, saved_weights = _optimized_payload(path)
+        saved_provenance = saved_payload.get("provenance") or {}
+        if not isinstance(saved_provenance, dict):
+            raise ValueError(f"Die Herkunft des Heuristik-Ergebnisses {path.parent.name} ist ungültig.")
+        configuration = saved_provenance.get("configuration") or {}
+        if not isinstance(configuration, dict):
+            raise ValueError(f"Die Konfiguration des Heuristik-Ergebnisses {path.parent.name} ist ungültig.")
+        if saved_provenance.get("status") != "finished":
+            raise ValueError(f"Die Heuristikoptimierung {path.parent.name} ist nicht erfolgreich abgeschlossen.")
+        if not model_file_matches(factory, configuration.get("model_sha256")):
+            raise ValueError(f"Das Heuristik-Ergebnis {path.parent.name} gehört zu einer anderen Fabrik.")
+        if configuration.get("global_weights") != common["global_weights"]:
+            raise ValueError(f"Das Heuristik-Ergebnis {path.parent.name} verwendet andere globale Produktionsziele.")
+        search_seeds = _seeds(configuration.get("seeds"), "Such-Seeds")
+        baseline_seeds = _seeds(configuration.get("baseline_seeds") or [], "Referenz-Seeds", allow_empty=True)
+        if set(seeds) & set(search_seeds + baseline_seeds):
+            raise ValueError(f"Die Test-Seeds überschneiden sich mit der Gewichtssuche von {path.parent.name}.")
+        if saved_provenance.get("baseline_reference_values") != common["baseline_reference_values"]:
+            warnings.append(f"Heuristik {path.parent.name}: Für den Vergleich gelten die gemeinsamen Zeitreferenzen, nicht die Kostenwerte der Gewichtssuche.")
+        label = path.parent.name
+        if sum(item.parent.name == label for item in optimization_files) > 1:
+            try:
+                label = str(path.parent.relative_to(root))
+            except ValueError:
+                label = str(path.parent)
+        controllers.append({"id": f"heuristic_optimized_{index}", "kind": "heuristic",
+                            "label": f"Optimierte Heuristik · {label}", "weights": saved_weights,
+                            "optimization_report": str(path), "provenance": saved_provenance})
     for index, (directory, manifest) in enumerate(zip(directories, manifests)):
         settings = manifest.get("training_settings") or {}
         mask_wait = settings.get("mask_wait", manifest.get("mask_wait", False))
@@ -357,6 +428,8 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
                                 "run_dir": str(directory), "checkpoint_file": manifest.get("checkpoint_file", "model.pt"),
                                 "deterministic": deterministic, "mask_wait": mask_wait,
                                 "context": deepcopy(manifest["artifact_context"])})
+    if explicit_selection and len(controllers) < 2:
+        raise ValueError("Mindestens zwei Steuerungen für den Vergleich auswählen.")
     cases = []
     for control in controllers:
         for seed in seeds:
@@ -371,6 +444,10 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     input_hashes = {}
     for model_plan in model_plans:
         input_hashes.update(model_plan["input_hashes"])
+    if reference_plan is not None:
+        input_hashes.update(reference_plan["input_hashes"])
+    for path in optimization_files:
+        input_hashes[str(path)] = _sha256(path)
     # Capture the actual shared simulation/control code as well as model files.
     code_files = list((root / "sources/SpineML").rglob("*.py"))
     code_files.extend([evaluator, Path(__file__).resolve(), root / "sources/apps/_internal/comparison/comparison_report.py"])
@@ -382,18 +459,23 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
         deterministic = True
     elif modes == ["stochastic"]:
         deterministic = False
-    return {"format_version": 2, "project_root": str(root), "python_executable": model_plans[0]["python_executable"],
+    plan = {"format_version": 2, "project_root": str(root), "python_executable": context_plan["python_executable"],
             "evaluator": str(evaluator), "run_dirs": list(map(str, directories)), "model_file": str(factory),
             "artifact_context": common, "controllers": controllers, "cases": cases,
             "test_seeds": seeds, "policy_seeds": draws, "modes": modes,
             "deterministic": deterministic,
-            "cpu_workers": cpu_workers, "gpu_workers": 1,
+            "cpu_workers": cpu_workers, "gpu_workers": 1 if directories else 0,
             "expected_runs": len(cases), "simulated_time_limit_hours": common["environment"]["max_simulation_time"],
             "response_timeout": common["environment"]["response_timeout"],
             "cost_version": common["environment"].get("cost_version", "legacy"),
             "local_model_sha256": _sha256(factory),
             "optimized_weights": payload, "optimization_provenance": provenance, "warnings": warnings,
             "input_hashes": input_hashes}
+    if explicit_selection:
+        plan.update(base_controllers=selected_base,
+                    optimized_runs=list(map(str, optimization_files)) if optimized_runs is not None else None,
+                    reference_run_dir=str(reference_directory) if reference_directory is not None else None)
+    return plan
 
 
 def _moment(value):
@@ -488,18 +570,23 @@ def running_evaluations(project_root=None) -> list[dict]:
         elif pid is None and data.get("status") == "starting":
             status, detail = "unverified", "Ein Startprotokoll ohne bestätigte Prozessnummer muss zuerst geklärt werden."
         run_dirs = data.get("run_dirs")
+        selection = {key: data.get(key) for key in ("base_controllers", "optimized_runs", "reference_run_dir")}
         if not isinstance(run_dirs, list) or not run_dirs:
             try:
                 plan = _read_json(path.with_name("plan.json"))
                 run_dirs = plan.get("run_dirs")
                 if not run_dirs and isinstance(plan.get("run_dir"), str):
                     run_dirs = [plan["run_dir"]]
+                for key in selection:
+                    if key not in data:
+                        selection[key] = plan.get(key)
             except (OSError, ValueError):
                 run_dirs = []
         jobs.append({"directory": str(path.parent), "report_file": str(path.with_name("evaluation.json")),
                      "status": status, "blocks_start": status != "stale", "detail": detail,
                      "model_file": data.get("model_file"),
                      "run_dirs": run_dirs,
+                     **selection,
                      "evaluator_pid": data.get("evaluator_pid"), "supervisor_pid": data.get("supervisor_pid"),
                      "deterministic": data.get("deterministic"), "started_at_utc": data.get("started_at_utc")})
     return jobs
@@ -596,11 +683,14 @@ def _start_plan(plan) -> dict:
                     "expected_runs": plan["expected_runs"], "test_seeds": plan["test_seeds"],
                     "policy_seeds": plan["policy_seeds"], "deterministic": deterministic,
                     "model_file": plan["model_file"],
-                    "run_dirs": plan.get("run_dirs") or [plan.get("run_dir")],
+                    "run_dirs": plan.get("run_dirs", [plan.get("run_dir")]),
                     "simulated_time_limit_hours": plan["simulated_time_limit_hours"],
                     "real_process_time_limit": None, "controller": "web_evaluation",
                     "format_version": plan.get("format_version", 1),
                     "cpu_workers": plan.get("cpu_workers"), "gpu_workers": plan.get("gpu_workers")}
+        for key in ("base_controllers", "optimized_runs", "reference_run_dir"):
+            if key in plan:
+                metadata[key] = plan[key]
         _atomic_json(directory / "plan.json", plan)
         _atomic_json(directory / "execution.json", metadata)
         supervisor_command = [plan["python_executable"], str(Path(__file__).resolve()), "--supervise", str(directory)]
@@ -644,6 +734,8 @@ def _supervise(directory: Path) -> int:
                 optimized_weights=saved["optimized_weights"], modes=saved["modes"],
                 cpu_workers=saved["cpu_workers"], policy_seeds=saved["policy_seeds"] or (),
                 optimization_provenance=saved["optimization_provenance"], test_seeds=saved["test_seeds"],
+                base_controllers=saved.get("base_controllers"),
+                optimized_runs=saved.get("optimized_runs"), reference_run_dir=saved.get("reference_run_dir"),
             )
             plan.update(report_file=str(directory / "evaluation.json"), progress_file=str(directory / "progress.json"))
         else:

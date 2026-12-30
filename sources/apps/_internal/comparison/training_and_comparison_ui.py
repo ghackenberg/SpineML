@@ -400,6 +400,8 @@ def _selection_mode(report):
         for item in report.get("controllers", []):
             if item.get("kind") == "monte_carlo":
                 modes.add(item.get("deterministic"))
+        if not modes:
+            return "Kein Netz", "not_applicable", "ohne_netz"
         if modes == {True, False}:
             return "Beide, getrennt ausgewertet", "mixed", "getrennte_netzmodi"
     if report.get("deterministic") is True:
@@ -692,34 +694,106 @@ def _render_report(report_path, st, pd):
                    "Teilweise verfügbare Seed-Ergebnisse sind Diagnosewerte, kein Gesamtranking.")
 
 
-def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_workers=2,
-                           trained_model=None, trained_models=None, global_weights=None):
-    """Only an explicit click may launch a new, isolated evaluation."""
+def _comparison_selection(st, model_file, optimization_state, global_weights):
+    """Wählt Teilnehmer; das Lesen gespeicherter Varianten startet keine Simulation."""
     from apps._internal import factory_catalog
+    from apps._internal.comparison import comparison_jobs
+    from apps._internal.optimization.optimization_export import list_optimization_results
+    from apps._internal.training import training_jobs
+
+    root = SOURCES_DIRECTORY.parent
+    factory = str(Path(model_file).resolve())
+    models = factory_catalog.list_trained_models(model_file, project_root=root,
+                                                global_weights=global_weights)
+    heuristics = []
+    for result in list_optimization_results(model_file, project_root=root, global_weights=global_weights):
+        if result["status"] != "finished":
+            continue
+        try:
+            comparison_jobs._optimized_payload(result["payload"])
+        except (ValueError, TypeError, KeyError):
+            continue
+        heuristics.append(result["report_file"])
+    model_options = list(map(str, models))
+    jobs = comparison_jobs.running_evaluations(project_root=root)
+    trainings = training_jobs.running_trainings(project_root=root)
+    locked = bool(optimization_state and optimization_state.get("running"))
+    locked = locked or bool(trainings) or any(job.get("blocks_start") for job in jobs)
+    base_key = "comparison_controls_" + factory
+    heuristic_key = "comparison_heuristics_" + factory
+    model_key = "comparison_models_" + factory
+    # Nach Neuladen bleibt die tatsächliche Gruppe eines laufenden Auftrags sichtbar.
+    for job in jobs:
+        if not job.get("blocks_start") or not job.get("model_file"):
+            continue
+        if Path(job["model_file"]).resolve() != Path(model_file).resolve():
+            continue
+        try:
+            plan = json.loads((Path(job["directory"]) / "plan.json").read_text(encoding="utf-8-sig"))
+            st.session_state[base_key] = [item["id"] for item in plan.get("controllers", [])
+                                          if item["id"] in ("random", "heuristic_default")]
+            st.session_state[heuristic_key] = plan.get("optimized_runs") or []
+            st.session_state[model_key] = plan.get("run_dirs") or []
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        if job.get("report_file"):
+            st.session_state["control_comparison_new_report_path"] = job["report_file"]
+            st.session_state["control_comparison_auto_view_report"] = job["report_file"]
+            st.session_state["control_comparison_auto_view_factory"] = factory
+        break
+    if base_key not in st.session_state:
+        st.session_state[base_key] = ["random", "heuristic_default"]
+    if heuristic_key not in st.session_state:
+        st.session_state[heuristic_key] = heuristics[:1]
+    if model_key not in st.session_state:
+        st.session_state[model_key] = model_options[:1]
+    labels = {"random": "Zufallssteuerung", "heuristic_default": "Standardheuristik"}
+    base = st.multiselect("Steuerungen", list(labels), format_func=labels.get,
+                          key=base_key, disabled=locked)
+
+    def variants(label, choices, key, *, report=False):
+        unavailable = [value for value in st.session_state[key] if value not in choices]
+        def name(value):
+            path = Path(value)
+            title = path.parent.name if report else path.name
+            if value in unavailable:
+                return title + " (nicht mehr verfügbar)"
+            same_name = [item for item in choices
+                         if (Path(item).parent.name if report else Path(item).name) == title]
+            if len(same_name) > 1:
+                try:
+                    return str((path.parent if report else path).relative_to(root))
+                except ValueError:
+                    return str(path.parent if report else path)
+            return title
+        selected = st.multiselect(label, choices + unavailable, format_func=name, key=key,
+                                   disabled=locked or not (choices or unavailable))
+        return selected, any(value in unavailable for value in selected)
+
+    optimized, missing_heuristic = variants("Optimierte Heuristiken", heuristics, heuristic_key, report=True)
+    selected_models, missing_model = variants("Gespeicherte Netze für den Steuerungsvergleich", model_options, model_key)
+    return {"base_controllers": base, "optimized_runs": optimized,
+            "run_dirs": selected_models,
+            "reference_run_dir": str(models[0]) if models and not selected_models else None,
+            "invalid": missing_heuristic or missing_model}
+
+
+def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_workers=2,
+                           selection=None):
+    """Only an explicit click may launch a new, isolated evaluation."""
     from apps._internal.comparison import comparison_jobs as comparison_controller
     from apps._internal.training import training_jobs as training_controller
 
     root = SOURCES_DIRECTORY.parent
-    st.caption("Verglichen werden Zufallssteuerung, Standardheuristik, optimierte Heuristik und die ausgewählten "
-               "Netze unter gemeinsamen Testbedingungen.")
     if model_file is None:
         st.info("Zuerst oben eine Fabrikkonfiguration auswählen.")
         return None
     try:
         jobs = comparison_controller.running_evaluations(project_root=root)
         trainings = training_controller.running_trainings(project_root=root)
-        optimized_weights, weight_file = _automatic_optimization_weights(
-            root, model_file, optimization_state, global_weights)
-        if trained_models is None:
-            if trained_model is None:
-                trained_model = factory_catalog.find_trained_model(
-                    model_file, project_root=root, global_weights=global_weights)
-            trained_models = []
-            if trained_model is not None:
-                trained_models = [trained_model]
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Die Startbedingungen konnten nicht geprüft werden: {error}")
-        st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
+        st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
         return None
     blocked = []
     for job in jobs:
@@ -737,62 +811,42 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
             else:
                 st.warning("Der Prozessstatus einer Auswertung ist nicht sicher geklärt: "
                            f"{Path(job['directory']).name}. Ein zweiter Start ist deshalb gesperrt.")
-        st.caption("Dieser Lauf läuft auf deinem Rechner im Hintergrund. Das Ansehen eines Berichts "
-                   "hat ihn nicht gestartet. Hier wird kein laufender Prozess ungefragt beendet.")
     optimization_running = bool(optimization_state and optimization_state.get("running"))
-    weights_missing = optimized_weights is None
-    if optimization_running:
-        st.info("Optimierte Heuristik: Optimierung läuft. Noch nicht bereit für den Vergleich.")
-    elif weights_missing:
-        st.info("Optimierte Heuristik: noch nicht fertig. Für den Vergleich fehlen optimierte Gewichte.")
-    else:
-        st.success("Optimierte Heuristik: bereit für den Vergleich.")
-        if weight_file:
-            st.caption("Die passenden optimierten Gewichte wurden aus dem gespeicherten Ergebnis geladen.")
-    selected_models = []
-    for model in trained_models:
-        model = Path(model).resolve()
-        if not (model / "manifest.json").is_file() or not (model / "model.pt").is_file():
-            st.error("Ein ausgewählter Netzstand ist nicht mehr vollständig vorhanden. Bitte die Auswahl aktualisieren.")
-            st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
-            return None
-        selected_models.append(model)
-    selected_models.sort(key=str)
     cpu_workers = st.number_input("CPU-Worker im Steuerungsvergleich", min_value=1,
                                  max_value=min(20, os.cpu_count() or 1),
                                  value=min(max(1, int(cpu_workers)), 20, os.cpu_count() or 1),
                                  key="comparison_cpu_workers",
                                  disabled=bool(blocked) or bool(trainings) or optimization_running)
-    if trainings:
-        st.info("Neuronales Netz: Training läuft oder sein Status ist noch nicht geklärt. Noch nicht bereit für den Vergleich.")
-    elif not selected_models:
-        st.info("Mindestens ein passendes fertig trainiertes Netz für den Vergleich auswählen.")
-    else:
-        st.success(f"Ausgewählte Netze: {len(selected_models)} bereit für den Vergleich.")
-    if optimization_running or weights_missing or not selected_models or trainings:
-        st.caption("Der Steuerungsvergleich wird erst freigegeben, wenn die Heuristikoptimierung "
-                   "abgeschlossen und ein passendes fertiges Netz vorhanden ist.")
-        st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
+    selection = selection or {}
+    selected_models = sorted(selection.get("run_dirs") or [])
+    base = selection.get("base_controllers") or []
+    optimized = selection.get("optimized_runs") or []
+    count = len(selected_models) + len(base) + len(optimized)
+    invalid = selection.get("invalid", False)
+    if invalid:
+        st.error("Eine ausgewählte Variante ist nicht mehr verfügbar oder passt nicht zur Fabrik. Diese Variante aus der Auswahl entfernen.")
+    elif count < 2:
+        st.info("Mindestens zwei Steuerungen auswählen. Auch mehrere Heuristik-Ergebnisse oder mehrere Netze sind möglich.")
+    if optimization_running or trainings:
+        st.info("Ein anderer Auftrag läuft oder sein Status ist noch nicht geklärt. Der Vergleich bleibt gesperrt.")
+    if optimization_running or trainings or blocked or invalid or count < 2:
+        st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
         return None
-    modes = ("deterministic",)
-    optimization_provenance = None
-    if optimized_weights:
-        optimization_provenance = optimized_weights.get("provenance")
-    options = dict(project_root=root, model_file=model_file, optimized_weights=optimized_weights,
-                   modes=modes, cpu_workers=cpu_workers,
-                   optimization_provenance=optimization_provenance)
+    options = dict(project_root=root, model_file=model_file, base_controllers=base,
+                   optimized_runs=optimized, modes=("deterministic",), cpu_workers=cpu_workers,
+                   reference_run_dir=selection.get("reference_run_dir"))
     try:
         plan = comparison_controller.build_comparison_plan(selected_models, **options)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Diese Auswertung kann nicht gestartet werden: {error}")
-        st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
+        st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
         return None
-    if not weights_missing:
-        st.caption(f"{len(selected_models)} Netz(e) · gemeinsame Test-Seeds: {', '.join(map(str, plan['test_seeds']))}. "
-                   f"{plan['expected_runs']} neue Vergleichsläufe mit gleicher Bewertung und Zeitgrenze.")
-    if st.button("Steuerungsvergleich", disabled=bool(blocked) or bool(trainings) or optimization_running or weights_missing,
-                 type="primary",
-                 key="control_comparison_start"):
+    st.caption(f"{count} Steuerungen · Test-Seeds: {', '.join(map(str, plan['test_seeds']))} · "
+               f"{plan['expected_runs']} Simulationen. Jede ausgewählte Variante erhält eine eigene Ergebniszeile.")
+    if selection.get("reference_run_dir"):
+        st.caption("Bewertung und Zeitgrenze stammen aus dem gespeicherten Kontext von "
+                   f"{Path(selection['reference_run_dir']).name}. Das Netz selbst nimmt nicht teil.")
+    if st.button("Vergleich starten", type="primary", key="control_comparison_start"):
         try:
             launched = comparison_controller.start_comparison(selected_models, **options)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -810,11 +864,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.success(f"Auswertung ausdrücklich gestartet: {notice}. Die Ergebnisse erscheinen unten.")
     pending = st.session_state.get("control_comparison_new_report_path")
     if pending:
-        pending_models = st.session_state.get("control_comparison_new_models")
-        if pending_models is None and st.session_state.get("control_comparison_new_model"):
-            pending_models = [st.session_state["control_comparison_new_model"]]
-        matching_pending = isinstance(pending_models, (list, tuple)) and sorted(pending_models) == list(map(str, selected_models))
-        if matching_pending or (pending_models is None and _belongs_to_model(pending, selected_models, model_file=model_file, deterministic=True)):
+        if st.session_state.get("control_comparison_auto_view_factory") == str(Path(model_file).resolve()):
             return Path(pending)
     return None
 
@@ -844,10 +894,13 @@ def _saved_comparison_selection(model_file, st, pd):
         st.warning(f"Gespeicherte Auswertungen sind nicht lesbar: {error}")
         return None
     st.subheader("Gespeicherte Steuerungsvergleiche")
+    removed = st.session_state.pop("control_comparison_removed_notice", None)
+    if removed:
+        st.success(f"Auswertung aus der Liste entfernt. Wiederherstellbar gespeichert unter: {removed}")
     if not reports:
         st.caption("Für diese Fabrik ist noch keine passende Auswertung gespeichert.")
         return None
-    modes = {"deterministic": "Deterministisch", "stochastic": "Stochastisch", "mixed": "Getrennte Modi", "unknown": "Nicht angegeben"}
+    modes = {"deterministic": "Deterministisch", "stochastic": "Stochastisch", "mixed": "Getrennte Modi", "unknown": "Nicht angegeben", "not_applicable": "Kein Netz"}
     statuses = {"finished": "Abgeschlossen", "in_progress": "Zwischenstand", "failed": "Fehlgeschlagen", "incomplete": "Unvollständig"}
     rows = []
     for report in reports:
@@ -855,7 +908,7 @@ def _saved_comparison_selection(model_file, st, pd):
         elapsed = report.get("elapsed_seconds")
         rows.append({
             "Auswertung": report["id"],
-            "Netze": ", ".join(report.get("model_names") or []) or "Nicht angegeben",
+            "Steuerungen": ", ".join(report.get("controller_names") or report.get("model_names") or []) or "Nicht angegeben",
             "Netzauswahl": modes.get(report.get("selection_mode"), "Nicht angegeben"),
             "Status": status,
             "Simulationen erfasst / geplant": f"{report['recorded_runs']} / {report['expected_runs']}",
@@ -878,11 +931,12 @@ def _saved_comparison_selection(model_file, st, pd):
     key = "comparison_archive_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
     selected = st.dataframe(pd.DataFrame(rows).style.format({"Laufzeit (min)": "{:.2f}"}, na_rep="—"),
         hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=key)
-    st.caption("Eine Zeile zeigt die zugehörigen Tabellen und Graphen. Diese Auswahl ändert nicht die Netze für einen neuen Vergleich.")
+    st.caption("Eine Zeile öffnet die gespeicherten Ergebnisse. Die Teilnehmerauswahl für einen neuen Vergleich bleibt unverändert.")
     selected_rows = selected.selection.rows
     if not selected_rows:
         saved_path = view.get("path")
         if saved_path and any(report["report_file"] == saved_path for report in reports):
+            _remove_saved_comparison(st, saved_path, view_key)
             return Path(saved_path)
         view["path"] = None
         st.session_state[view_key] = view
@@ -893,7 +947,42 @@ def _saved_comparison_selection(model_file, st, pd):
         return None
     view["path"] = reports[index]["report_file"]
     st.session_state[view_key] = view
+    _remove_saved_comparison(st, view["path"], view_key)
     return Path(view["path"])
+
+
+def _remove_saved_comparison(st, report_file, view_key):
+    """Nur die ausdrücklich bestätigte archivierte Auswertung entfernen."""
+    from apps._internal.comparison.comparison_archive import archive_comparison
+    from apps._internal.comparison.comparison_jobs import running_evaluations
+
+    path = Path(report_file).absolute()
+    root = SOURCES_DIRECTORY.parent
+    try:
+        jobs = running_evaluations(project_root=root)
+        protected = any(job.get("blocks_start") and Path(job["directory"]).resolve() == path.parent
+                        for job in jobs)
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        st.warning(f"Entfernen derzeit gesperrt: Prozessstatus nicht sicher lesbar. {error}")
+        return
+    if protected:
+        st.caption("Dieser Vergleich läuft noch oder sein Prozessstatus ist ungeklärt. Er kann nicht entfernt werden.")
+        return
+    key = hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
+    confirmed = st.checkbox(f"Auswertung „{path.parent.name}“ aus der Liste entfernen", key="remove_comparison_" + key)
+    st.caption("Nur dieser Vergleich wird wiederherstellbar archiviert. Netze und Heuristikgewichte bleiben erhalten.")
+    if st.button("Auswertung löschen", key="delete_comparison_" + key, disabled=not confirmed) and confirmed:
+        try:
+            destination = archive_comparison(path, project_root=root)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Auswertung nicht entfernt: {error}")
+            return
+        st.session_state[view_key] = {"path": None}
+        for state_key in ("control_comparison_new_report_path", "control_comparison_auto_view_report"):
+            if st.session_state.get(state_key) == str(path):
+                del st.session_state[state_key]
+        st.session_state["control_comparison_removed_notice"] = str(destination)
+        st.rerun()
 
 
 def render_control_comparison(report_path: Path | None = None, *, model_file=None, optimization_state=None,
@@ -901,77 +990,20 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
     """Aktualisiert den Vergleich automatisch; neue Läufe starten nur per Klick."""
     import pandas as pd
     import streamlit as st
-    from apps._internal import factory_catalog
 
     @st.fragment(run_every=5)
     def results():
-        current_models = []
-        invalid_selection = False
+        selection = None
         if model_file is not None:
             try:
-                from apps._internal.comparison import comparison_jobs as comparison_controller
-                from apps._internal.training import training_jobs as training_controller
-
-                models = factory_catalog.list_trained_models(
-                    model_file, project_root=SOURCES_DIRECTORY.parent,
-                    global_weights=global_weights)
-                trainings = training_controller.running_trainings(project_root=SOURCES_DIRECTORY.parent)
-                evaluations = comparison_controller.running_evaluations(project_root=SOURCES_DIRECTORY.parent)
-                was_training = st.session_state.get("comparison_training_was_busy", False)
-                st.session_state["comparison_training_was_busy"] = bool(trainings)
-                if was_training != bool(trainings):
-                    st.rerun()
-                if models:
-                    choices = [str(path) for path in models]
-                    factory_key = str(Path(model_file).resolve())
-                    key = "comparison_models_" + factory_key
-                    for job in evaluations:
-                        if not job.get("blocks_start") or not job.get("model_file"):
-                            continue
-                        if Path(job["model_file"]).resolve() != Path(model_file).resolve():
-                            continue
-                        active_models = job.get("run_dirs")
-                        if not isinstance(active_models, list) or not active_models or any(not isinstance(value, str) or not value for value in active_models):
-                            continue
-                        active_models = sorted(str(Path(value).resolve()) for value in active_models)
-                        st.session_state[key] = active_models
-                        if job.get("report_file"):
-                            st.session_state["control_comparison_new_report_path"] = job["report_file"]
-                            st.session_state["control_comparison_new_models"] = active_models
-                            st.session_state["control_comparison_auto_view_report"] = job["report_file"]
-                            st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
-                        break
-                    if key not in st.session_state:
-                        previous = st.session_state.get("comparison_model_" + factory_key)
-                        st.session_state[key] = [previous] if previous in choices else [choices[0]]
-                    unavailable = [value for value in st.session_state[key] if value not in choices]
-                    options = choices + unavailable
-                    locked = bool(optimization_state and optimization_state.get("running"))
-                    locked = locked or bool(trainings)
-                    locked = locked or any(job.get("blocks_start") for job in evaluations)
-                    def model_label(value):
-                        name = Path(value).name
-                        if value in unavailable:
-                            return name + " (nicht mehr verfügbar)"
-                        if sum(Path(item).name == name for item in choices) > 1:
-                            try:
-                                return str(Path(value).relative_to(SOURCES_DIRECTORY.parent))
-                            except ValueError:
-                                return value
-                        return name
-                    selected = st.multiselect("Gespeicherte Netze für den Steuerungsvergleich", options,
-                                              format_func=model_label, key=key, disabled=locked)
-                    current_models = [Path(value) for value in selected]
-                    invalid_selection = any(value not in choices for value in selected)
+                selection = _comparison_selection(st, model_file, optimization_state, global_weights)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
-                st.warning(f"Das passende Netz konnte noch nicht zugeordnet werden: {error}")
-        if invalid_selection:
-            st.error("Ein ausgewähltes Netz ist nicht mehr verfügbar oder passt nicht mehr zur Fabrik. Dieses Netz aus der Auswahl entfernen, bevor ein neuer Vergleich startet.")
-            st.button("Steuerungsvergleich", key="control_comparison_start", type="primary", disabled=True)
+                st.error(f"Die gespeicherten Steuerungen konnten nicht zugeordnet werden: {error}")
+        if selection is None:
+            st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
         else:
             _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
-                                   cpu_workers=cpu_workers, trained_models=current_models,
-                                   global_weights=global_weights)
+                                   cpu_workers=cpu_workers, selection=selection)
         selected_path = _saved_comparison_selection(model_file, st, pd)
         if selected_path is None:
             automatic = st.session_state.get("control_comparison_auto_view_report")
@@ -993,7 +1025,7 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
         if not _comparison_matches_factory(selected_path, model_file):
             st.warning("Dieser Bericht gehört nicht zur ausgewählten Fabrikkonfiguration und wird hier nicht angezeigt.")
             return
-        st.caption(f"Angezeigte Auswertung: {selected_path.parent.name}. Netzgruppe und Auswahlmodus werden aus diesem gespeicherten Bericht übernommen.")
+        st.caption(f"Angezeigte Auswertung: {selected_path.parent.name}.")
         _render_report(selected_path, st, pd)
 
     results()

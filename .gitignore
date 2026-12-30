@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+.training.lock
 rl_runs/
 .vscode/
 .idea/

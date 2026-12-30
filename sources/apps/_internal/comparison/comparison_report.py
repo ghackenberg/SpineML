@@ -566,7 +566,9 @@ def _saved_comparison_models(report: dict) -> tuple[list[str], list[str], str]:
         if type(report.get("deterministic")) is bool:
             modes.add(report["deterministic"])
     selection_mode = "unknown"
-    if modes == {True}:
+    if report.get("format_version") == 2 and not modes:
+        selection_mode = "not_applicable"
+    elif modes == {True}:
         selection_mode = "deterministic"
     elif modes == {False}:
         selection_mode = "stochastic"
@@ -575,12 +577,29 @@ def _saved_comparison_models(report: dict) -> tuple[list[str], list[str], str]:
     return directories, names, selection_mode
 
 
+def _saved_comparison_path_info(path, *, directory=False):
+    """Reject linked/reparse archive paths before following any directory."""
+    import stat
+
+    for component in reversed((path, *path.parents)):
+        info = component.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Linked comparison archive paths are not supported.")
+        is_directory = component != path or directory
+        if is_directory and not stat.S_ISDIR(info.st_mode):
+            raise ValueError("A comparison archive directory is not an ordinary directory.")
+        if not is_directory and not stat.S_ISREG(info.st_mode):
+            raise ValueError("A comparison report is not an ordinary file.")
+    return info
+
+
 def list_comparison_results(model_file, *, project_root=None) -> list[dict]:
     """List this factory's saved comparisons, independently of selected networks.
 
     Each valid ``rl_runs/comparison/*/evaluation.json`` is a separate row, in
     newest-file-first order. The existing report view supplies all run counts;
     incomplete, failed and interrupted reports keep their original semantics.
+    Reports with linked or reparse path components are not followed.
     Neither network files nor the factory are executed or changed.
     """
     import json
@@ -588,15 +607,17 @@ def list_comparison_results(model_file, *, project_root=None) -> list[dict]:
 
     from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
-    root = Path(project_root) if project_root is not None else Path(__file__).resolve().parents[4]
-    directory = root.resolve() / "rl_runs/comparison"
+    root = Path(project_root) if project_root is not None else Path(__file__).absolute().parents[4]
+    directory = root.absolute() / "rl_runs/comparison"
     try:
+        _saved_comparison_path_info(directory, directory=True)
         paths = list(directory.glob("*/evaluation.json"))
-    except OSError:
+    except (OSError, ValueError):
         return []
     results = []
     for path in paths:
         try:
+            report_info = _saved_comparison_path_info(path)
             report = json.loads(path.read_text(encoding="utf-8-sig"))
             if not isinstance(report, dict):
                 continue
@@ -608,11 +629,16 @@ def list_comparison_results(model_file, *, project_root=None) -> list[dict]:
                 continue
             view = build_comparison_view(report)
             model_dirs, model_names, selection_mode = _saved_comparison_models(report)
-            report_file = str(path.resolve())
+            if view.get("format_version") == 2:
+                controller_names = [controller["label"] for controller in view["controllers"]]
+            else:
+                controller_names = [policy["control"] for policy in view["policies"]]
+            report_file = str(path.absolute())
             row = {"id": path.parent.name, "report_file": report_file,
                    "status": view["status"], "raw_status": report.get("status"),
                    "interrupted": report.get("interrupted", False),
                    "model_dirs": model_dirs, "model_names": model_names,
+                   "controller_names": controller_names,
                    "selection_mode": selection_mode,
                    "test_seeds": list(view["test_seeds"]),
                    "expected_runs": view["expected_runs"],
@@ -622,7 +648,7 @@ def list_comparison_results(model_file, *, project_root=None) -> list[dict]:
                    "elapsed_seconds": view["elapsed_seconds"]}
             if "failed_runs" in view:
                 row["failed_runs"] = view["failed_runs"]
-            results.append((path.stat().st_mtime, report_file, row))
+            results.append((report_info.st_mtime, report_file, row))
         except (OSError, UnicodeError, ValueError, TypeError, AttributeError,
                 KeyError, OverflowError, RecursionError):
             # One malformed, disappearing or unreadable archive must not hide

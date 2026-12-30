@@ -92,7 +92,13 @@ def validate_plan(plan: dict) -> dict:
     if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not math.isfinite(limit) or limit <= 0:
         raise ValueError("Die gemeinsame simulierte Zeitgrenze muss positiv und endlich sein.")
     result["cpu_workers"] = _positive_integer(result.get("cpu_workers", 2), "CPU-Worker", 32)
-    result["gpu_workers"] = _positive_integer(result.get("gpu_workers", 1), "GPU-Worker", 1)
+    has_network = any(controller["kind"] == "monte_carlo" for controller in result["controllers"])
+    if has_network:
+        result["gpu_workers"] = _positive_integer(result.get("gpu_workers", 1), "GPU-Worker", 1)
+    else:
+        if type(result.get("gpu_workers", 0)) is not int or result.get("gpu_workers", 0) not in (0, 1):
+            raise ValueError("Ein Vergleich ohne Netz benötigt keinen GPU-Worker.")
+        result["gpu_workers"] = 0
     for name in ("model_file", "report_file", "progress_file"):
         if not isinstance(result.get(name), str) or not result[name]:
             raise ValueError(f"{name} fehlt.")
@@ -407,9 +413,18 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
             optimized = controller
             break
     if optimized is not None:
-        report['optimized_weights_source'] = {'source': 'saved_comparison_plan', 'weights': optimized['weights'], 'provenance': plan.get('optimization_provenance')}
+        report['optimized_weights_source'] = {'source': 'saved_comparison_plan', 'weights': optimized['weights'],
+                                            'provenance': optimized.get('provenance', plan.get('optimization_provenance'))}
     else:
         report['optimized_weights_source'] = None
+    report["optimized_weights_sources"] = [
+        {"controller": controller["id"], "report_file": controller.get("optimization_report"),
+         "weights": controller["weights"], "provenance": controller.get("provenance", plan.get("optimization_provenance"))}
+        for controller in plan["controllers"]
+        if controller["kind"] == "heuristic" and controller.get("weights") is not None
+    ]
+    if plan.get("reference_run_dir"):
+        report["reference_run_dir"] = plan["reference_run_dir"]
 
     def save():
         report["elapsed_seconds"] = perf_counter() - started

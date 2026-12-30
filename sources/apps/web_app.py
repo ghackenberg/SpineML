@@ -152,6 +152,8 @@ def create_optimizer(model_file: str, max_workers=None):
 
 def _optimization_configuration(model_file, timing_context="streamlit", *, settings=None):
     """Hält Fabrik, Quellstand und Einstellungen für den Ergebnisexport fest."""
+    from apps._internal.optimization.optimization_resume import simulation_evaluation_hashes
+
     model_path = _resolve_model_path(model_file)
     settings = validate_optimization_settings(settings)
     source_hash = hashlib.sha256()
@@ -170,6 +172,8 @@ def _optimization_configuration(model_file, timing_context="streamlit", *, setti
         "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
         "source_sha256": source_hash.hexdigest(),
         "simulation_source_sha256": simulation_hash.hexdigest(),
+        "evaluation_source_version": 1,
+        "evaluation_source_hashes": simulation_evaluation_hashes(SOURCES_DIRECTORY.parent),
         "python_version": sys.version,
         "salabim_version": version("salabim"),
         "platform": sys.platform,
@@ -696,7 +700,12 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                         expected_configuration = dict(_optimization_configuration(model_file, settings=search_settings))
                         expected_configuration["includes_policy_comparison"] = False
                         expected_configuration["initial_weights"] = asdict(initial_weights)
-                        if state["configuration"] != expected_configuration:
+                        # Webtexte und Poolverwaltung verändern keine gemessenen
+                        # Produktionskennzahlen. Der Fachcode bleibt separat geprüft.
+                        ignored = {"source_sha256", "simulation_source_sha256"}
+                        saved_check = {key: value for key, value in state["configuration"].items() if key not in ignored}
+                        expected_check = {key: value for key, value in expected_configuration.items() if key not in ignored}
+                        if saved_check != expected_check:
                             raise RuntimeError("Modell, Quellcode oder Einstellungen wurden während des Laufs geändert.")
                 except Exception as error:
                     state["error"] = str(error)
@@ -791,7 +800,8 @@ def _empty_optimization_state():
 
 def _render_saved_optimization_results(model_file, *, project_root, global_weights, optimization_state=None, blocked=False):
     """Eine Tabellenwahl zeigt vorhandene Ergebnisse, ohne die Gewichte zu wechseln."""
-    from apps._internal.optimization.optimization_export import list_optimization_results
+    from apps._internal.optimization.optimization_export import list_optimization_results, running_optimizations
+    from apps._internal.optimization.optimization_resume import optimization_resume_status
 
     try:
         runs = list_optimization_results(model_file, project_root=project_root, global_weights=global_weights)
@@ -805,11 +815,25 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
                      "in_progress": "Zwischenstand", "paused": "Zwischenstand", "interrupted": "Zwischenstand",
                      "stopping": "Wird gestoppt", "cleanup_uncertain": "Prozessstatus ungeklärt"}
     rows = []
+    active_directories = {str(Path(job["directory"]).resolve()) for job in running_optimizations(project_root)
+                          if job.get("directory")}
     for run in runs:
         elapsed = run.get("elapsed_seconds")
+        if run.get("status") == "finished":
+            availability = "Nicht erforderlich"
+        elif run["directory"] in active_directories:
+            availability = "Läuft – zuerst stoppen"
+        elif run.get("status") == "cleanup_uncertain":
+            availability = "Prozessstatus ungeklärt"
+        else:
+            check = optimization_resume_status(run["report_file"], model_file, project_root=project_root,
+                        global_weights=global_weights,
+                        additional_iterations=st.session_state.get("optimization_extra_rounds_" + run["id"], 0))
+            availability = ("Vorübergehend gesperrt" if blocked else "Möglich") if check["can_resume"] else "Nicht möglich"
         rows.append({
             "Suchlauf": run["id"],
             "Status": status_labels.get(run.get("status"), "Unbekannt"),
+            "Fortsetzen": availability,
             "Bester Suchkostenwert ↓": run.get("best_mean_global_cost"),
             "Max. Suchrunden": run.get("iterations"),
             "Optimierungs-Seeds": ", ".join(map(str, run.get("seeds") or [])),
@@ -844,15 +868,9 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
             value=None if "optimization_extra_rounds_" + run["id"] in st.session_state else 0,
             key="optimization_extra_rounds_" + run["id"],
             help="0 behält bei einem unterbrochenen Lauf das bisherige Rundenziel bei.", disabled=blocked)
-        resume = None
-        reason = ""
-        try:
-            from apps._internal.optimization.optimization_resume import read_optimization_resume
-            resume = read_optimization_resume(run["report_file"], model_file, project_root=project_root,
-                        global_weights=global_weights, additional_iterations=int(additional))
-            reason = resume["reason"]
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            reason = str(error)
+        check = optimization_resume_status(run["report_file"], model_file, project_root=project_root,
+                    global_weights=global_weights, additional_iterations=int(additional))
+        resume = check["resume"]
         if st.button("Optimierung fortsetzen", type="primary", key="optimization_continue_" + Path(model_file).stem,
                      disabled=blocked or resume is None or optimization_state is None):
             try:
@@ -863,8 +881,16 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
                 st.error(f"Optimierung nicht fortgesetzt: {error}")
             else:
                 st.rerun()
-        if reason:
-            st.caption(reason)
+        if blocked:
+            st.info("Fortsetzen ist vorübergehend gesperrt: Ein Rechenauftrag läuft oder sein Prozessstatus ist ungeklärt. Zuerst den laufenden Auftrag beenden oder stoppen.")
+        elif not check["can_resume"]:
+            st.warning("Fortsetzen nicht möglich: " + check["reason"])
+        elif optimization_state is None:
+            st.warning("Der Startzustand der Oberfläche fehlt. Bitte die Seite neu laden.")
+        else:
+            st.caption(check["reason"])
+    elif run.get("status") in ("stopping", "cleanup_uncertain"):
+        st.warning("Die Worker-Beendigung ist noch nicht bestätigt. Bis dahin bleibt Fortsetzen gesperrt.")
     st.subheader("Graphen des ausgewählten Suchlaufs")
     st.caption(f"Suchlauf: {run['id']}. Für einen neuen Steuerungsvergleich werden die gewünschten Varianten separat ausgewählt.")
     if run.get("history_warning"):

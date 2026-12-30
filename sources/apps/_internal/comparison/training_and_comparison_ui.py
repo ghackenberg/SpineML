@@ -310,24 +310,32 @@ def _render_training_progress(job_directory, st):
         st.rerun()
 
 
-def _training_resume_controls(st, selected, model_file, *, blocked=False):
+def _training_resume_controls(st, selected, model_file, *, blocked=False, job=None):
     from apps._internal.training import training_jobs
 
     root = SOURCES_DIRECTORY.parent
+    if _training_result_row(selected, job)["Status"] == "Abgeschlossen":
+        return
+    if job is not None and job.get("blocks_start"):
+        return
     try:
         status = training_jobs.training_resume_status(selected, project_root=root)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         status = {"can_resume": False, "can_restart": False, "reason": str(error)}
     if not status.get("can_resume") and not status.get("can_restart"):
+        st.warning("Training nicht fortsetzbar: " + str(status.get("reason") or "Keine gültige Trainingssicherung vorhanden."))
         return
+    if blocked:
+        st.warning("Fortsetzen derzeit gesperrt: Ein anderer Rechenauftrag läuft oder sein Prozessstatus ist ungeklärt.")
     resume = False
     if status.get("can_resume"):
         resume = st.button("Training fortsetzen", type="primary", key="training_result_resume", disabled=blocked)
     restart = False
     if status.get("can_restart"):
-        st.caption(status.get("restart_reason") or status.get("reason"))
+        if not blocked:
+            st.caption(status.get("restart_reason") or status.get("reason"))
         restart = st.button("Training erneut starten", type="primary", key="training_result_restart", disabled=blocked)
-    elif status.get("reason"):
+    elif status.get("reason") and not blocked:
         st.caption(status["reason"])
     if (resume or restart) and not blocked:
         try:
@@ -485,7 +493,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                     st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
                     st.rerun()
         else:
-            st.info("Kein unterbrochenes Training mit fortsetzbarem Trainingsstand für diese Fabrik vorhanden.")
+            st.info("Für diese Fabrik ist derzeit kein Training fortsetzbar. Vorhandene Zwischenstände und ihre Sperrgründe stehen unter „Trainingsergebnisse“.")
     st.header("4 · Trainingsergebnisse")
     @st.fragment(run_every=5)
     def training_results():
@@ -511,7 +519,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
             history.setdefault(str(path), None)
         selected = _training_result_selection(st, model_file, history)
         if selected is not None:
-            _training_resume_controls(st, selected, model_file, blocked=current_blocked)
+            _training_resume_controls(st, selected, model_file, blocked=current_blocked, job=history[selected])
         if selected is None:
             return
         job = history[selected]
@@ -1088,15 +1096,22 @@ def _saved_comparison_selection(model_file, st, pd, initial_report=None):
         return None
     view["path"] = reports[index]["report_file"]
     st.session_state[view_key] = view
-    _comparison_resume_controls(st, model_file, view["path"])
+    _comparison_resume_controls(st, model_file, view["path"], report=reports[index])
     return Path(view["path"])
 
 
-def _comparison_resume_controls(st, model_file, report_file):
+def _comparison_resume_controls(st, model_file, report_file, *, report=None):
     """Nur ein unvollständiges ausgewähltes Ergebnis kann fortgesetzt werden."""
     from apps._internal.comparison.comparison_jobs import running_evaluations, comparison_resume_status, resume_comparison
 
     path = Path(report_file).absolute() if report_file is not None else None
+    if path is None:
+        return
+    if (report is not None and report.get("status") == "finished" and not report.get("interrupted")
+            and report.get("expected_runs", 0) > 0
+            and report.get("recorded_runs") == report.get("expected_runs")
+            and not report.get("failed_runs", 0)):
+        return
     root = SOURCES_DIRECTORY.parent
     try:
         jobs = running_evaluations(project_root=root)
@@ -1112,6 +1127,12 @@ def _comparison_resume_controls(st, model_file, report_file):
             status = comparison_resume_status(path, project_root=root)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             status["reason"] = str(error)
+    if status.get("completed_cases", 0) > 0 and status.get("pending_cases", 0) == 0:
+        return
+    if protected:
+        st.warning("Fortsetzen derzeit gesperrt: Ein Rechenauftrag läuft oder sein Prozessstatus ist ungeklärt.")
+    elif not status.get("can_resume") and status.get("reason"):
+        st.warning("Vergleich nicht fortsetzbar: " + status["reason"])
     if path is not None and status.get("pending_cases", 0) > 0:
         if st.button("Vergleich fortsetzen", type="primary", key="comparison_result_resume",
                      disabled=protected or not status.get("can_resume")):
@@ -1123,11 +1144,9 @@ def _comparison_resume_controls(st, model_file, report_file):
                 st.session_state["control_comparison_auto_view_report"] = launched["report_file"]
                 st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
                 st.rerun()
-        if status.get("can_resume"):
+        if status.get("can_resume") and not protected:
             st.caption(f"{status['completed_cases']} fertige Testfälle werden übernommen; "
                        f"{status['pending_cases']} offene oder fehlerhafte Testfälle werden neu ausgeführt. Der alte Bericht bleibt erhalten.")
-        elif status.get("reason"):
-            st.caption(status["reason"])
 
 
 def render_control_comparison(report_path: Path | None = None, *, model_file=None, optimization_state=None,

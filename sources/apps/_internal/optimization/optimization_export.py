@@ -307,6 +307,7 @@ def running_optimizations(project_root) -> list[dict]:
             del _OPTIMIZATION_REGISTRY[root]
             return []
         return [{"model_file": entry["model_file"], "status": "active",
+                 "directory": state.get("artifact_directory"),
                  "blocks_start": True, "phase": state.get("phase"),
                  "stop_requested": bool(state.get("stop_requested")),
                  "cleanup_uncertain": bool(state.get("cleanup_uncertain")),

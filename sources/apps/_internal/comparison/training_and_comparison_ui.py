@@ -333,9 +333,13 @@ def _result_archive_actions(st, kind, model_file, selected=None, *, protected=Fa
             st.session_state.pop(restore_key, None)
         def restore_label(value):
             item = by_directory[value]
-            return item.get("model_name") or item["original_name"]
+            name = item.get("model_name") or item["original_name"]
+            if sum((row.get("model_name") or row.get("original_name")) == name for row in archived) > 1:
+                return name + " · " + Path(value).name[-8:]
+            return name
         restore_target = st.selectbox("Gelöschtes Training" if kind == "training" else "Gelöschte Auswertung",
-                                      list(by_directory), format_func=restore_label, key=restore_key)
+                                      list(by_directory), index=None, placeholder="Gelöschtes Ergebnis auswählen",
+                                      format_func=restore_label, key=restore_key)
     left, right = st.columns(2)
     delete = left.button(title + " löschen", key=prefix + "_delete",
                          disabled=selected is None or protected)
@@ -992,7 +996,7 @@ def _comparison_matches_factory(path, model_file):
         return False
 
 
-def _saved_comparison_selection(model_file, st, pd):
+def _saved_comparison_selection(model_file, st, pd, initial_report=None):
     from apps._internal.comparison.comparison_report import list_comparison_results
 
     if model_file is None:
@@ -1022,35 +1026,40 @@ def _saved_comparison_selection(model_file, st, pd):
             "Zeitlimit": report.get("truncated_runs"),
             "Laufzeit (min)": elapsed / 60 if elapsed is not None else None,
         })
-    # Nach neuen/entfernten Berichten dürfen alte Zeilenindizes keinen anderen
-    # Bericht auswählen. Ein ausdrücklicher neuer Start setzt die Ansicht zurück.
+    # Nach neuen/entfernten Berichten darf derselbe Zeilenindex keinen anderen
+    # Bericht anzeigen. Eine frühere Auswahl dient nur als sichtbare Vorbelegung.
     factory = str(Path(model_file).resolve())
     automatic = None
     if st.session_state.get("control_comparison_auto_view_factory") == factory:
         automatic = st.session_state.get("control_comparison_auto_view_report")
     view_key = "comparison_archive_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
     view = dict(st.session_state.get(view_key) or {})
-    if automatic and view.get("last_auto") != automatic:
-        view = {"last_auto": automatic, "path": None}
+    available = {report["report_file"] for report in reports}
+    if automatic in available and view.get("last_auto") != automatic:
+        view = {"last_auto": automatic, "path": automatic}
+    elif not view and initial_report is not None:
+        initial = str(Path(initial_report).absolute())
+        if initial in available:
+            view["path"] = initial
     st.session_state[view_key] = view
     identity = factory + "\0" + "\0".join(report["report_file"] for report in reports)
     identity += "\0" + str(automatic or "")
     key = "comparison_archive_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    default_rows = [index for index, report in enumerate(reports) if report["report_file"] == view.get("path")]
     selected = st.dataframe(pd.DataFrame(rows).style.format({"Laufzeit (min)": "{:.2f}"}, na_rep="—"),
-        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=key)
-    st.caption("Eine Zeile öffnet die gespeicherten Ergebnisse. Die Teilnehmerauswahl für einen neuen Vergleich bleibt unverändert.")
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=key,
+        selection_default={"selection": {"rows": default_rows}})
+    st.caption("Häkchen setzen: Ergebnisse anzeigen. Häkchen entfernen: Anzeige leeren. Gespeicherte Dateien bleiben erhalten.")
     selected_rows = selected.selection.rows
     if not selected_rows:
-        saved_path = view.get("path")
-        if saved_path and any(report["report_file"] == saved_path for report in reports):
-            _comparison_archive_tools(st, model_file, saved_path)
-            return Path(saved_path)
         view["path"] = None
         st.session_state[view_key] = view
         _comparison_archive_tools(st, model_file)
         return None
     index = selected_rows[0]
     if type(index) is not int or not 0 <= index < len(reports):
+        view["path"] = None
+        st.session_state[view_key] = view
         st.warning("Das Archiv hat sich geändert. Bitte erneut auswählen.")
         _comparison_archive_tools(st, model_file)
         return None
@@ -1095,19 +1104,14 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
         else:
             _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
                                    cpu_workers=cpu_workers, selection=selection)
-        selected_path = _saved_comparison_selection(model_file, st, pd)
+        selected_path = _saved_comparison_selection(model_file, st, pd, initial_report=report_path)
         if selected_path is None:
             automatic = st.session_state.get("control_comparison_auto_view_report")
             automatic_factory = st.session_state.get("control_comparison_auto_view_factory")
             if automatic and model_file is not None and automatic_factory == str(Path(model_file).resolve()):
                 candidate = Path(automatic)
-                if candidate.exists() and _comparison_matches_factory(candidate, model_file):
-                    selected_path = candidate
-                elif not candidate.exists():
+                if not candidate.exists():
                     st.info("Für die gestartete Auswertung liegt noch keine Berichtsdatei vor.")
-                    return
-        if selected_path is None and report_path is not None:
-            selected_path = report_path.resolve()
         if selected_path is None:
             return
         if not selected_path.exists():

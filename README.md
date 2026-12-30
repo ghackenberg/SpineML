@@ -2539,20 +2539,11 @@ Das Formular hat drei Register: **„Grundeinstellungen“**, **„Suchverfahren
 
 ##### Suchparameter
 
-Vorgaben des Formulars in [web_app.py](sources/apps/web_app.py):
-
-| Einstellung | Vorgabe | Bedeutung |
-| --- | --- | --- |
-| Maximale Suchrunden | `2` | Höchste Zahl vollständiger Suchiterationen. |
-| Parallele CPU-Worker | `4`, begrenzt durch die CPU-Anzahl | Gleichzeitige Simulationen; einstellbar bis zur CPU-Anzahl, höchstens `20`. |
-| Optimierungs-Seeds | `1, 2` | Gleiche Simulationsfälle für die Standardheuristik und jeden Kandidatensatz. |
-| Anfangsschrittweite | `0.4` | Addierter oder abgezogener Betrag je lokalem Gewicht, kein Prozentsatz. |
-| Zufällige Gewichtssätze pro Runde | `3` | Zusätzliche vollständige Gewichtssätze; `0` schaltet diesen Suchanteil aus. |
-| Breiter suchen nach N erfolglosen Runden | `2` | Schrittweite auf den Anfangswert zurücksetzen; bester Satz bleibt erhalten. |
-| Abbrechen nach N erfolglosen Runden | `4` | Suche ohne Verbesserung beenden; diese Grenze muss über der Rücksetzgrenze liegen. |
-| Such-Seed | `0` | Zufallsfolge der Gewichtssätze, unabhängig vom Zufall der Fabrik. |
-
-Die 25 lokalen Heuristikgewichte bleiben die gesuchten Werte. Die Formulareinstellungen steuern, **wie nach diesen Werten gesucht wird**. Alle verwendeten Einstellungen werden mit den gefundenen Gewichten und dem Optimierungsbericht gespeichert. Die Optimierungs-Seeds dürfen nicht zugleich die zurückgehaltenen Test-Seeds des späteren Vergleichs sein.
+Die Bedeutung aller acht Eingabefelder, ihre Vorgaben und Beispiele stehen unter
+[Konfigurationsparameter der Heuristikoptimierung](#konfigurationsparameter-der-heuristikoptimierung)
+im Ablauf der Weboberfläche. Die Einstellungen bestimmen das Suchverfahren;
+gesucht werden weiterhin die 25 lokalen Heuristikgewichte. Die globalen
+Bewertungsgewichte und die Fabrikgeometrie werden dabei nicht optimiert.
 
 Mit den Vorgaben und den 25 Gewichten werden in zwei Iterationen höchstens
 `53 + 54 = 107` unterschiedliche Kandidaten innerhalb ihrer jeweiligen
@@ -4887,11 +4878,39 @@ Die Oberfläche ist wie ein Buch auf **vier Seiten** aufgeteilt. Die Pfeile am u
 
 #### Seite 1: Heuristik optimieren und Ergebnisse ansehen
 
-Unter **„1 · Heuristische Optimierung“** werden die Gewichtssuche und ihre Einstellungen festgelegt: Suchrunden, CPU-Worker, Anfangsschrittweite, zufällige Gewichtssätze, Neustart- und Abbruchschwelle sowie Seeds.
+Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neuen Gewichtssuche festgelegt. Sie sind auf die Register **„Grundeinstellungen“**, **„Suchverfahren“** und **„Seeds“** verteilt.
+
+##### Konfigurationsparameter der Heuristikoptimierung
+
+**Ein Gewichtssatz enthält die 25 lokalen Heuristikgewichte.** Eine Suchrunde erzeugt mehrere solcher Sätze, simuliert jeden mit allen Optimierungs-Seeds und vergleicht ihre mittleren globalen Kosten. Die folgenden Parameter bestimmen, **wie gesucht wird**; sie sind nicht die gesuchten Gewichte selbst.
+
+| Eingabefeld | Vorgabe | Bedeutung und Beispiel |
+| --- | --- | --- |
+| **Maximale Suchrunden** | `2` | Höchstens so viele Suchrunden werden durchgeführt, nicht nur so viele Simulationen. Jede Runde prüft mehrere Gewichtssätze. Die Erfolglosigkeitsgrenze kann die Suche früher beenden. |
+| **Parallele CPU-Worker für die Gewichtssuche** | `4`, bei weniger verfügbaren CPUs entsprechend weniger | Höchstens so viele Simulationen laufen gleichzeitig. Ein Worker simuliert jeweils **einen Gewichtssatz mit einem Seed**. Vier Worker bedeuten bis zu vier gleichzeitige Läufe, nicht vier unterschiedliche Seeds. Die Gesamtzahl der Testfälle bleibt unverändert. |
+| **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. |
+| **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
+| **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird `h` wieder auf die Anfangsschrittweite gesetzt. Der beste Gewichtssatz bleibt Ausgangspunkt. **Es wird kein zufälliger neuer Startpunkt gewählt.** |
+| **Abbrechen nach N erfolglosen Runden** | `4` | Nach vier Runden ohne Verbesserung seit dem letzten besseren Ergebnis wird die Suche beendet. Eine Schrittweitenrücksetzung setzt diesen Abbruchzähler **nicht** zurück. Der bisher beste Satz bleibt das Ergebnis. |
+| **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall der Fabrik, etwa bei der Defektprüfung. Für die Standardheuristik-Referenzen und jeden Kandidatensatz wird mit jedem angegebenen Seed ein Lauf ausgeführt. Bei `1, 2` sind das **zwei Simulationen je Satz**; ihre globalen Kosten werden gemittelt. Eingaben wie `1, 2` oder `1-5` sind möglich. |
+| **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert nur für die Erzeugung der zufälligen Gewichtssätze. Er macht diese Zufallsfolge unter gleichen Bedingungen wiederholbar. **Er bestimmt weder Fabrikdefekte noch das Netztraining.** |
+
+**Schrittweite und Grenzen hängen zusammen:** Sobald erstmals ein bester Satz vorliegt oder ein kleinerer Kostenmittelwert gefunden wird, übernimmt die Suche diesen Satz und halbiert `h`. Der Zähler für das breitere Weitersuchen und der Zähler für den Abbruch beginnen wieder bei `0`. Ein Gleichstand zählt nicht als Verbesserung. Nach zwei erfolglosen Runden wird mit den Vorgaben breiter gesucht, nach insgesamt vier erfolglosen Runden seit der letzten Verbesserung abgebrochen. Bei nur **zwei maximalen Suchrunden** endet die Suche jedoch schon am Rundenziel, bevor diese Abbruchgrenze erreicht werden kann.
+
+**Zulässige Eingaben:**
+
+- Suchrunden und beide Erfolglosigkeitsgrenzen sind ganze Zahlen ab `1`. Die Abbruchgrenze muss größer als die Grenze für das breitere Weitersuchen sein.
+- Die Workerzahl liegt zwischen `1` und der verfügbaren logischen CPU-Anzahl, höchstens `20`. Mehr Worker benötigen mehr Arbeitsspeicher und garantieren keine entsprechende Beschleunigung.
+- Die Anfangsschrittweite liegt im Formular zwischen `0.000001` und `1`. Auch Nachbargewichte werden auf diesen Bereich begrenzt.
+- Die Zahl zufälliger Gewichtssätze ist eine ganze Zahl ab `0`. Seeds sind ganze Zahlen von `0` bis `4294967295`. Die Liste der Optimierungs-Seeds darf nicht leer sein und keine doppelten Einträge enthalten. Die späteren Test-Seeds müssen davon getrennt bleiben.
+
+Mehr Suchrunden, zusätzliche Zufallssätze und mehr Optimierungs-Seeds erhöhen die Zahl der Simulationen. Die Werte im Formular sind Vorgaben aus [web_app.py](sources/apps/web_app.py), keine Pflichtwerte für jede Fabrik. Beim Start werden die gewählten Einstellungen geprüft und mit dem Lauf gespeichert; sie bleiben während dieser Suche fest.
 
 **„Gewichtsoptimierung starten“** prüft die Gewichtssätze mit parallelen Salabim-Läufen. Jeder Satz wird mit den eingestellten Optimierungs-Seeds bewertet. Gesucht wird der kleinste Mittelwert der globalen Kosten. **Die Suche verändert die Heuristikgewichte, nicht das Fabriklayout.**
 
-Unter **„2 · Optimierungsergebnisse“** stehen die gespeicherten Suchläufe in einer Tabelle. Ein Häkchen zeigt den zugehörigen Kostenverlauf und die Produktionskennzahlen. Eine erfolgreiche Suche speichert die besten Gewichte und ihren Bericht. Ein unterbrochener Lauf kann über **„Optimierung fortsetzen“** weitergeführt werden, wenn ein verwendbarer Zwischenstand vorliegt. Bei **„Zusätzliche Suchrunden“** behält `0` das ursprüngliche Rundenziel bei; ein größerer Wert erweitert es.
+Unter **„2 · Optimierungsergebnisse“** stehen die gespeicherten Suchläufe in einer Tabelle. Ein Häkchen zeigt den zugehörigen Kostenverlauf und die Produktionskennzahlen. Eine erfolgreiche Suche speichert die besten Gewichte und ihren Bericht. Ein unterbrochener Lauf kann über **„Optimierung fortsetzen“** weitergeführt werden, wenn ein verwendbarer Zwischenstand vorliegt.
+
+**„Zusätzliche Suchrunden“ beim Fortsetzen:** Bei einem kompatiblen unterbrochenen Lauf mit vollständig gespeichertem Suchzustand behält `0` das ursprüngliche Gesamtziel bei. Beispiel: Ziel `10`, drei Runden fertig → mit `0` weiter bis Runde `10`, mit `2` weiter bis Runde `12`. Bereits gesicherte Kandidaten-Seed-Läufe werden übernommen. Es gelten die gespeicherten Sucheinstellungen, nicht die Eingaben für eine neue Suche. Ältere Sicherungen ohne vollständigen Suchzustand benötigen eine Zahl zusätzlicher Runden größer als `0` und starten diese ab dem gespeicherten besten Satz; Schrittweite, Zähler und Suchzufallsfolge beginnen dabei neu. Der Knopf zeigt an, welche Fortsetzung möglich ist. Abgeschlossene oder inkompatible Läufe werden nicht auf diese Weise fortgesetzt.
 
 #### Seite 2: Netz trainieren und Trainingsverlauf ansehen
 
@@ -4922,6 +4941,8 @@ Unter **„Gespeicherte Steuerungsvergleiche“** lädt das Häkchen einen früh
 Unter **„6 · Simulation mit Visualisierung“** werden **eine Steuerung**, **ein Simulations-Seed** und die **Simulationsgeschwindigkeit** eingestellt. Verwendbar sind Zufallssteuerung, Standardheuristik, eine gespeicherte optimierte Heuristik oder ein passendes fertiges Netz.
 
 **„Simulation starten“** startet einen einzelnen Salabim-Lauf. Die schematische 3D-Ansicht erscheint direkt im Browser; es öffnet sich kein zusätzliches Simulationsfenster. Sie zeigt die Positionen und Zustände der laufenden Fabrik. Die Kamera lässt sich drehen und zoomen; beim Zeigen auf ein Objekt werden Zustandsangaben sichtbar.
+
+Die 3D-Ansicht wird mit **Three.js** gezeichnet. Die Fabrik wird weiterhin von **Salabim** simuliert. Die [Aufgaben der Bibliotheken und die Anzeigeparameter](#bibliotheken-und-parameter-der-browser-visualisierung) werden weiter unten getrennt erklärt.
 
 Am Ende erscheinen die gemessenen Kennzahlen dieses Laufs. Unter **„Gespeicherte Simulationsergebnisse“** lädt das Häkchen die Kennzahlen und den **letzten gespeicherten Fabrikzustand**. Es spielt nicht die gesamte Animation erneut ab und startet keine Berechnung. Unvollständige Läufe bleiben als solche erkennbar und haben keine vergleichbaren globalen Kosten. Technisch fehlgeschlagene Läufe werden aus dieser Tabelle ausgeblendet; ihre Fehlerprotokolle bleiben gespeichert.
 
@@ -5564,6 +5585,30 @@ Ergebnisse und Fabrikzustände bleiben unter `rl_runs/visualization/<lauf>/` ges
 Schlägt ein Start fehl, steht die Fehlermeldung direkt über der Fabrikansicht. Nach bestätigtem Prozessende wird der Startknopf wieder freigegeben, auch wenn der Lauf schon vor der ersten Szene abgebrochen ist. Ein fehlgeschlagener Lauf startet nicht von selbst neu. Unter Windows werden das Lesen und das atomare Schreiben der Live-Daten koordiniert; eine kurzzeitig gesperrte Zwischenanzeige beendet nicht die Simulation.
 
 Während einer Visualisierung sind andere Rechenstarts und die Fabrikauswahl gesperrt. Der Seitenwechsel beendet die Simulation nicht. Das Schließen der verwalteten Websitzung beendet auch ihre Visualisierung. Die Beobachtung eines einzelnen Laufs ersetzt keinen Vergleich über mehrere Test-Seeds.
+
+##### Bibliotheken und Parameter der Browser-Visualisierung
+
+**Salabim berechnet den Fabrikablauf. Three.js zeichnet die 3D-Ansicht dieses Ablaufs.** Die Browseransicht ist eine eigene schematische Darstellung, keine eingebettete Salabim-Desktopanimation.
+
+| Bibliothek | Aufgabe in der Weboberfläche |
+| --- | --- |
+| **Salabim** | Simuliert auf dem Server die Jobs, Bearbeitungen, Roboterbewegungen und Zeiten. Die ausgewählte Steuerung entscheidet, welche gültigen Aktionen ausgeführt werden. |
+| **Three.js** | JavaScript-Grafikbibliothek für die 3D-Fabrik im Browser. Zeichnet über WebGL Maschinen, Roboter, Puffer und Jobs sowie Kamera und Beleuchtung. Sie berechnet **keine Produktionsentscheidungen oder Kosten**. |
+| **Streamlit** | Baut die vier Webseiten mit Eingabefeldern, Start- und Stoppknöpfen sowie Statusanzeigen auf. Eine eigene Streamlit-Komponente bindet die Three.js-Ansicht ein und übergibt ihr die Szenendaten. |
+| **Altair** | Zeichnet die Kennzahlendiagramme der Optimierung, des Trainings und des Vergleichs. Diese Diagramme sind etwas anderes als die 3D-Fabrik. |
+| **pandas** | Bereitet die Ergebnisdaten für Tabellen und Diagramme auf. Zeichnet und simuliert die Fabrik nicht. |
+
+Die eigene Klasse [BrowserScene](sources/apps/_internal/visualization/browser_scene.py) liest die Positionen und Zustände aus der laufenden Salabim-Simulation und stellt sie als Szenendaten bereit. [browser_scene_view.py](sources/apps/_internal/visualization/browser_scene_view.py) übergibt diese Daten an die Browserkomponente. Der eigene [JavaScript-Code](sources/apps/_internal/visualization/assets/browser_scene.js) aktualisiert damit die Three.js-Objekte. Das Drehen oder Zoomen ändert nur die Kamera, nicht den Fabrikablauf.
+
+**Installation:** Three.js ist in der Version `0.188.0` mit [MIT-Lizenz](sources/apps/_internal/visualization/assets/LICENSE) unter [assets](sources/apps/_internal/visualization/assets) mitgeliefert. Deshalb steht es nicht als Python-Paket in `pyproject.toml`; für den normalen Start sind weder ein zusätzliches `pip install` noch `npm` oder das Nachladen dieser Bibliothek aus dem Internet nötig. Die übrigen genannten Bibliotheken werden über die Python-Projektabhängigkeiten installiert. Für die 3D-Ansicht wird ein WebGL-fähiger Browser benötigt. **CUDA wird für die Anwendung des neuronalen Netzes benötigt, nicht für das Zeichnen der Browseransicht.** Die separate Simulation über `start_simulation.py` behält ihre native Salabim-Visualisierung.
+
+**Einstellbare Parameter auf Seite 4:**
+
+| Eingabefeld | Bedeutung |
+| --- | --- |
+| **Steuerung für die Simulation** | Genau eine Steuerung für diesen Lauf. Eine optimierte Heuristik lädt den gewählten gespeicherten Gewichtssatz; ein Netz lädt seine gespeicherten Gewichte und wählt deterministisch. Es wird nichts neu trainiert oder optimiert. |
+| **Simulations-Seed** | Startwert für den Fabrikzufall dieses einzelnen Laufs; Vorgabe `91`. Er ist keine Anzahl von Wiederholungen. |
+| **Simulationsgeschwindigkeit** | Gewünschte **simulierte Fabrikstunden pro realer Sekunde**; Vorgabe `5`, einstellbar von `0.1` bis `100`. Bei `5` sollen in einer realen Sekunde fünf Fabrikstunden vergehen. Der tatsächliche Lauf kann bei hohem Rechenaufwand langsamer sein. Die Einstellung ändert nicht die im Modell hinterlegten Maschinen- oder Robotergeschwindigkeiten. |
 
 #### Trainiertes Netz im normalen Runner einsetzen
 

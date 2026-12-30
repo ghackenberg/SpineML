@@ -4163,8 +4163,9 @@ anschließend eine Fabrikepisode mit Simulations-Seed `1`.
 
 ##### Trainings-Seed `201`: für das Netz und den Lernablauf
 
-Beim Webtraining setzt `MonteCarloModel` beim Erstellen eines neuen
-Netzes den Zufall im Lernprogramm auf den Startwert `201`. Dieser Seed gehört also zum
+Im Trainingsformular ist `201` als Startwert für den Trainingszufall voreingestellt
+und kann geändert werden. `MonteCarloModel` verwendet den gewählten Wert beim
+Erstellen eines neuen Netzes. Dieser Seed gehört also zum
 **Erstellen und Trainieren des Netzes**, nicht zur Fabriksimulation.
 
 **Mit `201` möchten wir bei einem neu gestarteten Trainingsversuch konkret Folgendes wiederholbar machen:**
@@ -4191,7 +4192,9 @@ daraus ein anderer Trainingsverlauf entstehen.
 Diese Seeds bestimmen den Zufall innerhalb der Fabrik, zum Beispiel bei
 Defekten. Sie werden unabhängig vom Trainings-Seed `201` festgelegt.
 Die Nummern **1 bis 4** unten bezeichnen **Ablaufschritte**, keine Seed-Werte.
-Die tatsächlich verwendeten Simulations-Seeds stehen jeweils in der Überschrift:
+Die Seed-Werte der Voreinstellung stehen jeweils in der Überschrift:
+
+Die folgenden Seed-Werte sind die **Vorgaben des Trainingsformulars**, keine fest vorgeschriebenen Werte. Alle vier Seed-Gruppen sind einstellbar. Sie dürfen sich nicht überschneiden und werden mit dem Netz gespeichert.
 
 1. **Vor dem Training: Seeds `31–40`**
 
@@ -4201,7 +4204,8 @@ Die tatsächlich verwendeten Simulations-Seeds stehen jeweils in der Überschrif
    - **Referenzwerte:** Für jede der vier Zeitkennzahlen berechnen wir den
      Mittelwert über die zehn Läufe.
    - **Simulationszeitgrenze:** Wir nehmen den **längsten Simulationsendzeitpunkt**
-     dieser zehn Läufe und verdoppeln ihn:
+     dieser zehn Läufe und multiplizieren ihn mit dem eingestellten Reservefaktor.
+     Mit der Vorgabe `2` ergibt sich:
 
      ```text
      Zeitgrenze = ceil(längste Heuristik-Endzeit × 2)
@@ -4236,14 +4240,13 @@ Die tatsächlich verwendeten Simulations-Seeds stehen jeweils in der Überschrif
    **Die Prüfung macht das Netz nicht besser – sie zeigt uns, ob das bisherige
    Lernen etwas gebracht hat.**
 
-   Aktuell werden die Ergebnisse **nur protokolliert**. Schlechte Ergebnisse
-   ändern nicht automatisch die Lernrate oder die Gewichte; es wird auch
-   nicht automatisch der beste Zwischenstand ausgewählt. Danach läuft das
-   Training mit `1–30` weiter, solange das Episodenbudget noch nicht ausgeschöpft ist.
+   Dafür werden echte Salabim-Prüfläufe mit einem eingefrorenen Netzstand ausgeführt. Die Ergebnisse werden gespeichert und unter **„Trainingsverlauf anzeigen“** dargestellt: als Kostenkurven je Entwicklungs-Seed und als Tabelle einschließlich Zeitlimit-Abbrüchen. Die dargestellten Kurven verwenden die deterministische Auswahl; zusätzlich werden stochastische Prüfberichte gespeichert.
+
+   Aus diesen Prüfungen wird **nicht gelernt**. Sie ändern weder automatisch die Lernrate noch die Netzgewichte und wählen auch nicht automatisch den besten Zwischenstand aus. Danach lernt das Netz mit den Trainings-Seeds weiter, bis das eingestellte Episodenziel erreicht ist. Das Prüfintervall ist einstellbar; geprüft wird an der nächsten vollständigen Lernphase und am Trainingsende.
 
 4. **Abschließender Steuerungsvergleich: Seeds `91–100`**
 
-   Diese Fälle bleiben vom Training getrennt. Netz, Heuristik und Zufallssteuerung werden mit denselben Test-Seeds verglichen.
+   Während des Trainings werden diese Seeds für den späteren Endvergleich gespeichert, aber noch nicht ausgeführt. Erst ein Klick auf **„Steuerungsvergleich“** startet die echten Salabim-Testläufe: das ausgewählte Netz, die Zufallssteuerung sowie Standardheuristik und optimierte Heuristik werden mit denselben Test-Seeds geprüft. Dabei wird nicht gelernt. Der vollständige Ablauf steht unter [Steuerungen auf getrennten Testfällen vergleichen](#auf-getrennten-test-seeds-vergleichen).
 
 Die konkreten Nummern sind frei gewählt. **Wichtig ist, Lern- und Prüffälle getrennt zu halten.**
 
@@ -4333,17 +4336,17 @@ Kommunikation liefert eine Fehlermeldung.**
 
 <a id="belohnung-beim-webtraining"></a>
 
-#### Belohnung beim Webtraining für Example 5
+#### Belohnung beim Webtraining
 
 Während der Episode erhält der Actor bei jedem Schritt den Reward $0$.
 Erst am Ende bewertet die RL-Umgebung den Produktionslauf. Je kleiner die
 Trainingskosten sind, desto größer ist die Endbelohnung.
 
 $$
-K_{\mathrm{Training}} = K_{\mathrm{global}} + 20 \cdot \frac{U}{N} + 30 \cdot I_{\mathrm{Zeitlimit}}
+K_{\mathrm{Training}} = K_{\mathrm{global}} + \lambda_{\mathrm{unfertig}} \cdot \frac{U}{N} + \lambda_{\mathrm{Abbruch}} \cdot I_{\mathrm{Zeitlimit}}
 $$
 
-Die Werte `20` und `30` sind die Vorgaben und die Einstellungen des mitgelieferten Example-5-Netzes. Für neue Netze können beide Zuschläge im Trainingsformular geändert werden. Sie werden mit dem Lauf gespeichert und beim Fortsetzen unverändert übernommen. Die folgenden Rechenbeispiele verwenden weiterhin die Vorgaben.
+Die beiden Zuschläge werden vor einem neuen Training im Webformular eingestellt. Sie werden mit dem Lauf gespeichert und beim Fortsetzen unverändert übernommen. Das mitgelieferte Example-5-Netz und die folgenden Rechenbeispiele verwenden die Vorgaben `20` und `30`.
 
 $$
 R_{\mathrm{Ende}} = \frac{1}{1 + K_{\mathrm{Training}}}
@@ -4352,7 +4355,9 @@ $$
 | Größe | Bedeutung |
 |---|---|
 | $K_{\mathrm{global}}$ | [Globale Bewertungszahl](#globale-bewertungszahl) aus Produktionsdauer, Verspätung, Transportzeit, Werkzeugwechselzeit und Qualität |
+| $\lambda_{\mathrm{unfertig}}$ | Einstellbarer Zuschlag für den unfertigen Jobanteil; im Formular **„Zuschlag für den unfertigen Jobanteil“**, Vorgabe `20` |
 | $U/N$ | Anteil der noch unfertigen Jobs $U$ an allen Jobs $N$ |
+| $\lambda_{\mathrm{Abbruch}}$ | Einstellbarer Zuschlag bei Simulationszeitlimit; im Formular **„Zuschlag bei Simulationszeitlimit“**, Vorgabe `30` |
 | $I_{\mathrm{Zeitlimit}}$ | $1$ bei Abbruch wegen der simulierten Zeitgrenze, $0$ bei regulärem Abschluss |
 
 ##### Wann ist eine Episode regulär beendet?
@@ -4364,24 +4369,26 @@ Bewertung ein. Bei regulärem Abschluss entfallen beide Zuschläge.
 
 ##### Wie wird Warten behandelt?
 
-Die **Wartemaske** sperrt Warten, sobald für das betreffende Objekt mindestens
+Bei eingeschalteter **Wartemaske** ist Warten gesperrt, sobald für das betreffende Objekt mindestens
 eine gültige produktive Aktion verfügbar ist. Andernfalls bleibt Warten
 erlaubt. Es gibt weder einen direkten Abzug pro Warteschritt noch einen
 Zuschlag für die Wartequote im Endreward (`training_wait_weight=0`).
 Verlängert sich durch Warten die Produktionsdauer, kann sich das trotzdem
 auf die globale Bewertung auswirken.
 
-##### Wie lassen sich die Hyperparameter einstellen?
+##### Wie werden die beiden Reward-Zuschläge gewählt?
 
-### 1. Referenzkosten bestimmen
+Beide Werte werden manuell im Trainingsformular gewählt. Die folgende Rechnung hilft, sie zum Kostenmaßstab der Fabrik einzuordnen; das Programm passt die Zuschläge nicht automatisch an. Sie sind keine lokalen Heuristikgewichte und keine gelernten Netzgewichte.
 
-Vor dem Training werden die durchschnittlichen Globalkosten der heuristischen SPS berechnet:
+###### 1. Referenzkosten bestimmen
+
+Vor dem Training werden die durchschnittlichen Globalkosten der Standardheuristik berechnet:
 
 ```math
 \overline{K}_{\mathrm{Ref}} = \frac{1}{n}\sum_{i=1}^{n} K_{\mathrm{global},i}
 ```
 
-### 2. Hinreichende Bedingung für die Hyperparameter
+###### 2. Hinreichende Bedingung für die Zuschläge
 
 Da die Globalkosten nicht negativ sind und bei einem Zeitlimit mindestens ein Job unfertig ist, können wir folgende hinreichende Bedingung formulieren:
 
@@ -4389,7 +4396,7 @@ Da die Globalkosten nicht negativ sind und bei einem Zeitlimit mindestens ein Jo
 \boxed{\overline{K}_{\mathrm{Ref}} < \lambda_{\mathrm{Abbruch}} + \frac{\lambda_{\mathrm{unfertig}}}{N_{\mathrm{gesamt}}}}
 ```
 
-### 3. Anwendung auf Example 5
+###### 3. Anwendung auf Example 5 mit den Vorgaben 20 und 30
 
 Bei [Example 5](sources/simulationexamples/example_5.py) mit 24 Jobs ergaben die
 [zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
@@ -4410,9 +4417,9 @@ Damit wird selbst ein Zeitlimit-Abbruch mit nur einem unfertigen Job und
 theoretischen Globalkosten von null schlechter bewertet als der
 durchschnittliche heuristische Referenzwert.
 
-### 4. Anwendung auf andere Fabriklayouts
+###### 4. Anwendung auf andere Fabriklayouts
 
-Für alle vier Layouts gelten dieselben Strafgewichte. Die Fabriken B, C und D
+Für dieses Rechenbeispiel gelten in allen vier Zeilen dieselben Zuschläge `20` und `30`. Bei einem neuen Training können andere Werte eingestellt werden. Die Fabriken B, C und D
 sind fiktive Rechenbeispiele.
 
 | Fabrik | Referenzkosten | Jobs | Untergrenze der Abbruchkosten | Bedingung |
@@ -4610,7 +4617,7 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    nach dieser Aktion bis zum Ende derselben Episode zusammen?** Diese Summe
    heißt **Return**.
 
-   Beim Webtraining gilt `gamma=1`: Eine spätere Belohnung wird mit ihrem
+   Mit der Web-Vorgabe `gamma=1` gilt: Eine spätere Belohnung wird mit ihrem
    vollen Wert addiert, nicht abgeschwächt. Die Zwischenschritte haben Reward
    `0`; erst am Ende gibt es die Abschlussbelohnung.
 
@@ -4632,7 +4639,7 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
    **Was bedeutet Lernbaseline?**
 
-   Das Webtraining verwendet `past-total-return` als **Lernbaseline**.
+   Das Webtraining verwendet voreingestellt `past-total-return` als **Lernbaseline**.
    Damit fragen wir: **War diese Episode besser oder schlechter als die
    bisherigen Trainingsepisoden im Durchschnitt?**
 
@@ -4829,7 +4836,7 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, wird ein passendes gespeichertes Netz ausgewählt. Verglichen werden Zufallssteuerung, Standardheuristik, optimierte Heuristik und das ausgewählte Netz.
+4. **Steuerungen vergleichen:** Sobald Heuristikoptimierung und Netz fertig sind, wird ein passendes gespeichertes Netz ausgewählt. **„Steuerungsvergleich“** startet neue Testsimulationen mit Zufallssteuerung, Standardheuristik, optimierter Heuristik und diesem Netz. Pro Webvergleich wird genau ein Netz ausgewählt.
 
 Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
 
@@ -4854,7 +4861,7 @@ Zum Beispiel:
    | Einstellung | Vorgabe |
    | --- | --- |
    | Trainingsepisoden | `1000` |
-   | Parallele Simulations-Worker | `2`, begrenzt durch die CPU-Anzahl |
+   | Maximale Simulations-Worker | `2`; einstellbar bis zur CPU-Anzahl, höchstens `20` |
    | Episoden pro Lernphase | `2` |
    | Lernrate und Minibatchgröße | `0.0001` und `64` |
    | Gamma und Lernbaseline | `1.0` und `past-total-return` |
@@ -4865,17 +4872,24 @@ Zum Beispiel:
    | Trainingsstand sichern | nach jeder Lernphase |
    | Zeitreserve gegenüber der Heuristik | Faktor `2` |
 
-   Trainings-Seed und die vier getrennten Simulations-Seed-Gruppen sind ebenfalls einstellbar. Die [Belohnung und Seeds](#reward-und-episodenende) werden mit dem Lauf gespeichert. `past-episode-mean` benötigt Gamma `1`; `past-total-return` kann auch mit kleinerem Gamma verwendet werden.
+   Alle Tabellenwerte sind **Vorgaben und vor dem Start einstellbar**, keine festen Werte für jedes Training. Trainings-Seed und die vier getrennten Simulations-Seed-Gruppen sind ebenfalls einstellbar. Die [Belohnung und Seeds](#reward-und-episodenende) werden mit dem Lauf gespeichert. `past-episode-mean` benötigt Gamma `1`; `past-total-return` kann auch mit kleinerem Gamma verwendet werden.
 
 3. **Training starten:** Erst **„Neues Netz trainieren“** startet die Berechnung. Der Modellordner liegt unter `trained_models/monte-carlo/` und erhält zusätzlich zum gewählten Namen eine eindeutige Kennung. Vorhandene Modelle werden nicht überschrieben.
 
    Der zugehörige Webauftrag wird unter `rl_runs/training_jobs/` gespeichert. Diese Status- und Startdaten bleiben für die Wiederaufnahme über die Oberfläche erhalten; die Netzdateien liegen im Modellordner.
 
-4. **Fortschritt beobachten:** Angezeigt werden gesicherte gelernte Episoden, verbleibende Episoden, reale Laufzeit und Protokolle. Die Diagramme zeigen Trainingsreward, Produktionskosten, fertige und unfertige Jobs sowie Prüfungen auf den Entwicklungs-Seeds. Aus den Prüfungen wird nicht gelernt. Die Test-Seeds bleiben für den Endvergleich zurückgehalten; eine erfolgreiche Entwicklungsprüfung beweist keine Übertragbarkeit auf andere Layouts.
+4. **Fortschritt beobachten:** Unter **„Trainingsverlauf anzeigen“** wird der gewünschte Lauf ausgewählt. Angezeigt werden gesicherte gelernte Episoden, verbleibende Episoden und reale Laufzeit. Dazu gehören:
+
+   - **Trainingsreward:** Einzelwerte und gleitender Mittelwert über bis zu 20 Episoden.
+   - **Produktionskosten:** Werte der regulär beendeten Episoden; Zeitlimit-Abbrüche werden gesondert gezählt.
+   - **Fertige und unfertige Jobs:** Verlauf je Trainingsepisode.
+   - **Entwicklungsprüfungen:** Kosten je Entwicklungs-Seed und Tabelle mit Zeitlimit-Abbrüchen. Dafür werden echte Salabim-Läufe mit einem eingefrorenen Netzstand ausgeführt, ohne daraus zu lernen.
+
+   Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Steuerungsvergleich“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
 
 5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Unter **„Training fortsetzen“** wird der unterbrochene Lauf mit seinen gespeicherten Einstellungen und seinem bisherigen Lernstand wiederaufgenommen. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
 
-6. **Modell für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeichertes Netz für den Steuerungsvergleich“**. Frühere fertige Netze bleiben auswählbar. Trainingsrewards verschiedener Reward-Einstellungen sind nicht direkt vergleichbar; für den Steuerungsvergleich gelten gemeinsame Produktionskennzahlen und Kosten.
+6. **Modell für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeichertes Netz für den Steuerungsvergleich“**. Frühere fertige Netze bleiben auswählbar. Die Oberfläche wählt jeweils **ein Netz pro Vergleich**, keine Gruppe mehrerer Netze. Für ein anderes Netz wird die Auswahl geändert und ein eigener Vergleich gestartet.
 
 Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fenster mit dem Fortschritt. **Dieses Fenster zeigt nur den Fortschritt; sein Schließen beendet den Trainer nicht.**
 
@@ -4886,7 +4900,8 @@ Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden d
 - **Web-Tab:** Der letzte zugehörige Tab muss während des Trainings offen bleiben. Wird er geschlossen, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
 - **Standby verhindern:** Der Rechner muss während des Trainings eingeschaltet bleiben.
 - **Kontrolliert beenden:** `Strg+C` im Starter-Terminal beendet die Websitzung und ihre Aufträge. Der letzte vollständig gespeicherte Trainingsstand bleibt erhalten.
-- **Laufumgebung:** Während des Trainings müssen die installierten Pakete unverändert bleiben. Im selben Laufordner darf kein zweiter Trainer gestartet werden.
+- **Sicher pausieren:** **„Training sicher stoppen“** ist für eine Pause mit anschließendem Fortsetzen vorgesehen. Vorbereitung, laufende Simulationen oder Prüfungen können vorher noch zu Ende laufen.
+- **Laufumgebung:** Während des Trainings müssen Pakete, Quellcode und Fabrikdatei unverändert bleiben. Im selben Laufordner darf kein zweiter Trainer gestartet werden.
 
 Startbefehl und Verhalten des Webstarters stehen unter [Optimierung mit Webinterface](#optimierung-mit-webinterface).
 
@@ -4907,9 +4922,17 @@ model.pt     → trainierter Actor für die Aktionsauswahl
 trained_models/monte-carlo/mc_masked_baseline_1000/
 ```
 
-Bei einem neuen Training legt die Weboberfläche automatisch eigene Ordner für Netzdateien, Sicherungen und Protokolle an. Für die Verwendung des mitgelieferten Netzes sind diese Ordner nicht erforderlich.
+Neue Webtrainings speichern Netzdateien, Sicherungen und Lernprotokolle gemeinsam im neuen Modellordner. Der gewählte Modellname wird um eine eindeutige Kennung ergänzt:
 
-Die folgenden Abschnitte erklären die sechs Dateien anhand des gespeicherten Example-5-Laufs `mc_masked_baseline_1000`. Die Zahlen sind Angaben dieses Laufs, keine allgemeinen Vorgaben für andere Fabriken. Gekürzte Ausschnitte sind ausdrücklich gekennzeichnet.
+```text
+trained_models/monte-carlo/<Modellname_Kennung>/ → Netz, Sicherungen und Lernprotokolle
+rl_runs/training_jobs/<Modellname_Kennung>/     → Startplan und Status des Webauftrags
+rl_runs/comparison/<Vergleichskennung>/         → Ergebnisse eines Steuerungsvergleichs
+```
+
+Für die Wiederaufnahme über die Oberfläche bleiben Modellordner und zugehöriger Webauftrag erhalten. Zum Anwenden des mitgelieferten fertigen Netzes ist kein neuer Trainingsauftrag nötig.
+
+Die folgenden Abschnitte erklären die sechs zentralen Trainingsdateien anhand des gespeicherten Example-5-Laufs `mc_masked_baseline_1000`. Die Zahlen sind Angaben dieses Laufs, keine allgemeinen Vorgaben für andere Fabriken. Gekürzte Ausschnitte sind ausdrücklich gekennzeichnet. Zusätzliche Fortschritts- und Prüfdateien werden anschließend erklärt.
 
 ##### 1. `manifest.json`: Beschreibung des Netzes und seines Trainings
 
@@ -4966,6 +4989,8 @@ Bei der Kostenberechnung wird jede Zeitkennzahl durch ihren Referenzwert geteilt
 | `response_timeout` | `120` | Erlaubtes technisches Warten auf eine Simulationsnachricht oder das Threadende in realen Sekunden. |
 | `cost_version` | `production_v3` | Verwendete Kostenbewertung. |
 | `training_wait_weight` | `0` | Kein direkter Zuschlag für den freiwilligen Warteanteil im Trainingsreward. |
+
+Neue Läufe speichern hier zusätzlich `unfinished_job_weight` und `time_limit_penalty`: die im Formular gewählten Zuschläge für unfertige Jobs und das Simulationszeitlimit. Im älteren mitgelieferten Manifest fehlen diese beiden Einträge; dort gelten die bisherigen Werte `20` und `30`. Die Datei wird beim Laden nicht umgeschrieben.
 
 Die übrigen Größen legen die vorbereiteten Plätze fest:
 
@@ -5123,6 +5148,8 @@ Dieses Dictionary fasst die Einstellungen für die Wiederaufnahme zusammen:
 
 Die Werte werden für das Fortsetzen übernommen. Sie sind keine Aufforderung, vor jedem Start manuell dieselben Parameter erneut einzugeben.
 
+Neue Läufe speichern außerdem die gewählten Netzgrößen (`embedding_dim`, `hidden_dim`), Entwicklungs-Seeds (`development_seeds`) und Reward-Zuschläge (`unfinished_job_weight`, `time_limit_penalty`). Die Zuschläge werden zusätzlich als `training_cost_parameters` im Manifest dokumentiert. Diese neuen Angaben sind nicht alle im älteren Example-5-Manifest enthalten; dessen oben beschriebene Werte bleiben unverändert.
+
 **Ältere Wartefelder:** Im gespeicherten Manifest stehen außerdem `voluntary_wait_penalty=0`, `voluntary_wait_penalty_mode="constant"` und `voluntary_wait_penalty_cap=10`. Diese älteren Metadaten kommen in mehreren Gruppen vor. Der Abzugswert ist `0`; Modus und Obergrenze aktivieren deshalb keinen Warteabzug. Der aktuelle Loader entfernt diese alten Null-Einstellungen aus seiner Arbeitskopie, ohne das gespeicherte Manifest umzuschreiben.
 
 ###### 9. Weitere Einträge im Manifest
@@ -5135,7 +5162,8 @@ Nicht jeder Eintrag ist ein Dictionary. Die übrigen Angaben haben diese Bedeutu
 | `policy_class` | Verwendete Actor-Klasse `MonteCarloPolicy`. |
 | `checkpoint_file` | Verweis auf den Actor-Export `model.pt`. |
 | `training_checkpoint_file` | Verweis auf den vollständigen Lernstand `training_checkpoint.pt`. |
-| `train_seeds`, `evaluation_seeds` | Lern- und Test-Simulations-Seeds. |
+| `train_seeds`, `evaluation_seeds` | Lern- und Test-Simulations-Seeds. Die Test-Seeds werden beim Start des Steuerungsvergleichs tatsächlich ausgeführt. |
+| `development_seeds` bei neuen Läufen | Seeds der während des Trainings ausgeführten Zwischenprüfungen. |
 | `workers`, `requested_workers` | Tatsächlich verwendete und angeforderte Workerzahl, hier jeweils `2`. |
 | `requested_episodes` | Ursprüngliches Ziel von `1000` Trainingsepisoden. |
 | `training_mode` | Lernen aus vollständigen neuen Episoden (`on_policy_complete_episodes`). |
@@ -5288,7 +5316,11 @@ Die erste Sammlung enthielt `945` Entscheidungseinträge und verwendete zunächs
 
 **Warum bleiben alle sechs Dateien erhalten?** `manifest.json` und `model.pt` werden zur Anwendung des Netzes verwendet. Der vollständige Checkpoint ermöglicht die Wiederaufnahme, der Trainingsbericht bestätigt den Abschluss für die Weboberfläche. Beim Fortsetzen eines Webtrainings werden zusätzlich die beiden JSONL-Protokolle auf Vollständigkeit geprüft. Sie sind deshalb nicht bloß entbehrliche Textkopien.
 
-Neue Läufe schreiben zusätzlich `checkpoint_progress.json`. Diese kleine Datei ordnet die angezeigte Episodenzahl der gesicherten Trainingsdatei zu. Sie ersetzt nicht `training_checkpoint.pt`.
+##### Zusätzliche Fortschritts- und Prüfdateien
+
+- **`checkpoint_progress.json`:** Neue Läufe speichern hier gesicherte Episoden, Sammlungen und Gewichtsupdates sowie die Zuordnung zum Checkpoint. Diese kleine Datei dient der Fortschrittsanzeige und ersetzt nicht `training_checkpoint.pt`.
+- **`checkpoint_<Episodenstand>.pt`:** Eingefrorener Netzstand für eine Entwicklungsprüfung. Während dieser Prüfung lernt das Netz nicht weiter.
+- **`development_<Episodenstand>_deterministic.json` und `development_<Episodenstand>_stochastic.json`:** Ergebnisse tatsächlich ausgeführter Salabim-Prüfläufe auf den Entwicklungs-Seeds. Die deterministischen Berichte liefern die Entwicklungskurven und die Tabelle in der Weboberfläche. Diese Berichte sind keine Endtests auf den zurückgehaltenen Test-Seeds.
 
 **Nur eigene oder vertrauenswürdige Netzdateien laden.** Die Worker-Umgebungen werden beim Verlassen der Lernmethode auch im Fehlerfall geschlossen.
 
@@ -5304,7 +5336,7 @@ Neue Läufe schreiben zusätzlich `checkpoint_progress.json`. Diese kleine Datei
 .\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume trained_models/monte-carlo/mein_lauf --model sources/simulationexamples/example_5.py
 ```
 
-Die gespeicherten Einstellungen und das ursprüngliche Ziel bleiben erhalten:
+Die gespeicherten Einstellungen und das ursprüngliche Ziel bleiben erhalten. Beispiel für ein Ziel von 1.000 Episoden:
 
 ```text
 Trainingsziel:       1.000 Episoden
@@ -5312,7 +5344,7 @@ Vollständig gelernt:    38 Episoden
 Noch zu lernen:        962 Episoden
 ```
 
-Es werden keine weiteren 1.000 Episoden angehängt und keine neuen Heuristikreferenzen berechnet. Gewichte, Adam-Zustand, Zähler und Zufallszustände werden geladen. Eine beim Abbruch noch nicht fertig gelernte Sammlung wird neu gesammelt; die laufende Simulation selbst wird nicht eingefroren.
+In diesem Beispiel fehlen noch 962 Episoden; es werden nicht weitere 1.000 angehängt. Es werden auch keine neuen Heuristikreferenzen berechnet. Gewichte, Adam-Zustand, Lernbaseline, Zähler und Zufallszustände werden geladen. Eine beim Abbruch noch nicht fertig gelernte Sammlung wird neu gesammelt; die laufende Simulation selbst wird nicht eingefroren.
 
 **Dabei gelten diese Bedingungen:**
 
@@ -5320,10 +5352,11 @@ Es werden keine weiteren 1.000 Episoden angehängt und keine neuen Heuristikrefe
 - **Gleiche Anzahl sichtbarer CUDA-GPUs:** Diese Anzahl wird beim Laden geprüft. Ein anderer Rechner garantiert trotzdem keinen identischen Trainingsverlauf.
 - **Nur ein Trainer je Laufordner:** Eine Betriebssystem-Sperre verhindert gleichzeitiges Schreiben. Das Manifest nicht verändern, um Prüfungen zu umgehen.
 - **Vollständiger Checkpoint:** Ältere Läufe ohne diese Sicherung können nicht zuverlässig fortgesetzt werden.
+- **Unveränderter Webauftrag:** Die Oberfläche prüft Fabrik und Quellcode gegen den gespeicherten Startplan. Abweichungen werden als Fehler gemeldet, statt unbemerkt mit einem anderen Programmstand weiterzulernen.
 
-`Strg+C` versucht zusätzlich, den Actor als `model.pt` zu speichern. Für die Wiederaufnahme zählt aber `training_checkpoint.pt`. Nach einem Rechnerneustart muss der Resume-Befehl erneut eingegeben werden.
+Im direkt gestarteten internen Trainer bewirkt `Strg+C` den Rückgriff auf den letzten vollständig gesicherten Lernstand und versucht, diesen auch als `model.pt` zu exportieren. Für die Wiederaufnahme zählt `training_checkpoint.pt`. Im Webbetrieb ist stattdessen **„Training sicher stoppen“** vorgesehen. Nach einem Rechnerneustart wird der Lauf erneut unter **„Training fortsetzen“** ausgewählt.
 
-Der neue Abschlussbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur für den neuen Aufruf (`timing_scope=current_invocation`), nicht für die gesamte Trainingsgeschichte.
+Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur für den neuen Aufruf (`timing_scope=current_invocation`). Die Webauftragsanzeige führt die reale Laufzeit der bisherigen Aufrufe zusammen.
 
 **Webläufe über die Oberfläche fortsetzen:** Dabei wird auch der Status des Webauftrags aktualisiert. Ein direkt eingegebener interner CLI-Befehl aktualisiert diesen Auftragsstatus nicht automatisch.
 
@@ -5333,17 +5366,19 @@ Der neue Abschlussbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur fü
 
 **Der Vergleich prüft, wie gut die fertigen Steuerungen dieselbe Fabrik steuern. Dabei wird nicht mehr gelernt.**
 
-1. **Voraussetzungen erfüllen:** Die optimierten Heuristikgewichte und ein passendes fertig trainiertes Netz müssen vorhanden sein. Erst dann wird der Webknopf **„Steuerungsvergleich“** aktiv.
+1. **Modell auswählen:** Unter **„Gespeichertes Netz für den Steuerungsvergleich“** wird genau ein zur Fabrik passendes fertiges Netz gewählt. Die optimierten Heuristikgewichte müssen ebenfalls vorhanden sein. Erst dann wird **„Steuerungsvergleich“** aktiv. Ein anderes gespeichertes Netz kann anschließend für einen eigenen Vergleich ausgewählt werden.
 
-2. **Neue Testläufe starten:** Zufallssteuerung, Standardheuristik, optimierte Heuristik und Netz werden erneut in Salabim ausgeführt. Alle verwenden dieselbe Fabrik, dieselbe Kostenbewertung, dieselben Zeitreferenzen und dieselbe Simulationszeitgrenze. Die Ergebnisse der Gewichtssuche werden nicht als Vergleichsergebnisse übernommen.
+2. **Neue Testläufe starten:** Ein Klick auf **„Steuerungsvergleich“** startet echte neue Salabim-Läufe für Zufallssteuerung, Standardheuristik, optimierte Heuristik und das ausgewählte Netz. Alle verwenden dieselbe Fabrik, dieselbe Kostenbewertung, dieselben Zeitreferenzen und dieselbe Simulationszeitgrenze. Ergebnisse des Trainings oder der Gewichtssuche werden nicht als neue Testergebnisse übernommen.
 
-3. **Getrennte Seeds verwenden:** Der Webvergleich übernimmt die reservierten Test-Seeds des Netzes. Beim mitgelieferten Example-5-Netz sind das `91–100`. Diese Fälle werden nicht für Training, Gewichtssuche oder Entwicklungsprüfungen verwendet.
+3. **Gespeicherte Test-Seeds ausführen:** Der Webvergleich verwendet `evaluation_seeds` aus dem gewählten Modell. Diese Seeds wurden beim Training für diesen Zweck gespeichert. Beim mitgelieferten Example-5-Netz sind das `91–100`: zehn Seeds mit jeweils vier Steuerungen ergeben **40 neue Testsimulationen**. Die Oberfläche zeigt deren Ergebnisse. Überschneidungen mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds sind nicht erlaubt.
 
-4. **Netz deterministisch ausführen:** Es wählt den erlaubten Kandidaten mit dem höchsten Logit. Die gespeicherte Wartemaske bleibt aktiv. Wir bewerten deshalb **Netz und Wartemaske zusammen**, nicht nur die gelernten Gewichte. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
+4. **Netz deterministisch ausführen:** Es wählt den erlaubten Kandidaten mit dem höchsten Logit. Die beim Training gespeicherte Einstellung der Wartemaske wird übernommen. Ist die Maske eingeschaltet, wird **Netz und Wartemaske zusammen** beurteilt; bei einem ohne Maske trainierten Netz wird sie nicht nachträglich aktiviert. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
 
-5. **Ergebnisse abwarten:** Die CPU-Steuerungen laufen in einem Prozesspool. Ein zusätzlicher CUDA-Worker hält das Netz geladen und führt dessen Testläufe nacheinander aus. Die Oberfläche zeigt Worker, Seeds, Entscheidungen, simulierte Zeit und reale Laufzeit. Ein fertiges Einzelergebnis erscheint, sobald sein Simulationslauf endet.
+5. **Ergebnisse ablesen:** Die CPU-Steuerungen laufen in einem Prozesspool. Ein zusätzlicher CUDA-Worker hält das Netz geladen und führt dessen Testläufe nacheinander aus. Die Oberfläche aktualisiert Fortschritt, Abschlussstatus, Gesamtvergleich und Ergebnisse je Simulations-Seed automatisch. Ein Simulationslauf zählt erst als erfasst, wenn sein Ergebnis vorliegt.
 
-Jeder Webvergleich erhält einen neuen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten.
+Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten. Die Oberfläche zeigt für die ausgewählte Fabrik und das ausgewählte Netz den neuesten passenden Bericht wieder an; das Öffnen der Seite startet keine neue Simulation.
+
+**Getrennte Berichte verschiedener Netze sind nur unter gleichen Vergleichsbedingungen direkt vergleichbar:** gleiche Fabrik, Test-Seeds, Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze. Der Trainingsreward allein eignet sich dafür nicht, weil neue Netze mit unterschiedlichen Zuschlägen trainiert werden können.
 
 ##### Welche Kosten zeigt der Vergleich?
 
@@ -5361,7 +5396,7 @@ total_cost = global_cost + 20 × unfertiger Jobanteil
                          + freiwilliger Warteanteil + 30 × Zeitlimit
 ```
 
-**Der Unterschied zum Training:** In diesen Vergleichskosten zählt der freiwillige Warteanteil mit. Beim Webtraining hat dieser Anteil Gewicht `0` und wird nicht direkt bestraft.
+**Diese Vergleichsformel bleibt für alle Steuerungen gleich:** `20` für den unfertigen Jobanteil, `30` für das Zeitlimit und Wartegewicht `1`. Andere Werte im Trainingsformular ändern nur den Trainingsreward des neuen Netzes, nicht diese gemeinsame Vergleichsbewertung. Im Webtraining bleibt das direkte Wartegewicht `0`. Die globalen Produktionskosten `global_cost` werden in beiden Fällen aus denselben Produktionskennzahlen berechnet.
 
 ##### Wann wird ein Mittelwert angezeigt?
 
@@ -5378,10 +5413,10 @@ Abschlussquote, fertige Jobs und Zeitlimits bleiben zusätzlich sichtbar. Jeder 
 Dieser interne Befehl lädt das gespeicherte Netz und vergleicht es standardmäßig deterministisch mit Zufallssteuerung und Standardheuristik. Er startet kein Training. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir rl_runs/training/mein_lauf --output rl_runs/comparison/mein_vergleich.json
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir trained_models/monte-carlo/mein_lauf --model sources/simulationexamples/example_5.py --output rl_runs/comparison/mein_vergleich.json
 ```
 
-Benötigt werden `model.pt` und `manifest.json`. Für die Netzauswahl wird CUDA verwendet. Die gespeicherte Wartemaske bleibt aktiv.
+Benötigt werden `model.pt` und `manifest.json`. Für die Netzauswahl wird CUDA verwendet. Die gespeicherte Einstellung der Wartemaske wird übernommen.
 
 | Option | Bedeutung |
 | --- | --- |
@@ -5449,10 +5484,10 @@ Für einen Prozesspool gibt es `TrainedPolicyFactory`. Sie erstellt je Lauf eine
 
 **Für den normalen Betrieb reicht die Weboberfläche.** Die folgenden Befehle sind für eigene Versuche gedacht. Ihre Standardwerte sind nicht dieselben wie beim Webtraining.
 
-Beispiel: einen neuen Lauf mit 100 Episoden starten:
+Beispiel: einen neuen Lauf mit 100 Episoden, Kostenreward und Entwicklungsprüfung starten:
 
 ```console
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --algorithm monte-carlo --output rl_runs/reinforce --episodes 100 --workers 4 --episodes-per-update 4 --device cuda
+.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --algorithm monte-carlo --output trained_models/monte-carlo/mein_versuch --episodes 100 --workers 4 --episodes-per-update 4 --training-wait-weight 0 --development-every 100 --device cuda
 ```
 
 - **Fabrik:** Ohne `--model` wird `example_5.py` verwendet.
@@ -5472,18 +5507,20 @@ Die wichtigsten Einstellungen:
 | `--baseline-mode` | `none` | Keine Lernbaseline. `past-episode-mean` benötigt Gamma `1`; `past-total-return` unterstützt auch kleinere Gamma-Werte. |
 | `--embedding-dim`, `--hidden-dim` | `32`, `64` | Größe der gelernten Zeilenmerkmale und des Bewertungsnetzes. |
 | `--unfinished-job-weight`, `--time-limit-penalty` | `20`, `30` | Zuschläge für den Trainingsreward, nicht die optimierten Heuristikgewichte. |
+| `--training-wait-weight` | nicht gesetzt | Im Beispiel aktiviert `0` den Kostenreward mit den Zuschlägen, ohne einen direkten Zuschlag für die Wartequote. |
 | `--mask-wait` | aus | Mit diesem Schalter wird Warten bei gültigen Nicht-Wartealternativen gesperrt. |
 | `--seed` | `0` | Startwert des Trainingszufalls, kein Simulations-Seed. |
 | `--train-seeds` | `1–10` | Simulations-Seeds für die Lernerfahrungen. |
 | `--baseline-seeds` | `31–40` | Heuristikläufe für Zeitreferenzen und Zeitgrenze. |
-| `--development-seeds` | `41, 42` | Zwischenprüfungen ohne Lernen, getrennt von den anderen Seed-Gruppen. |
-| `--evaluation-seeds` | `101–105` aus `TEST_SEEDS` der Webanwendung | Zurückgehaltene Test-Seeds. |
+| `--development-seeds` | `41, 42` | Seeds für Zwischenprüfungen, getrennt von den anderen Gruppen. Sie allein starten noch keine Prüfungen. |
+| `--development-every` | nicht gesetzt | Aktiviert Lernprotokolle und echte Entwicklungsprüfungen. `100` prüft an der nächsten vollständigen Lernphase nach jeweils 100 Episoden und am Trainingsende. |
+| `--evaluation-seeds` | `101–105` aus `TEST_SEEDS` der Webanwendung | Beim Training für den späteren Endvergleich gespeichert. Ausgeführt werden sie erst durch den Evaluator oder den Start des Webvergleichs. |
 | `--max-simulation-time` | automatisch | Eine manuell gesetzte positive Grenze ersetzt die automatische Zeitgrenze, nicht die Zeitreferenzen. |
 | `--limit-safety-factor` | `2.0` | Reservefaktor für die automatische Zeitgrenze. |
 | `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. |
 | `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen sichern. |
 
-Die tatsächliche Workerzahl ist höchstens `min(workers, episodes, episodes_per_update)`. Im Beispiel laufen daher höchstens vier Simulationen parallel.
+Die tatsächliche Workerzahl ist höchstens `min(workers, episodes, episodes_per_update)`. Im Beispiel laufen daher höchstens vier Simulationen parallel. Ohne `--development-every` führt der interne Trainingsbefehl keine Entwicklungsprüfungen aus; der Webstarter setzt dieses Intervall dagegen ausdrücklich.
 
 **Viele Worker und lange Episoden benötigen viel CPU-RAM.** Vor einem langen Lauf freien Speicher, Kühlung und Standby-Einstellungen prüfen. Die Erklärung von Minibatches, Gamma und Lernbaseline steht im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung).
 
@@ -5505,7 +5542,7 @@ Die zugehörigen Einstellungen stehen im [Manifest](trained_models/monte-carlo/m
 
 #### Was zeigen die Entwicklungsprüfungen?
 
-Nach dem Training wurden die Entwicklungs-Seeds **41 und 42** geprüft. Beide Auswahlmodi beendeten auf jedem Seed **24 von 24 Jobs**:
+Die Entwicklungs-Seeds **41 und 42** wurden bereits an Zwischenständen während des Trainings geprüft. Die folgende Tabelle zeigt die Prüfung am Stand nach **1.000 gelernten Episoden**. Beide Auswahlmodi beendeten dabei auf jedem Seed **24 von 24 Jobs**:
 
 | Netzauswahl | Mittlere Gesamtkosten über die beiden Seeds |
 | --- | ---: |
@@ -5513,6 +5550,8 @@ Nach dem Training wurden die Entwicklungs-Seeds **41 und 42** geprüft. Beide Au
 | Stochastisch mit Policy-Seed `501` | `11,265` |
 
 Die Einzelwerte stehen in den Berichten mit [deterministischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json) und [stochastischer Auswahl](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_stochastic.json).
+
+Im Modellordner liegen außerdem die Entwicklungsberichte der früheren Zwischenstände. Die Oberfläche stellt deren deterministische Ergebnisse unter **„Trainingsverlauf anzeigen“** dar. Die Ergebnisse des abschließenden Testvergleichs erscheinen dagegen im Bereich **„Steuerungsvergleich“**, nachdem dieser ausdrücklich gestartet wurde.
 
 **Diese Ergebnisse stammen aus Entwicklungsprüfungen, nicht aus dem abschließenden Vergleich auf den Test-Seeds.** Außerdem war die Wartemaske aktiv. Die Werte zeigen deshalb die Leistung von Netz und Maske gemeinsam. „24 Jobs beendet“ bedeutet nicht, dass alle Produkte intakt waren; Ausschuss und Herabstufungen werden in den Produktionskosten berücksichtigt.
 

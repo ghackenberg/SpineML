@@ -638,7 +638,10 @@ stateDiagram-v2
   übergebenen Jobs, Zielen und Lagerzeiten ausführen.
 - **Beladung speichern:** `current_job` und die vorgegebenen Jobdaten übernehmen.
 - **Bewegen:** Grundgeschwindigkeit `1.5`; Schwankungen kommen aus `SimRobot`.
+- **Seitlich zurückfahren:** Nach der Ablage im Hauptpuffer fährt der Roboter zuerst hoch und danach automatisch auf seine seitliche Warteposition (`x=+1` links, `x=-1` rechts). Dafür ist keine zusätzliche Policy-Auswahl nötig. Die echte Rückfahrzeit zählt zur Transportzeit; alle Steuerungen verwenden denselben Ablauf.
 - **Bridge benachrichtigen:** Nach der Ablage `notify_state_change()` aufrufen.
+
+Damit wartet ein leerer Korridorroboter nach dieser Übergabe nicht mehr in der Mitte. Eine vollständige Kollisionsprüfung oder gegenseitige Sperrung der Übergabezone ist damit noch nicht eingebaut. Da die Rückfahrt Zeit benötigt, müssen neue Ergebnisse getrennt von älteren Läufen ohne Rückfahrt bewertet werden; alte Such- und Trainingssicherungen passen nicht unverändert zu diesem geänderten Simulationsablauf.
 
 ### `SimMachine.py`
 

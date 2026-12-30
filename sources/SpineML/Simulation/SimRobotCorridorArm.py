@@ -152,6 +152,9 @@ class SimRobotCorridorArm(SimRobot):
             self.current_job = None
             self.state_load.set("empty")
             yield from self.move_up_from_storage(movement_speed)
+            if target_type == "sim_corridor_store_main":
+                # Nach der Übergabe nicht über dem Fahrweg des Hauptroboters warten.
+                yield from self.move_to_corridor_storage_x(movement_speed)
             return
 
         return

@@ -313,114 +313,6 @@ def _render_training_progress(job_directory, st):
         st.rerun()
 
 
-def _result_archive_actions(st, kind, model_file, selected=None, *, protected=False):
-    """Löschen heißt hier archivieren; Wiederherstellen startet keinen Auftrag."""
-    if kind == "training":
-        from apps._internal.training.training_archive import archive_training, list_archived_trainings, restore_training
-        archive, list_archived, restore = archive_training, list_archived_trainings, restore_training
-        title = "Training"
-        explanation = "Das gespeicherte Netz, Trainingssicherungen und Lernprotokolle werden gemeinsam archiviert."
-    else:
-        from apps._internal.comparison.comparison_archive import archive_comparison, list_archived_comparisons, restore_comparison
-        archive, list_archived, restore = archive_comparison, list_archived_comparisons, restore_comparison
-        title = "Auswertung"
-        explanation = "Nur dieser Vergleich wird archiviert. Netze und Heuristikgewichte bleiben erhalten."
-    root = SOURCES_DIRECTORY.parent
-    factory = str(Path(model_file).resolve())
-    prefix = kind + "_result_actions_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
-    notice = st.session_state.pop(prefix + "_notice", None)
-    if notice:
-        st.success(notice)
-    try:
-        archived = list_archived(model_file, project_root=root)
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        archived = []
-        st.warning(f"Gelöschte Ergebnisse sind nicht lesbar: {error}")
-    restore_target = None
-    if archived:
-        by_directory = {item["directory"]: item for item in archived}
-        restore_key = prefix + "_restore"
-        if st.session_state.get(restore_key) not in by_directory:
-            st.session_state.pop(restore_key, None)
-        def restore_label(value):
-            item = by_directory[value]
-            name = item.get("model_name") or item["original_name"]
-            if sum((row.get("model_name") or row.get("original_name")) == name for row in archived) > 1:
-                return name + " · " + Path(value).name[-8:]
-            return name
-        restore_target = st.selectbox("Gelöschtes Training" if kind == "training" else "Gelöschte Auswertung",
-                                      list(by_directory), index=None, placeholder="Gelöschtes Ergebnis auswählen",
-                                      format_func=restore_label, key=restore_key)
-    left, right = st.columns(2)
-    delete = left.button(title + " löschen", key=prefix + "_delete",
-                         disabled=selected is None or protected)
-    undo = right.button("Löschen rückgängig machen", key=prefix + "_undo",
-                        disabled=restore_target is None or (kind == "training" and protected))
-    if protected:
-        st.caption("Laufende Aufträge oder ein ungeklärter Prozessstatus sind vor dem Löschen geschützt.")
-    elif selected is None:
-        st.caption("Zum Löschen zuerst ein gespeichertes Ergebnis auswählen.")
-    selected = str(Path(selected).absolute()) if selected is not None else None
-    pending_key = prefix + "_confirm"
-    if st.session_state.get(pending_key) != selected:
-        st.session_state.pop(pending_key, None)
-    if delete and selected and not protected:
-        st.session_state[pending_key] = selected
-    if st.session_state.get(pending_key) and not protected:
-        name = Path(selected).name if kind == "training" else Path(selected).parent.name
-        st.warning(f"{title} „{name}“ löschen? {explanation} Das Löschen kann rückgängig gemacht werden.")
-        confirm, cancel = st.columns(2)
-        confirmed = confirm.button("Löschen bestätigen", type="primary", key=prefix + "_confirm_button")
-        if cancel.button("Abbrechen", key=prefix + "_cancel"):
-            st.session_state.pop(pending_key, None)
-            st.rerun()
-        if confirmed:
-            try:
-                archive(selected, project_root=root)
-            except (OSError, ValueError, TypeError, RuntimeError) as error:
-                st.error(f"{title} nicht gelöscht: {error}")
-            else:
-                st.session_state.pop(pending_key, None)
-                if kind == "training":
-                    st.session_state["training_results_selection_" + factory] = None
-                    selection_key = "comparison_models_" + factory
-                    if selection_key in st.session_state:
-                        st.session_state[selection_key] = [value for value in st.session_state[selection_key]
-                                                           if str(Path(value).absolute()) != selected]
-                    # Die Vergleichsseite kann gerade ausgeblendet sein. Auch
-                    # ihre gemerkte Auswahl darf das gelöschte Netz nicht behalten.
-                    book_inputs = dict(st.session_state.get("_book_page_inputs") or {})
-                    comparison_inputs = dict(book_inputs.get(3) or {})
-                    if selection_key in comparison_inputs:
-                        comparison_inputs[selection_key] = [value for value in comparison_inputs[selection_key]
-                                                            if str(Path(value).absolute()) != selected]
-                        book_inputs[3] = comparison_inputs
-                        st.session_state["_book_page_inputs"] = book_inputs
-                else:
-                    view_key = "comparison_archive_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
-                    st.session_state[view_key] = {"path": None}
-                    for key in ("control_comparison_new_report_path", "control_comparison_auto_view_report"):
-                        if st.session_state.get(key) == selected:
-                            st.session_state.pop(key, None)
-                st.session_state[prefix + "_notice"] = title + " gelöscht. Die Dateien bleiben im Archiv und können wiederhergestellt werden."
-                st.rerun()
-    if undo and restore_target and not (kind == "training" and protected):
-        try:
-            restored = restore(restore_target, project_root=root)
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.error(f"Wiederherstellen nicht möglich: {error}")
-        else:
-            if kind == "training":
-                st.session_state["training_results_selection_" + factory] = str(restored)
-            else:
-                st.session_state["control_comparison_auto_view_report"] = str(restored)
-                st.session_state["control_comparison_auto_view_factory"] = factory
-                view_key = "comparison_archive_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
-                st.session_state[view_key] = {"path": str(restored), "last_auto": str(restored)}
-            st.session_state[prefix + "_notice"] = title + " wiederhergestellt. Es wurde keine Berechnung gestartet."
-            st.rerun()
-
-
 def _training_resume_controls(st, selected, model_file, *, blocked=False):
     from apps._internal.training import training_jobs
 
@@ -621,7 +513,6 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
         selected = _training_result_selection(st, model_file, history)
         if selected is not None:
             _training_resume_controls(st, selected, model_file, blocked=current_blocked)
-        _result_archive_actions(st, "training", model_file, selected, protected=current_blocked)
         if selected is None:
             return
         job = history[selected]
@@ -1143,7 +1034,6 @@ def _saved_comparison_selection(model_file, st, pd, initial_report=None):
     st.subheader("Gespeicherte Steuerungsvergleiche")
     if not reports:
         st.caption("Für diese Fabrik ist noch keine passende Auswertung gespeichert.")
-        _comparison_archive_tools(st, model_file)
         return None
     modes = {"deterministic": "Deterministisch", "stochastic": "Stochastisch", "mixed": "Getrennte Modi", "unknown": "Nicht angegeben", "not_applicable": "Kein Netz"}
     statuses = {"finished": "Abgeschlossen", "in_progress": "Zwischenstand", "failed": "Fehlgeschlagen", "incomplete": "Unvollständig"}
@@ -1188,23 +1078,21 @@ def _saved_comparison_selection(model_file, st, pd, initial_report=None):
     if not selected_rows:
         view["path"] = None
         st.session_state[view_key] = view
-        _comparison_archive_tools(st, model_file)
         return None
     index = selected_rows[0]
     if type(index) is not int or not 0 <= index < len(reports):
         view["path"] = None
         st.session_state[view_key] = view
         st.warning("Das Archiv hat sich geändert. Bitte erneut auswählen.")
-        _comparison_archive_tools(st, model_file)
         return None
     view["path"] = reports[index]["report_file"]
     st.session_state[view_key] = view
-    _comparison_archive_tools(st, model_file, view["path"])
+    _comparison_resume_controls(st, model_file, view["path"])
     return Path(view["path"])
 
 
-def _comparison_archive_tools(st, model_file, report_file=None):
-    """Die Werkzeuge bleiben auch ohne aktuelle Tabellenzeile sichtbar."""
+def _comparison_resume_controls(st, model_file, report_file):
+    """Nur ein unvollständiges ausgewähltes Ergebnis kann fortgesetzt werden."""
     from apps._internal.comparison.comparison_jobs import running_evaluations, comparison_resume_status, resume_comparison
 
     path = Path(report_file).absolute() if report_file is not None else None
@@ -1214,7 +1102,7 @@ def _comparison_archive_tools(st, model_file, report_file=None):
         protected = any(path is not None and job.get("blocks_start") and Path(job["directory"]).resolve() == path.parent
                         for job in jobs)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        st.warning(f"Entfernen derzeit gesperrt: Prozessstatus nicht sicher lesbar. {error}")
+        st.warning(f"Fortsetzen derzeit gesperrt: Prozessstatus nicht sicher lesbar. {error}")
         return
     status = {"can_resume": False}
     if path is not None:
@@ -1238,7 +1126,6 @@ def _comparison_archive_tools(st, model_file, report_file=None):
                        f"{status['pending_cases']} offene oder fehlerhafte Testfälle werden neu ausgeführt. Der alte Bericht bleibt erhalten.")
         elif status.get("reason"):
             st.caption(status["reason"])
-    _result_archive_actions(st, "comparison", model_file, path, protected=protected)
 
 
 def render_control_comparison(report_path: Path | None = None, *, model_file=None, optimization_state=None,

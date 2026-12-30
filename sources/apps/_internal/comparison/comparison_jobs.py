@@ -658,7 +658,7 @@ def start_comparison(run_dirs, **options) -> dict:
 
 def _comparison_resume_plan(report_file, root):
     """Übernimmt nur gültige abgeschlossene Fälle eines unveränderten Versuchs."""
-    from apps._internal.comparison.comparison_archive import _source_directory, _assert_inactive
+    from apps._internal.comparison.comparison_run_safety import _source_directory, _assert_inactive
     from apps._internal.comparison.comparison_report import build_comparison_view
     from apps._internal.comparison.parallel_control_comparison import build_cases
 
@@ -730,7 +730,7 @@ def comparison_resume_status(report_file, *, project_root=None) -> dict:
     root = Path(project_root or PROJECT_ROOT).resolve()
     result = {"can_resume": False, "reason": "", "completed_cases": 0, "pending_cases": 0}
     try:
-        from apps._internal.comparison.comparison_archive import _source_directory
+        from apps._internal.comparison.comparison_run_safety import _source_directory
         from apps._internal.comparison.comparison_report import build_comparison_view
 
         source = _source_directory(report_file, root) / "evaluation.json"

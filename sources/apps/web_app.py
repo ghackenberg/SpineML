@@ -725,8 +725,9 @@ def _streamlit_app():
     from apps._internal.training import training_jobs as training_controller
     from apps._internal.optimization.optimization_export import running_optimizations
 
-    st.set_page_config(page_title="SpineML · Optimierung und Steuerungsvergleich", layout="wide")
-    st.title("SpineML · Optimierung und Steuerungsvergleich")
+    st.set_page_config(page_title="SpineML · Werkzeug für Fabriksteuerungen", layout="wide")
+    st.title("SpineML · Werkzeug für Fabriksteuerungen")
+    st.caption("Steuerungen entwickeln · Heuristiken optimieren · Netze trainieren · Ergebnisse vergleichen")
     if os.environ.get("SPINEML_WEB_SESSION_ID"):
         st.caption("Verwaltete Sitzung: Schließen des letzten SpineML-Tabs beendet nach etwa 8 Sekunden "
                    "auch laufende Optimierungen, Trainings und Vergleiche. Gespeicherte Dateien bleiben erhalten.")

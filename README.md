@@ -2471,6 +2471,10 @@ Die Weboberfläche speichert die gefundenen Gewichte.
 Ein kleinerer Suchkostenmittelwert allein beweist noch keine Verbesserung
 auf neuen Produktionsfällen.
 
+Unter **„2 · Optimierungsergebnisse“** werden die gespeicherten Suchläufe angezeigt, die zur ausgewählten Fabrikkonfiguration und Bewertung passen. Eine Tabellenzeile zeigt unter anderem Suchkostenwert, maximale Suchrunden, Seeds, Workerzahl und Laufzeit. Durch Anklicken eines Laufs erscheinen dessen gespeicherte Kostenkurve, Produktionskennzahlen und Abweichungen vom ersten Kandidaten. Das funktioniert auch nach einem Neustart, ohne die Suche erneut auszuführen.
+
+Die Auswahl dient nur zum Ansehen. Für den Steuerungsvergleich werden weiterhin die neuesten passenden Heuristikgewichte geladen. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
+
 Der anschließende [Steuerungsvergleich](#vergleichsergebnisse-im-browser-ansehen)
 wird ausdrücklich gestartet, sobald auch ein passendes fertiges Netz vorhanden ist.
 Er prüft Zufallssteuerung, Standardheuristik, optimierte Heuristik und die ausgewählten Netze

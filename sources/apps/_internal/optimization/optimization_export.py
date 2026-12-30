@@ -4,16 +4,291 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
+import json
 import math
 from numbers import Integral, Real
 from pathlib import Path
 import threading
 
 from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
+from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
 
 _OPTIMIZATION_REGISTRY = {}
 _OPTIMIZATION_REGISTRY_LOCK = threading.Lock()
+_PROJECT_ROOT = Path(__file__).resolve().parents[4]
+_SAVED_METRIC_FIELDS = (
+    ("Makespan", "makespan", None),
+    ("Total job tardiness", "total_tardiness", None),
+    ("Transport time", "total_transport_time", None),
+    ("Tool change time", "tool_change_time", None),
+    ("Scrap rate (%)", "scrap_rate", "scrap_job_count"),
+    ("Rework rate (%)", "rework_rate", "rework_job_count"),
+    ("Downgrade rate (%)", "downgrade_rate", "downgraded_job_count"),
+)
+
+
+def _saved_number(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            if math.isfinite(value):
+                return value
+        except OverflowError:
+            pass
+    return None
+
+
+def _saved_nonnegative_number(value):
+    value = _saved_number(value)
+    return value if value is not None and value >= 0 else None
+
+
+def _saved_integer(value, minimum=0):
+    if type(value) is int and value >= minimum:
+        return value
+    return None
+
+
+def _saved_first(sources, key, validator=None):
+    for source in sources:
+        value = source.get(key)
+        if validator is not None:
+            value = validator(value)
+        if value is not None:
+            return value
+    return None
+
+
+def _saved_metric_value(metrics, attribute, count_attribute):
+    value = _saved_number(metrics.get(attribute))
+    if count_attribute is None:
+        return value
+    if value is None:
+        # Rates are properties, not dataclass fields, in current saved reports.
+        # Require both recorded counts; constructing the dataclass would silently
+        # supply zero defaults for fields absent from an older report.
+        count = _saved_number(metrics.get(count_attribute))
+        total = _saved_number(metrics.get("total_jobs"))
+        if count is None or total is None or count < 0 or total < 0:
+            return None
+        value = count / total if total else 0.0
+    return _saved_number(value)
+
+
+def _saved_metric_row(evaluation, candidate):
+    seeds = evaluation.get("metrics_by_seed")
+    if not isinstance(seeds, list) or not seeds or not all(isinstance(seed, dict) for seed in seeds):
+        return None
+    row = {"Candidate": candidate}
+    for label, attribute, count_attribute in _SAVED_METRIC_FIELDS:
+        values = [_saved_metric_value(seed, attribute, count_attribute) for seed in seeds]
+        # A partial seed mean is not the mean displayed by a live optimization.
+        value = sum(values) / len(values) if all(value is not None for value in values) else None
+        if value is not None and count_attribute is not None:
+            value *= 100.0
+        row[label] = _saved_number(value)
+    if all(row[label] is None for label, _, _ in _SAVED_METRIC_FIELDS):
+        return None
+    return row
+
+
+def _saved_ordered_evaluations(records):
+    """Recover live callback order, never turn a missing predecessor into candidate 1."""
+    if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
+        raise ValueError("Der gespeicherte Kandidatenverlauf enthält keine gültige Auswertungsliste.")
+    if not records:
+        return []
+    indexed = any("candidate" in item or "iteration" in item for item in records)
+    if not indexed:
+        ordered = records
+    else:
+        indexed_records = []
+        for item in records:
+            iteration = _saved_integer(item.get("iteration", 1), 1)
+            candidate = _saved_integer(item.get("candidate"), 1)
+            if iteration is None or candidate is None:
+                raise ValueError("Im gespeicherten Verlauf fehlen Kandidatennummern.")
+            indexed_records.append((iteration, candidate, item))
+        indexed_records.sort(key=lambda item: item[:2])
+        previous_iteration = 0
+        previous_candidate = 0
+        for iteration, candidate, _ in indexed_records:
+            if iteration != previous_iteration:
+                if iteration != previous_iteration + 1:
+                    raise ValueError("Im gespeicherten Verlauf fehlen Suchrunden.")
+                previous_iteration = iteration
+                previous_candidate = 0
+            if candidate != previous_candidate + 1:
+                raise ValueError("Im gespeicherten Verlauf fehlen Kandidaten oder kommen doppelt vor.")
+            previous_candidate = candidate
+        ordered = [item for _, _, item in indexed_records]
+    evaluations = []
+    for item in ordered:
+        evaluation = item.get("evaluation", item)
+        if not isinstance(evaluation, dict):
+            raise ValueError("Der gespeicherte Kandidatenverlauf enthält eine ungültige Auswertung.")
+        evaluations.append(evaluation)
+    return evaluations
+
+
+def _saved_direct_costs(value):
+    if not isinstance(value, list) or not value:
+        return []
+    if not all(_saved_number(item) is not None for item in value):
+        raise ValueError("Der gespeicherte Kostenverlauf enthält fehlende oder ungültige Werte.")
+    return list(value)
+
+
+def _saved_direct_metrics(value):
+    if not isinstance(value, list) or not value:
+        return []
+    rows = []
+    candidates = set()
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("Der gespeicherte Kennzahlenverlauf enthält eine ungültige Zeile.")
+        candidate = _saved_integer(item.get("Candidate"), 1)
+        if candidate is None or candidate in candidates:
+            raise ValueError("Im gespeicherten Kennzahlenverlauf fehlen Kandidatennummern oder kommen doppelt vor.")
+        candidates.add(candidate)
+        row = {"Candidate": candidate}
+        for label, _, _ in _SAVED_METRIC_FIELDS:
+            row[label] = _saved_number(item.get(label))
+        if any(row[label] is not None for label, _, _ in _SAVED_METRIC_FIELDS):
+            rows.append(row)
+    rows.sort(key=lambda row: row["Candidate"])
+    return rows
+
+
+def _saved_history(payload, results):
+    costs, metrics, warnings = [], [], []
+    for source in (results, payload):
+        records = source.get("candidate_evaluations")
+        if records is None or records == []:
+            continue
+        try:
+            evaluations = _saved_ordered_evaluations(records)
+            values = [_saved_number(item.get("mean_global_cost")) for item in evaluations]
+            if all(value is not None for value in values):
+                costs = values
+            else:
+                warnings.append("Gespeicherte Kandidatenkosten fehlen; die unvollständige Kostenkurve wird nicht angezeigt.")
+            for candidate, evaluation in enumerate(evaluations, 1):
+                row = _saved_metric_row(evaluation, candidate)
+                if row is not None:
+                    metrics.append(row)
+            break
+        except ValueError as error:
+            warnings.append(str(error))
+    # Older exports stored the already-assembled live graph data at top level.
+    for key, reader in (("costs", _saved_direct_costs), ("metrics", _saved_direct_metrics)):
+        if (costs if key == "costs" else metrics):
+            continue
+        for source in (results, payload):
+            try:
+                values = reader(source.get(key))
+                if values:
+                    if key == "costs":
+                        costs = values
+                    else:
+                        metrics = values
+                    break
+            except ValueError as error:
+                warnings.append(str(error))
+    if any(row[label] is None for row in metrics for label, _, _ in _SAVED_METRIC_FIELDS):
+        warnings.append("Gespeicherte Kennzahlen fehlen teilweise; Lücken werden nicht durch Nullwerte ersetzt.")
+    return costs, metrics, " ".join(dict.fromkeys(warnings)) or None
+
+
+def list_optimization_results(model_file, *, project_root=None, global_weights=None) -> list[dict]:
+    """Read saved search histories for exactly this factory and optional evaluation.
+
+    Only ``rl_runs/optimization/*/optimization_report.json`` is inspected. No
+    factory is imported, simulation started, or artifact changed. ``costs`` and
+    ``metrics`` have the same shape and candidate order as the live web graphs;
+    unavailable values stay absent/None, never synthetic zero measurements.
+    """
+    root = Path(project_root or _PROJECT_ROOT).resolve()
+    factory = Path(model_file)
+    if not factory.is_absolute():
+        factory = root / factory
+    factory = factory.resolve()
+    expected_weights = _json_value(global_weights) if global_weights is not None else None
+    found = []
+    for path in (root / "rl_runs/optimization").glob("*/optimization_report.json"):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+            if not isinstance(payload, dict):
+                continue
+            # Reject non-finite numbers anywhere in an otherwise valid JSON file.
+            payload = _json_value(payload, "Gespeicherter Laufbericht")
+            report = payload.get("run_report", {})
+            provenance = payload.get("provenance", {})
+            if not isinstance(report, dict) or not isinstance(provenance, dict):
+                continue
+            results = report.get("results", {})
+            if not isinstance(results, dict):
+                continue
+            configurations = [source["configuration"] for source in (report, provenance, payload)
+                              if isinstance(source.get("configuration"), dict)]
+            if not configurations:
+                continue
+            configuration = configurations[0]
+            if not model_file_matches(factory, configuration.get("model_sha256")):
+                continue
+            if any("model_sha256" in item and not model_file_matches(factory, item["model_sha256"])
+                   for item in configurations[1:]):
+                continue
+            if expected_weights is not None and any(item.get("global_weights") != expected_weights
+                                                    for item in configurations):
+                continue
+            result = _saved_first((results, payload), "optimization_result")
+            if result is not None and not isinstance(result, dict):
+                continue
+            result = result or {}
+            costs, metrics, history_warning = _saved_history(payload, results)
+            sources = (report, provenance, payload)
+            status = _saved_first((provenance, report, payload), "status")
+            if not isinstance(status, str) or not status:
+                status = "unknown"
+            references = _saved_first((results, provenance, payload), "baseline_reference_values")
+            if not isinstance(references, dict):
+                references = None
+            seeds = configuration.get("seeds")
+            if not isinstance(seeds, list):
+                seeds = None
+            workers = _saved_first(sources + (configuration,), "max_workers",
+                                   lambda value: _saved_integer(value, 1))
+            if workers is None:
+                workers = _saved_first(sources + (configuration,), "workers",
+                                       lambda value: _saved_integer(value, 1))
+            row = {
+                "id": path.parent.name,
+                "directory": str(path.parent.resolve()),
+                "report_file": str(path.resolve()),
+                "status": status,
+                "configuration": configuration,
+                "best_mean_global_cost": _saved_number(result.get("best_mean_global_cost")),
+                "iterations": _saved_integer(configuration.get("iterations"), 1),
+                "seeds": seeds,
+                "workers": workers,
+                "elapsed_seconds": _saved_first(sources, "elapsed_seconds", _saved_nonnegative_number),
+                "simulation_count": _saved_first(sources, "simulation_count", _saved_integer),
+                "started_at_utc": _saved_first(sources, "started_at_utc"),
+                "costs": costs,
+                "metrics": metrics,
+                "baseline_reference_values": references,
+                "history_available": bool(costs or metrics),
+                "history_warning": history_warning,
+                "result": result or None,
+                "payload": payload,
+            }
+            found.append((path.stat().st_mtime, path.parent.name, row))
+        except (OSError, UnicodeError, ValueError, TypeError, RecursionError):
+            # A corrupt/unreadable file must not hide another usable saved run.
+            continue
+    found.sort(key=lambda item: item[:2], reverse=True)
+    return [row for _, _, row in found]
 
 
 def running_optimizations(project_root) -> list[dict]:

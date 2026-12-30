@@ -271,8 +271,14 @@ def _candidate_metric_changes(metrics):
     for metric_name in SCORED_METRICS:
         metric_columns.append(metric_name)
     frame = pd.DataFrame(metrics)[metric_columns].copy()
+    for metric_name in SCORED_METRICS:
+        frame[metric_name] = pd.to_numeric(frame[metric_name], errors="coerce")
     frame = frame.sort_values("Candidate")
-    reference = frame.iloc[0]
+    reference_rows = frame.loc[frame["Candidate"] == 1]
+    if reference_rows.empty:
+        reference = pd.Series(index=metric_columns, dtype=float)
+    else:
+        reference = reference_rows.iloc[0]
     changes = frame.melt(
         id_vars=["Candidate"],
         value_vars=SCORED_METRICS,
@@ -301,6 +307,10 @@ def _candidate_metric_changes(metrics):
 # Zeichnet Zeiten in relativen Prozent und Jobquoten getrennt in Prozentpunkten.
 def metric_deviation_from_candidate_1(metrics, container=None, *, key=None):
     if not metrics:
+        return
+    if not any(row.get("Candidate") == 1 for row in metrics):
+        target = st if container is None else container
+        target.caption("Für die Abweichungskurven fehlen die Kennzahlen von Kandidat 1. Die vorhandenen absoluten Werte bleiben sichtbar.")
         return
     time_changes, rate_changes, zero_time_metrics = _candidate_metric_changes(metrics)
     time_note = "Compared with candidate 1; negative values mean lower times."
@@ -650,6 +660,64 @@ def _empty_optimization_state():
     }
 
 
+def _render_saved_optimization_results(model_file, *, project_root, global_weights):
+    """Eine Tabellenwahl zeigt vorhandene Ergebnisse, ohne die Gewichte zu wechseln."""
+    from apps._internal.optimization.optimization_export import list_optimization_results
+
+    try:
+        runs = list_optimization_results(model_file, project_root=project_root, global_weights=global_weights)
+    except (OSError, ValueError, TypeError) as error:
+        st.warning(f"Gespeicherte Optimierungen sind nicht lesbar: {error}")
+        return
+    if not runs:
+        st.info("Für diese Fabrik ist noch kein passender Optimierungsbericht gespeichert.")
+        return
+    status_labels = {"finished": "Abgeschlossen", "partial": "Teilbericht", "failed": "Fehlgeschlagen", "in_progress": "Zwischenstand"}
+    rows = []
+    for run in runs:
+        elapsed = run.get("elapsed_seconds")
+        rows.append({
+            "Suchlauf": run["id"],
+            "Status": status_labels.get(run.get("status"), "Unbekannt"),
+            "Bester Suchkostenwert ↓": run.get("best_mean_global_cost"),
+            "Max. Suchrunden": run.get("iterations"),
+            "Optimierungs-Seeds": ", ".join(map(str, run.get("seeds") or [])),
+            "Worker": run.get("workers"),
+            "Laufzeit (min)": elapsed / 60 if elapsed is not None else None,
+        })
+    # Neue oder entfernte Läufe dürfen gespeicherte Zeilenindizes nicht auf
+    # einen anderen Lauf verschieben. Dann wird die Auswahl zurückgesetzt.
+    identity = str(Path(model_file).resolve()) + "\0" + "\0".join(run["id"] for run in runs)
+    table_key = "optimization_results_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    formats = {"Bester Suchkostenwert ↓": "{:.4f}", "Max. Suchrunden": "{:.0f}", "Worker": "{:.0f}", "Laufzeit (min)": "{:.2f}"}
+    selection = st.dataframe(pd.DataFrame(rows).style.format(formats, na_rep="—"),
+        hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=table_key)
+    selected_rows = selection.selection.rows
+    if not selected_rows:
+        st.caption("Einen Suchlauf in der Tabelle auswählen, um seine Graphen zu sehen.")
+        return
+    index = selected_rows[0]
+    if type(index) is not int or not 0 <= index < len(runs):
+        st.warning("Die gespeicherten Läufe haben sich geändert. Bitte erneut auswählen.")
+        return
+    run = runs[index]
+    st.subheader("Graphen des ausgewählten Suchlaufs")
+    st.caption(f"Suchlauf: {run['id']}. Die Auswahl betrifft nur die Anzeige; der Steuerungsvergleich nutzt weiterhin die neuesten passenden Heuristikgewichte.")
+    if run.get("history_warning"):
+        st.warning(run["history_warning"])
+    costs = run.get("costs") or []
+    metrics = run.get("metrics") or []
+    if costs:
+        global_costs_per_candidate(costs, key=table_key + "_costs")
+    if metrics:
+        st.subheader("Mittlere Kennzahlen je Gewichtssatz")
+        mean_metrics_per_candidate(metrics, key=table_key + "_metrics")
+        st.subheader("Abweichung vom ersten Gewichtssatz")
+        metric_deviation_from_candidate_1(metrics, key=table_key + "_deviations")
+    if not costs and not metrics:
+        st.info("Dieser Bericht enthält keinen gespeicherten Kandidatenverlauf für Graphen.")
+
+
 def _streamlit_app():
     from apps._internal.comparison.training_and_comparison_ui import _seed_values, render_control_comparison, render_training_stage
     from apps._internal import factory_catalog
@@ -879,33 +947,12 @@ def _streamlit_app():
     st.header("2 · Optimierungsergebnisse")
     if state.get("elapsed_seconds") is not None and not state["running"]:
         elapsed_display.caption(
-            f"Gesamtlaufzeit: {state['elapsed_seconds']:.1f} Sekunden "
+            f"Laufzeit des letzten Suchlaufs dieser Sitzung: {state['elapsed_seconds']:.1f} Sekunden "
             "(einschließlich Beenden der Worker)"
         )
     if state["error"]:
         st.error(state["error"])
-    elif state["result"] is not None and state.get("run_report") is not None:
-        st.success("Optimierte Heuristik bereit.")
-        global_costs_per_candidate(state["costs"])
-        st.subheader("Mittlere Kennzahlen je Gewichtssatz")
-        mean_metrics_per_candidate(state["metrics"])
-        st.subheader("Abweichung vom ersten Gewichtssatz")
-        metric_deviation_from_candidate_1(state["metrics"])
-        st.write(
-            "Bester mittlerer globaler Kostenwert der Gewichtssuche",
-            state["result"].best_mean_global_cost,
-        )
-        st.write(
-            "Zeitreferenzwerte der Gewichtssuche",
-            state["baseline_reference_values"],
-        )
-    elif not state["running"] and not state["error"]:
-        cached_weights, _ = factory_catalog.reuse_saved_weights(
-            selected_model_path, project_root=root, global_weights=global_weights)
-        if cached_weights is not None:
-            st.success("Optimierte Heuristik bereit.")
-        else:
-            st.info("Für diese Fabrik liegen noch keine passenden optimierten Heuristikgewichte vor.")
+    _render_saved_optimization_results(selected_model_path, project_root=root, global_weights=global_weights)
 
     st.header("3 · Passendes neuronales Netz")
     trained_model = render_training_stage(selected_model_path, optimization_state=optimization_view,

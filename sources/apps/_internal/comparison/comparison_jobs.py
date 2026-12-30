@@ -833,9 +833,11 @@ def comparison_resume_status(report_file, *, project_root=None) -> dict:
                       pending_cases=plan["expected_runs"] - len(plan["resume_runs"]))
         from apps._internal.optimization.optimization_export import running_optimizations
         from apps._internal.training.training_jobs import running_trainings
+        from apps._internal.visualization.visual_simulation_jobs import running_visualizations
 
         if running_optimizations(root) or running_trainings(project_root=root) or any(
-                job.get("blocks_start") for job in running_evaluations(project_root=root)):
+                job.get("blocks_start") for job in running_evaluations(project_root=root)) or any(
+                job.get("blocks_start") for job in running_visualizations(project_root=root)):
             raise EvaluationBusyError("Ein Auftrag läuft oder sein Prozessstatus ist ungeklärt.")
         result.update(can_resume=True, reason="Vorhandene Ergebnisse bleiben erhalten; nur offene oder fehlerhafte Testfälle werden neu ausgeführt.")
     except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
@@ -854,7 +856,10 @@ def _start_plan(plan) -> dict:
     root = Path(plan["project_root"])
     with _start_lock(root):
         from apps._internal.optimization.optimization_export import running_optimizations
+        from apps._internal.visualization.visual_simulation_jobs import running_visualizations
 
+        if any(job.get("blocks_start") for job in running_visualizations(project_root=root)):
+            raise EvaluationBusyError("Eine Visualisierung läuft bereits oder ihr Prozessstatus ist unklar.")
         if running_optimizations(root):
             raise EvaluationBusyError("Eine heuristische Gewichtssuche läuft bereits.")
         for job in running_evaluations(root):

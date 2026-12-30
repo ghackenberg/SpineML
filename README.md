@@ -202,14 +202,15 @@ einer eigenen Fabrikdatei angeben. Hier wird kein Netz trainiert.
 
 Der Starter öffnet die gemeinsame Oberfläche unter `http://127.0.0.1:8501`.
 Im Browser zuerst die Fabrik auswählen. Die Oberfläche startet auf Buchseite 1
-und verteilt die bestehenden Bereiche auf drei Seiten:
+und verteilt die bestehenden Bereiche auf vier Seiten:
 
 - **Seite 1:** **„1 · Heuristische Optimierung“** und **„2 · Optimierungsergebnisse“**.
 - **Seite 2:** **„3 · Passendes neuronales Netz“** und **„4 · Trainingsergebnisse“**.
 - **Seite 3:** **„5 · Steuerungsvergleich“** einschließlich gespeicherter Berichte.
+- **Seite 4:** **„6 · Simulation mit Visualisierung“** zum Beobachten einer ausgewählten Steuerung.
 
 Unten wechseln die Zurück-/Weiter-Pfeile die Seite; ein Zähler zeigt die aktuelle
-Seite. Von Seite 3 führt Weiter wieder zu Seite 1. Fabrikauswahl und Status bleiben
+Seite. Von Seite 4 führt Weiter wieder zu Seite 1. Fabrikauswahl und Status bleiben
 auf allen Seiten sichtbar. Eingaben und laufende Rechenaufträge bleiben beim
 Seitenwechsel erhalten; das Blättern startet keinen Auftrag.
 
@@ -219,6 +220,7 @@ Stoppknopf. Dafür muss keine Ergebniszeile ausgewählt werden.
 - **„Heuristik stoppen“:** Beendet den eigenen Simulationspool. Gesicherte Referenz- und Suchergebnisse bleiben erhalten.
 - **„Training stoppen“:** Beendet den Trainer mit seinen Workern. Die letzte vollständige Trainingssicherung bleibt erhalten.
 - **„Vergleich stoppen“:** Beendet die Vergleichsworker. Fertige Testfälle bleiben gespeichert.
+- **„Simulation stoppen“:** Beendet die laufende Visualisierung. Bisher protokollierte Auswahlen bleiben gespeichert.
 
 Erst nach bestätigtem Worker-Ende werden neue Starts freigegeben. Unterbrochene
 Läufe können in ihrer Ergebnistabelle ausgewählt und fortgesetzt werden;
@@ -4883,6 +4885,8 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 5. **Steuerungen vergleichen (Seite 3):** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile. Gespeicherte Vergleichsberichte stehen auf derselben Seite.
 
+6. **Eine Steuerung beobachten (Seite 4):** Eine einzelne Steuerung auswählen und **„Simulation mit Visualisierung starten“** anklicken. Die Fabrik läuft mit dieser Steuerung in der 3D-Ansicht. Die Webseite zeigt gleichzeitig die gewählten Aktionen.
+
 Oberhalb der jeweiligen Buchseite zeigt die gemeinsame Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
 
 Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
@@ -4951,7 +4955,7 @@ Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden d
 - **Web-Tab:** Der letzte zugehörige Tab muss während des Trainings offen bleiben. Wird er geschlossen, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
 - **Standby verhindern:** Der Rechner muss während des Trainings eingeschaltet bleiben.
 - **Kontrolliert beenden:** `Strg+C` im Starter-Terminal beendet die Websitzung und ihre Aufträge. Der letzte vollständig gespeicherte Trainingsstand bleibt erhalten.
-- **Training stoppen:** Der Stoppknopf oben bleibt auf allen drei Seiten erreichbar. Für das Fortsetzen zählt die letzte vollständige Sicherung, nicht eine gerade angefangene Lernphase.
+- **Training stoppen:** Der Stoppknopf oben bleibt auf allen vier Seiten erreichbar. Für das Fortsetzen zählt die letzte vollständige Sicherung, nicht eine gerade angefangene Lernphase.
 - **Laufumgebung:** Während des Trainings müssen Pakete, Quellcode und Fabrikdatei unverändert bleiben. Im selben Laufordner darf kein zweiter Trainer gestartet werden.
 
 Startbefehl und Verhalten des Webstarters stehen unter [Optimierung mit Webinterface](#optimierung-mit-webinterface).
@@ -5511,6 +5515,20 @@ Zufallssteuerung und Standardheuristik: jeweils 5 Läufe
 Zuerst werden die drei Netzläufe je Simulations-Seed gemittelt. Danach zählen die fünf Simulations-Seeds gleich viel. Es sind also fünf Fabrikfälle mit je drei Netzwiederholungen, nicht 15 unterschiedliche Fabrikfälle.
 
 Ohne `--policy-seeds` verwendet der Evaluator denselben Zahlenwert für Simulations- und Policy-Seed. Es bleiben trotzdem zwei getrennte Zufallsgeneratoren; siehe [Seeds](#kalibrierung-und-seeds).
+
+#### Eine Steuerung in der 3D-Simulation beobachten
+
+Nach dem Steuerungsvergleich führt der Weiter-Pfeil zu **Seite 4**:
+
+1. **Steuerung auswählen:** Zufallssteuerung, Standardheuristik, eine gespeicherte optimierte Heuristik oder ein fertig trainiertes, zur Fabrik passendes Netz.
+2. **Seed und Geschwindigkeit einstellen:** Der Seed macht den Fabrikzufall wiederholbar. Eine kleinere Animationsgeschwindigkeit zeigt den Ablauf langsamer.
+3. **„Simulation mit Visualisierung starten“:** Die vorhandene Salabim-Ansicht öffnet sich in eigenen Fenstern auf dem Rechner des Webservers. Die Simulation läuft in einem getrennten Prozess, nicht im Browser.
+4. **Entscheidungen beobachten:** Die Webseite zeigt live die letzten 100 gewählten Aktionen mit Simulationszeit, Objekt und Aktionsangaben. Diese Einträge stammen direkt aus der tatsächlich verwendeten Steuerung. Eine Auswahl bedeutet nicht, dass die zugehörige Bewegung schon beendet ist.
+5. **„Simulation stoppen“:** Der Knopf oben beendet die Visualisierung. Auch das Schließen eines Simulationsfensters beendet den sichtbaren Lauf. Die gewählten Aktionen bleiben unter `rl_runs/visualization/<lauf>/actions.jsonl` protokolliert.
+
+Optimierte Heuristiken verwenden den gespeicherten Gewichtssatz. Das Netz verwendet seine gespeicherten Gewichte und seine Wartemaske; es wählt wie im deterministischen Vergleich und wird nicht trainiert. Für das Netz wird CUDA benötigt, für die anderen Steuerungen nicht. Die 3D-Ansicht benötigt einen lokalen grafischen Desktop.
+
+Während einer Visualisierung sind andere Rechenstarts und die Fabrikauswahl gesperrt. Der Seitenwechsel beendet die Simulation nicht. Das Schließen der verwalteten Websitzung beendet auch ihre Visualisierung. Die Beobachtung eines einzelnen Laufs ersetzt keinen Vergleich über mehrere Test-Seeds.
 
 #### Trainiertes Netz im normalen Runner einsetzen
 

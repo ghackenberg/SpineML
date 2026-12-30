@@ -511,6 +511,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
     from apps._internal.optimization.optimization_export import (
         running_optimizations, register_optimization, finish_optimization,
     )
+    from apps._internal.visualization.visual_simulation_jobs import running_visualizations
 
     # Ein veralteter Browserknopf darf keinen laufenden Rechenauftrag übergehen.
     # Die Sperre gilt nur für die Startprüfung, nicht für die Simulationen.
@@ -523,6 +524,8 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
             raise RuntimeError("Ein Training läuft oder sein Prozessstatus ist unklar. Keine Gewichtssuche gestartet.")
         if any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=SOURCES_DIRECTORY.parent)):
             raise RuntimeError("Ein Steuerungsvergleich läuft oder sein Prozessstatus ist unklar. Keine Gewichtssuche gestartet.")
+        if any(job.get("blocks_start") for job in running_visualizations(project_root=SOURCES_DIRECTORY.parent)):
+            raise RuntimeError("Eine Visualisierung läuft oder ihr Prozessstatus ist unklar. Keine Gewichtssuche gestartet.")
         state.update(_empty_optimization_state())
         state["settings"] = dict(search_settings)
         state["settings"]["seeds"] = list(search_settings["seeds"])
@@ -886,17 +889,18 @@ def _streamlit_app():
     from apps._internal.training import training_jobs as training_controller
     from apps._internal.optimization.optimization_export import running_optimizations, request_optimization_stop
     from apps._internal.web.page_navigation import current_book_page, restore_page_inputs, render_page_navigation
+    from apps._internal.visualization import visual_simulation_jobs as visualization_controller
 
     st.set_page_config(page_title="SpineML · Werkzeug für Fabriksteuerungen", layout="wide")
     st.title("SpineML · Werkzeug für Fabriksteuerungen")
     st.caption("Steuerungen entwickeln · Heuristiken optimieren · Netze trainieren · Ergebnisse vergleichen")
     page = current_book_page(st)
     restore_page_inputs(st, page)
-    page_titles = {1: "Heuristikoptimierung", 2: "Neuronale Netze", 3: "Steuerungsvergleich"}
-    st.caption(f"Seite {page} von 3 · {page_titles[page]}")
+    page_titles = {1: "Heuristikoptimierung", 2: "Neuronale Netze", 3: "Steuerungsvergleich", 4: "Simulation mit Visualisierung"}
+    st.caption(f"Seite {page} von 4 · {page_titles[page]}")
     if os.environ.get("SPINEML_WEB_SESSION_ID"):
         st.caption("Verwaltete Sitzung: Schließen des letzten SpineML-Tabs beendet nach etwa 8 Sekunden "
-                   "auch laufende Optimierungen, Trainings und Vergleiche. Gespeicherte Dateien bleiben erhalten.")
+                   "auch laufende Optimierungen, Trainings, Vergleiche und Visualisierungen. Gespeicherte Dateien bleiben erhalten.")
     root = SOURCES_DIRECTORY.parent
     if "optimization_state" not in st.session_state:
         st.session_state.optimization_state = _empty_optimization_state()
@@ -916,9 +920,11 @@ def _streamlit_app():
             if job.get("blocks_start"):
                 comparison_busy = True
                 break
+        visualization_jobs = visualization_controller.running_visualizations(project_root=root)
+        visualization_busy = any(job.get("blocks_start") for job in visualization_jobs)
     except (OSError, ValueError, RuntimeError) as error:
-        optimization_jobs = training_jobs = comparison_jobs = []
-        optimization_busy = training_busy = comparison_busy = True
+        optimization_jobs = training_jobs = comparison_jobs = visualization_jobs = []
+        optimization_busy = training_busy = comparison_busy = visualization_busy = True
         st.warning(f"Der Status eines laufenden Auftrags ist nicht geklärt: {error}")
     examples = factory_catalog.discover_examples(project_root=root)
     if not examples:
@@ -930,7 +936,7 @@ def _streamlit_app():
         example_by_path[path] = example
     example_paths = list(example_by_path)
     active_factory = None
-    for job in optimization_jobs + training_jobs + comparison_jobs:
+    for job in optimization_jobs + training_jobs + comparison_jobs + visualization_jobs:
         if not job.get("blocks_start") or not job.get("model_file"):
             continue
         job_factory = Path(job["model_file"]).resolve()
@@ -957,7 +963,7 @@ def _streamlit_app():
     selected_model_path = st.selectbox(
         "Fabrikkonfiguration auswählen", options=example_paths, index=None,
         format_func=example_label, key="selected_factory",
-        disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy,
+        disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy,
     )
     from SpineML.SimulationExecution.FactoryIdentity import model_file_hashes
 
@@ -986,17 +992,18 @@ def _streamlit_app():
             active_optimization = running_optimizations(root)
             active_training = training_controller.running_trainings(project_root=root)
             active_comparison = [job for job in comparison_controller.running_evaluations(project_root=root) if job.get("blocks_start")]
+            active_visualization = [job for job in visualization_controller.running_visualizations(project_root=root) if job.get("blocks_start")]
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             st.warning(f"Gesamtstatus nicht sicher lesbar: {error}")
             return
         optimizing = bool(state.get("running") or active_optimization)
         heuristic_ready = saved_weights is not None or bool(state.get("result") is not None and state.get("run_report") and not state.get("error") and not optimizing)
-        snapshot = (identity, optimizing, bool(active_training), bool(active_comparison), heuristic_ready, len(nets))
+        snapshot = (identity, optimizing, bool(active_training), bool(active_comparison), bool(active_visualization), heuristic_ready, len(nets))
         previous_status = st.session_state.get("workflow_status_snapshot")
         st.session_state["workflow_status_snapshot"] = snapshot
         if previous_status is not None and previous_status != snapshot:
             st.rerun()
-        first, second, third = st.columns(3)
+        first, second, third, fourth = st.columns(4)
         heuristic_status = "Bereit" if heuristic_ready else "Noch offen"
         if optimizing:
             heuristic_status = "Läuft"
@@ -1006,11 +1013,12 @@ def _streamlit_app():
             network_status = "Training aktiv / Status prüfen"
         second.metric("Neuronale Netze", network_status)
         comparison_status = "Auswahl möglich" if nets else "Bewertungskontext fehlt"
-        if optimizing or active_training:
+        if optimizing or active_training or active_visualization:
             comparison_status = "Gesperrt"
         if active_comparison:
             comparison_status = "Aktiv / Status prüfen"
         third.metric("Steuerungsvergleich", comparison_status)
+        fourth.metric("Visualisierung", "Aktiv / Status prüfen" if active_visualization else "Auswahl möglich")
         if active_optimization:
             job = active_optimization[0]
             if first.button("Heuristik stoppen", type="primary", key="stop_active_optimization",
@@ -1055,12 +1063,27 @@ def _streamlit_app():
                 third.caption("Wird gestoppt. Fertige Testfälle bleiben erhalten.")
             elif not job.get("can_stop"):
                 third.caption(job.get("detail") or "Prozessstatus ungeklärt oder Lauf vor dem Update gestartet.")
+        for job in active_visualization:
+            if fourth.button("Simulation stoppen", type="primary", key="stop_active_visualization_" + job["directory"],
+                             disabled=not job.get("can_stop")):
+                try:
+                    visualization_controller.stop_visualization(job["directory"], project_root=root)
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    fourth.error(f"Stoppen nicht möglich: {error}")
+                else:
+                    st.rerun()
+            if job.get("stop_requested"):
+                fourth.caption("Simulation wird gestoppt.")
+            elif not job.get("can_stop"):
+                fourth.warning("Prozessstatus ungeklärt. Weitere Starts bleiben gesperrt.")
         if optimizing:
             next_step = "Gewichtssuche auf Seite 1 verfolgen. Die übrigen Starts bleiben gesperrt."
         elif active_training:
             next_step = "Trainingsfortschritt auf Seite 2 ansehen; bei Bedarf sicher stoppen."
         elif active_comparison:
             next_step = "Ergebnisse auf Seite 3 im Steuerungsvergleich verfolgen."
+        elif active_visualization:
+            next_step = "Die 3D-Ansicht und die gewählten Aktionen auf Seite 4 ansehen."
         elif not heuristic_ready and not nets:
             next_step = "Auf Seite 1 optimieren oder auf Seite 2 ein Netz trainieren."
         elif not nets:
@@ -1071,6 +1094,13 @@ def _streamlit_app():
 
     workflow_status()
     cpu_workers = (state.get("settings") or default_optimization_settings())["max_workers"]
+    if page == 4:
+        from apps._internal.visualization.visual_simulation_page import render_visualization_page
+        st.header("6 · Simulation mit Visualisierung")
+        render_visualization_page(st, selected_model_path, project_root=root, global_weights=global_weights,
+                                  blocked=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy)
+        render_page_navigation(st, page)
+        return
     if page == 2:
         st.header("3 · Passendes neuronales Netz")
         render_training_stage(selected_model_path, optimization_state=optimization_view,
@@ -1087,7 +1117,7 @@ def _streamlit_app():
         return
     st.header("1 · Heuristische Optimierung")
     optimization_settings = default_optimization_settings()
-    optimization_blocked = state["running"] or optimization_busy or training_busy or comparison_busy
+    optimization_blocked = state["running"] or optimization_busy or training_busy or comparison_busy or visualization_busy
     input_prefix = "optimization_input_" + hashlib.sha256(str(selected_model_path).encode("utf-8")).hexdigest()[:16] + "_"
     def input_default(name, default):
         return None if input_prefix + name in st.session_state else default

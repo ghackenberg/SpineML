@@ -61,11 +61,11 @@ def managed_environment(job_name):
 
 def finish_owned_jobs(root, session_id, reason):
     """After confirmed job termination, mark only this session's incomplete jobs failed."""
-    for folder in ("training_jobs", "comparison"):
+    for folder in ("training_jobs", "comparison", "visualization"):
         for path in (root / "rl_runs" / folder).glob("*/execution.json"):
             value = read_json(path)
             if (value.get("web_session_id") != session_id
-                    or value.get("status") not in {"starting", "running", "cleanup_uncertain"}):
+                    or value.get("status") not in {"starting", "running", "stopping", "cleanup_uncertain"}):
                 continue
             value.update(status="failed", cleanup_confirmed=True,
                          finished_at_utc=datetime.now(timezone.utc).isoformat(),

@@ -11,18 +11,19 @@ from copy import deepcopy
 
 _PAGE_KEY = "book_page"
 _INPUTS_KEY = "_book_page_inputs"
-_PAGE_COUNT = 3
+_PAGE_COUNT = 4
 _INPUT_PREFIXES = {
     1: ("optimization_input_", "optimization_extra_rounds_"),
     2: ("training_form_", "training_choice_"),
     3: ("comparison_controls_", "comparison_heuristics_", "comparison_models_"),
+    4: ("visualization_input_",),
 }
 _INPUT_KEYS = {3: frozenset(("comparison_cpu_workers",))}
 
 
 def _validate_page(page: int) -> int:
     if type(page) is not int or not 1 <= page <= _PAGE_COUNT:
-        raise ValueError("Die Buchseite muss 1, 2 oder 3 sein.")
+        raise ValueError("Die Buchseite muss 1, 2, 3 oder 4 sein.")
     return page
 
 
@@ -34,7 +35,7 @@ def _is_page_input(page: int, key) -> bool:
 
 
 def current_book_page(st) -> int:
-    """Return the active page (1..3), initializing invalid or absent state."""
+    """Return the active page (1..4), initializing invalid or absent state."""
     page = st.session_state.get(_PAGE_KEY)
     if type(page) is not int or not 1 <= page <= _PAGE_COUNT:
         page = 1

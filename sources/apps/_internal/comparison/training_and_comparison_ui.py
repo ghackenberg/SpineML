@@ -43,6 +43,12 @@ STATUS = {"in_progress": "Auswertung läuft laut Bericht", "failed": "Auswertung
           "finished": "Auswertung beendet"}
 
 
+def _visualization_busy(root):
+    from apps._internal.visualization.visual_simulation_jobs import running_visualizations
+
+    return any(job.get("blocks_start") for job in running_visualizations(project_root=root))
+
+
 def _automatic_optimization_weights(root, model_file, state=None, global_weights=None):
     """Use only completed weights belonging to this selected factory and goal."""
     from apps._internal import factory_catalog
@@ -419,6 +425,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
         models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
         jobs = training_controller.training_jobs(project_root=root)
         comparison_busy = any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
+        visualization_busy = _visualization_busy(root)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Die Trainingsbedingungen konnten nicht geprüft werden: {error}")
         return None
@@ -429,7 +436,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                 matching.append(job)
     busy = any(job.get("blocks_start") for job in jobs)
     optimization_running = bool(optimization_state and optimization_state.get("running"))
-    blocked = busy or comparison_busy or optimization_running
+    blocked = busy or comparison_busy or optimization_running or visualization_busy
     if blocked:
         st.info("Eine Berechnung läuft oder ihr Prozessstatus ist unklar. Neue Trainingsstarts sind gesperrt.")
     if models:
@@ -488,6 +495,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
             current_blocked = any(job.get("blocks_start") for job in current_jobs)
             current_blocked = current_blocked or bool(optimization_state and optimization_state.get("running"))
             current_blocked = current_blocked or any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
+            current_blocked = current_blocked or _visualization_busy(root)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             st.error(f"Die Trainingsergebnisse sind nicht lesbar: {error}")
             return
@@ -848,6 +856,7 @@ def _comparison_selection(st, model_file, optimization_state, global_weights):
     trainings = training_jobs.running_trainings(project_root=root)
     locked = bool(optimization_state and optimization_state.get("running"))
     locked = locked or bool(trainings) or any(job.get("blocks_start") for job in jobs)
+    locked = locked or _visualization_busy(root)
     base_key = "comparison_controls_" + factory
     heuristic_key = "comparison_heuristics_" + factory
     model_key = "comparison_models_" + factory
@@ -920,6 +929,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
     try:
         jobs = comparison_controller.running_evaluations(project_root=root)
         trainings = training_controller.running_trainings(project_root=root)
+        visualization_busy = _visualization_busy(root)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.error(f"Die Startbedingungen konnten nicht geprüft werden: {error}")
         st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
@@ -929,8 +939,8 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         if job.get("blocks_start"):
             blocked.append(job)
     was_blocked = st.session_state.get("control_comparison_was_blocked", False)
-    st.session_state["control_comparison_was_blocked"] = bool(blocked)
-    if was_blocked != bool(blocked):
+    st.session_state["control_comparison_was_blocked"] = bool(blocked) or visualization_busy
+    if was_blocked != (bool(blocked) or visualization_busy):
         st.rerun()
     if blocked:
         for job in blocked:
@@ -945,7 +955,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
                                  max_value=min(20, os.cpu_count() or 1),
                                  value=None if "comparison_cpu_workers" in st.session_state else min(max(1, int(cpu_workers)), 20, os.cpu_count() or 1),
                                  key="comparison_cpu_workers",
-                                 disabled=bool(blocked) or bool(trainings) or optimization_running)
+                                 disabled=bool(blocked) or bool(trainings) or optimization_running or visualization_busy)
     selection = selection or {}
     selected_models = sorted(selection.get("run_dirs") or [])
     base = selection.get("base_controllers") or []
@@ -956,9 +966,9 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         st.error("Eine ausgewählte Variante ist nicht mehr verfügbar oder passt nicht zur Fabrik. Diese Variante aus der Auswahl entfernen.")
     elif count < 2:
         st.info("Mindestens zwei Steuerungen auswählen. Auch mehrere Heuristik-Ergebnisse oder mehrere Netze sind möglich.")
-    if optimization_running or trainings:
+    if optimization_running or trainings or visualization_busy:
         st.info("Ein anderer Auftrag läuft oder sein Status ist noch nicht geklärt. Der Vergleich bleibt gesperrt.")
-    if optimization_running or trainings or blocked or invalid or count < 2:
+    if optimization_running or trainings or blocked or visualization_busy or invalid or count < 2:
         st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
         return None
     options = dict(project_root=root, model_file=model_file, base_controllers=base,
@@ -1092,6 +1102,7 @@ def _comparison_resume_controls(st, model_file, report_file):
         jobs = running_evaluations(project_root=root)
         protected = any(path is not None and job.get("blocks_start") and Path(job["directory"]).resolve() == path.parent
                         for job in jobs)
+        protected = protected or _visualization_busy(root)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.warning(f"Fortsetzen derzeit gesperrt: Prozessstatus nicht sicher lesbar. {error}")
         return

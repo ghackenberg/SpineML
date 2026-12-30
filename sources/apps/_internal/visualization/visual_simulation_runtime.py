@@ -1,4 +1,4 @@
-"""Eigener GUI-Prozess für eine Fabrik und eine ausgewählte Steuerung."""
+"""Fabriksimulation ohne Desktopfenster mit Zustandsbildern für den Browser."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _read_json(path):
 
 
 def _enter_owned_job(plan):
-    """Erst die eigene Prozesszuordnung bestätigen, dann GUI/CUDA importieren."""
+    """Erst den eigenen Prozess zuordnen, dann Simulation/CUDA importieren."""
     if os.name == "nt":
         from apps._internal.web.web_session_processes import join_current_process
 
@@ -55,7 +55,7 @@ def _enter_owned_job(plan):
         def watch_parent():
             while True:
                 if os.getppid() != owner_pid:
-                    os._exit(1)  # Nur diesen eigenen GUI-Prozess beenden.
+                    os._exit(1)  # Nur diesen eigenen Simulationsprozess beenden.
                 time.sleep(0.5)
 
         threading.Thread(target=watch_parent, daemon=True).start()
@@ -86,6 +86,8 @@ class ActionProgress:
         self.selected_action_count = 0
         self.simulation_time_hours = 0.0
         self.last_write = 0.0
+        self.scene = None
+        self.details = {}
 
     def write(self, *, status="running", force=False, **extra):
         now = time.monotonic()
@@ -93,10 +95,11 @@ class ActionProgress:
             return
         from apps._internal.comparison.comparison_jobs import _atomic_json
 
+        self.details.update(extra)
         value = {"status": status, "simulation_time_hours": self.simulation_time_hours,
                  "decision_count": self.decision_count,
                  "selected_action_count": self.selected_action_count,
-                 "recent_actions": list(self.recent_actions), **extra}
+                 "recent_actions": list(self.recent_actions), "scene": self.scene, **self.details}
         _atomic_json(self.directory / "progress.json", _plain(value))
         self.last_write = now
 
@@ -113,7 +116,6 @@ class ActionProgress:
                            "payload": _plain(action.payload)}
                     self.recent_actions.append(row)
                     stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
-        self.write()
 
 
 def _traced_policy(policy, progress):
@@ -163,24 +165,12 @@ def _create_policy(plan):
     raise ValueError("Die ausgewählte Steuerung ist unbekannt.")
 
 
-def _configure_animation(env, *, speed):
-    from SpineML.simulate import guard_zero_sized_salabim_3d_window
+def run_simulation(plan, progress, *, animate=False):
+    """Simuliert dieselbe Fabrik; nur die Darstellung erfolgt im Browser.
 
-    guard_zero_sized_salabim_3d_window()
-    env.width(950)
-    env.height(768)
-    env.position((960, 100))
-    env.width3d(950)
-    env.height3d(768)
-    env.position3d((0, 100))
-    env.show_camera_position(True)
-    env.show_camera_position(over3d=True)
-    env.view(x_eye=0, y_eye=15, z_eye=5)
-    env.animation_parameters(animate=True, animate3d=True, speed=speed,
-                             show_fps=True, show_time=True)
-
-
-def run_simulation(plan, progress, *, animate=True):
+    ``animate`` bleibt für ältere interne Aufrufe akzeptiert. Auch bei True
+    werden keine Tk-/OpenGL-Fenster geöffnet.
+    """
     import salabim as sim
     from SpineML.SimulationExecution.FactoryLoader import load_layout_and_scenario
     from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
@@ -188,30 +178,7 @@ def run_simulation(plan, progress, *, animate=True):
     from SpineML.SimulationInterface.SimulationBridge import SimulationBridge
     from SpineML.Simulation import SimLayout, SimScenario
     from SpineML.Simulation.SimMachine import SimMachine
-
-    class VisibleEnvironment(sim.Environment):
-        window_closed = False
-
-        def animation_post_tick(self, t):
-            super().animation_post_tick(t)
-            progress.simulation_time_hours = float(t)
-            progress.write()
-
-        def on_closing(self):
-            self.window_closed = True
-            super().on_closing()
-
-        def animation3d_init(self):
-            super().animation3d_init()
-            from OpenGL import GLUT as glut
-
-            # FreeGLUT soll beim Fensterschließen den Lauf beenden, nicht den
-            # Prozess verlassen, bevor dessen Abschlussstatus geschrieben ist.
-            close = getattr(glut, "glutCloseFunc", None)
-            option = getattr(glut, "glutSetOption", None)
-            if close and option:
-                option(glut.GLUT_ACTION_ON_WINDOW_CLOSE, glut.GLUT_ACTION_CONTINUE_EXECUTION)
-                close(self.on_closing)
+    from apps._internal.visualization.browser_scene import BrowserScene
 
     if plan.get("model_sha256") and not model_file_matches(plan["model_file"], plan["model_sha256"]):
         raise ValueError("Die Fabrikdatei wurde seit dem Start der Visualisierung geändert.")
@@ -220,32 +187,62 @@ def run_simulation(plan, progress, *, animate=True):
     sim.yieldless(False)
     random.seed(plan["seed"])
     SimMachine.QUALITY_SEED = int(plan["seed"])
-    env = VisibleEnvironment(time_unit="hours", random_seed=plan["seed"])
+    env = sim.Environment(time_unit="hours", random_seed=plan["seed"])
     progress.write(force=True, phase="Fabrik aufbauen")
-    if animate:
-        _configure_animation(env, speed=plan["animation_speed"])
     traced = _traced_policy(policy, progress)
     bridge = SimulationBridge(traced, env=env)
     sim_layout = SimLayout(layout, scenario, bridge, env=env)
     sim_scenario = SimScenario(layout, scenario, sim_layout.store_start, bridge, env=env)
+    scene = BrowserScene(sim_layout, sim_scenario)
+    progress.scene = scene.snapshot(float(env.now()))
     progress.write(force=True, phase="Simulation läuft")
+    stop_file = Path(plan["output_directory"]) / "stop_requested.json"
+    speed = plan["animation_speed"]
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(speed) or speed <= 0:
+        raise ValueError("Die Animationsgeschwindigkeit muss eine positive Zahl sein.")
+    frame_seconds = 0.1
+    outcome = None
     try:
-        try:
-            env.run(till=time_limit if time_limit is not None else sim.inf)
-        except sim.SimulationStopped:
-            pass  # Fertig-Wächter und Schließen der GUI sind kontrollierte Enden.
+        while outcome is None:
+            if stop_file.is_file():
+                outcome = "stopped"
+                break
+            frame_started = time.monotonic()
+            target = float(env.now()) + speed * frame_seconds
+            if time_limit is not None:
+                target = min(target, time_limit)
+            try:
+                env.run(till=target)
+            except sim.SimulationStopped:
+                outcome = "completed"
+            now = float(env.now())
+            progress.simulation_time_hours = now
+            progress.scene = scene.snapshot(now)
+            progress.write(force=True)
+            if outcome is None and time_limit is not None and now >= time_limit:
+                outcome = "time_limit"
+            # Keine zusätzliche Simulationszeit während des Wartens erfinden.
+            # Höchstens 25 ms bis zur nächsten kooperativen Stoppprüfung.
+            while outcome is None and time.monotonic() - frame_started < frame_seconds:
+                if stop_file.is_file():
+                    outcome = "stopped"
+                    break
+                time.sleep(min(0.025, max(0, frame_seconds - (time.monotonic() - frame_started))))
         progress.simulation_time_hours = float(env.now())
+        progress.scene = scene.snapshot(float(env.now()))
         metrics = SimulationRunner(layout, scenario).collect_global_metrics(sim_layout, sim_scenario, env.now())
-        if metrics.unfinished_jobs == 0:
-            outcome = "completed"
-        elif time_limit is not None and env.now() >= time_limit:
-            outcome = "time_limit"
-        else:
-            outcome = "window_closed" if env.window_closed else "interrupted"
+        # Ein CompletionWatcher-Ende allein ist kein erfundener Jobabschluss.
+        if outcome == "completed" and metrics.unfinished_jobs:
+            outcome = "interrupted"
         progress.write(status="finished", force=True, outcome=outcome, metrics=asdict(metrics))
-    finally:
-        if animate:
-            env.quit()
+    except Exception:
+        # Auch technische Fehler behalten den letzten echten Zustand. Ihre
+        # Kennzahlen sind ausdrücklich Teilwerte, kein reguläres Endergebnis.
+        progress.simulation_time_hours = float(env.now())
+        progress.scene = scene.snapshot(float(env.now()))
+        metrics = SimulationRunner(layout, scenario).collect_global_metrics(sim_layout, sim_scenario, env.now())
+        progress.write(status="failed", force=True, outcome="failed", metrics=asdict(metrics))
+        raise
 
 
 def main(argv=None):
@@ -268,7 +265,7 @@ def main(argv=None):
     except Exception as error:
         message = f"{type(error).__name__}: {error}"
         if progress is not None:
-            progress.write(status="failed", force=True, error=message)
+            progress.write(status="failed", force=True, outcome="failed", error=message)
         print(message, file=sys.stderr, flush=True)
         return 1
 

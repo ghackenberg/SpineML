@@ -1,0 +1,2 @@
+# Mitgelieferte Three.js-Bibliothek unverändert und getrennt vom eigenen Code halten.
+sources/apps/_internal/visualization/assets/three.*.js text eol=lf -whitespace linguist-vendored=true

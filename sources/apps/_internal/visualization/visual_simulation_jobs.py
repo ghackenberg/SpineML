@@ -94,6 +94,32 @@ def available_controls(model_file, *, project_root=None, global_weights=None):
     return controls
 
 
+def _evaluation_context(model_file, selected, root, global_weights):
+    """Die Kostenbasis beim Start festhalten, nicht später neu bestimmen."""
+    from apps._internal import factory_catalog
+    from apps._internal.optimization.optimization_export import list_optimization_results
+
+    networks = [selected["run_directory"]] if selected["policy_kind"] == "monte_carlo" else factory_catalog.list_trained_models(
+        model_file, project_root=root, global_weights=global_weights)
+    for directory in networks:
+        context = _read_json(Path(directory) / "manifest.json").get("artifact_context") or {}
+        if context.get("global_weights") and context.get("baseline_reference_values"):
+            return {"global_weights": context["global_weights"],
+                    "baseline_reference_values": context["baseline_reference_values"],
+                    "environment": context.get("environment", {})}
+    reports = list_optimization_results(model_file, project_root=root, global_weights=global_weights)
+    if selected.get("weights_file"):
+        reports.sort(key=lambda item: item["report_file"] != selected["weights_file"])
+    for report in reports:
+        if report.get("status") != "finished":
+            continue
+        weights = report["configuration"].get("global_weights")
+        references = report.get("baseline_reference_values")
+        if weights and references:
+            return {"global_weights": weights, "baseline_reference_values": references}
+    return None
+
+
 def _log_tail(directory):
     try:
         with (directory / "simulation.log").open("rb") as stream:
@@ -156,12 +182,19 @@ def running_visualizations(project_root=None):
 def _monitor(directory, entry):
     process, owner = entry["process"], entry["owner"]
     stopped = False
+    stop_deadline = None
     error = None
     try:
         while process.poll() is None:
             if entry["stop"].wait(0.2):
                 stopped = True
-                break
+                if stop_deadline is None:
+                    stop_deadline = time.monotonic() + 8
+                if time.monotonic() >= stop_deadline:
+                    break
+                # Erst Zeit für echte Abschlusskennzahlen lassen. Ein hängender
+                # Prozess wird danach weiterhin über seinen eigenen Job beendet.
+                time.sleep(0.1)
         # Auch nach einem natürlichen Ende werden eigene Restprozesse bereinigt.
         owner.close()
     except Exception as failure:
@@ -176,16 +209,19 @@ def _monitor(directory, entry):
                          cleanup_confirmed=error is None, stop_requested=stopped)
             if error is not None:
                 value.update(status="cleanup_uncertain", error=error)
-            elif stopped:
-                value["status"] = "stopped"
             else:
                 try:
                     progress = _read_json(directory / "progress.json")
                 except (OSError, ValueError):
                     progress = {}
                 complete = process.returncode == 0 and progress.get("status") == "finished"
-                value["status"] = "finished" if complete else "failed"
-                if not complete:
+                if complete and progress.get("outcome") == "completed":
+                    value["status"] = "finished"
+                elif stopped or (complete and progress.get("outcome") == "stopped"):
+                    value["status"] = "stopped"
+                else:
+                    value["status"] = "finished" if complete else "failed"
+                if not complete and not stopped:
                     value["error"] = progress.get("error") or "Die Visualisierung wurde ohne vollständigen Abschluss beendet."
             _write_json(directory / "execution.json", value)
             if error is None:
@@ -222,6 +258,7 @@ def start_visualization(model_file, choice, *, seed=91, animation_speed=5, proje
                 or training_jobs.running_trainings(project_root=root)
                 or any(job.get("blocks_start") for job in comparison_jobs.running_evaluations(project_root=root))):
             raise RuntimeError("Ein anderer Auftrag läuft oder sein Prozessstatus ist ungeklärt.")
+        evaluation_context = _evaluation_context(model, selected, root, global_weights)
         directory = root / "rl_runs/visualization" / uuid4().hex
         directory.mkdir(parents=True, exist_ok=False)
         directory = _directory(directory, root)
@@ -229,11 +266,13 @@ def start_visualization(model_file, choice, *, seed=91, animation_speed=5, proje
         plan = dict(selected, format_version=1, controller="web_visualization", project_root=str(root),
                     model_file=str(model), model_sha256=sorted(model_file_hashes(model))[0], seed=seed,
                     animation_speed=float(animation_speed), output_directory=str(directory), owner_pid=os.getpid(),
-                    private_job_name=owner.job_name, gate_file=str(directory / "start_ready.json"))
+                    private_job_name=owner.job_name, gate_file=str(directory / "start_ready.json"),
+                    visualization_mode="browser", evaluation_context=evaluation_context)
         metadata = {"format_version": 1, "controller": "web_visualization", "directory": str(directory),
                     "project_root": str(root), "model_file": str(model), "label": selected["label"],
                     "model_sha256": plan["model_sha256"],
                     "policy_kind": selected["policy_kind"], "seed": seed, "status": "starting",
+                    "visualization_mode": "browser",
                     "cleanup_confirmed": False, "started_at_utc": datetime.now(timezone.utc).isoformat(),
                     "web_session_id": os.environ.get("SPINEML_WEB_SESSION_ID")}
         process = None
@@ -301,6 +340,7 @@ def stop_visualization(directory, *, project_root=None):
             return current
         if entry is None or current.get("status") == "cleanup_uncertain":
             raise RuntimeError("Der eigene aktive Prozess ist nicht sicher verfügbar; kein Beenden über gespeicherte PIDs.")
+        _write_json(directory / "stop_requested.json", {"requested": True})
         entry["stop"].set()
         value = _read_json(directory / "execution.json")
         value.update(status="stopping", stop_requested=True)

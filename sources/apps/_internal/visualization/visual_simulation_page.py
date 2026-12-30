@@ -1,7 +1,6 @@
-"""Eine Steuerung auswählen und ihre Entscheidungen in der Fabrik ansehen."""
+"""Fabrik im Browser ansehen und gespeicherte Einzelergebnisse vergleichen."""
 
 import hashlib
-import json
 from pathlib import Path
 
 from . import visual_simulation_jobs as jobs
@@ -23,17 +22,35 @@ def _last_visualization(model_file, root):
     return None
 
 
-def _decision_rows(actions):
-    rows = []
-    for action in reversed(actions):
-        rows.append({
-            "Nr.": action.get("sequence"),
-            "Simulationszeit (h)": action.get("simulation_time_hours"),
-            "Objekt": action.get("target_id"),
-            "Gewählte Aktion": action.get("action_type"),
-            "Angaben zur Aktion": json.dumps(action.get("payload", {}), ensure_ascii=False),
-        })
-    return rows
+def _render_results(st, model_file, root, global_weights, view_key):
+    import pandas as pd
+    from .visual_simulation_results import list_visualization_results
+
+    results = list_visualization_results(model_file, project_root=root, global_weights=global_weights)
+    st.subheader("Gespeicherte Simulationsergebnisse")
+    if not results:
+        st.caption("Die Kennzahlen erscheinen nach dem Ende des ersten Laufs.")
+        return
+    rows = [result["row"] for result in results]
+    identifiers = "\0".join(result["directory"] for result in results)
+    key = "visualization_results_" + hashlib.sha256((str(model_file) + identifiers).encode()).hexdigest()[:16]
+    current = st.session_state.get(view_key)
+    defaults = [index for index, result in enumerate(results) if result["directory"] == current]
+    formats = {column: "{:.2f}" for column in rows[0] if "(h)" in column or "(%)" in column or column == "Globale Kosten ↓"}
+    table = st.dataframe(pd.DataFrame(rows).style.format(formats, na_rep="—"),
+                         hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                         key=key, selection_default={"selection": {"rows": defaults}})
+    selected = table.selection.rows
+    if selected and type(selected[0]) is int and 0 <= selected[0] < len(results):
+        directory = results[selected[0]]["directory"]
+        if directory != current:
+            st.session_state[view_key] = directory
+            st.rerun()
+    elif defaults:
+        st.session_state[view_key] = None
+        st.rerun()
+    st.caption("Eine Zeile gehört zu einem Lauf mit einem Seed, nicht zu einem Mittelwert über mehrere Seeds. "
+               "Unvollständige Läufe enthalten Teilkennzahlen und keine vergleichbaren globalen Kosten. — bedeutet: kein gültiger Wert.")
 
 
 def render_visualization_page(st, model_file, *, project_root, global_weights=None, blocked=False):
@@ -43,7 +60,7 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
     prefix = "visualization_input_" + suffix + "_"
     view_key = "visualization_view_" + factory
 
-    st.caption("Eine Steuerung auswählen und dieselbe Fabrik in der Salabim-3D-Ansicht beobachten. Es wird nicht trainiert.")
+    st.caption("Eine Steuerung auswählen, die Fabrik im Browser beobachten und anschließend die Kennzahlen des Laufs ansehen.")
     try:
         controls = jobs.available_controls(model_file, project_root=root, global_weights=global_weights)
         active = jobs.running_visualizations(project_root=root)
@@ -65,14 +82,13 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
     seed_key, speed_key = prefix + "seed", prefix + "speed"
     seed = left.number_input("Simulations-Seed", min_value=0, max_value=2**32 - 1,
                             value=None if seed_key in st.session_state else 91, key=seed_key, disabled=locked)
-    speed = right.number_input("Animationsgeschwindigkeit", min_value=0.1, max_value=100.0, step=0.5,
+    speed = right.number_input("Simulationsgeschwindigkeit", min_value=0.1, max_value=100.0, step=0.5,
                               value=None if speed_key in st.session_state else 5.0, key=speed_key, disabled=locked,
-                              help="Simulierte Fabrikstunden je realer Sekunde. Kleinere Werte zeigen den Ablauf langsamer.")
+                              help="Gewünschte Fabrikstunden je realer Sekunde. Bei aufwendigen Berechnungen kann die Simulation langsamer laufen.")
     choice = choices.get(selected)
     if choice and choice["policy_kind"] == "monte_carlo":
         st.caption("Das gespeicherte Netz wählt deterministisch. Für seine Anwendung ist CUDA erforderlich.")
-    st.caption("Die 3D-Ansicht öffnet sich in eigenen Fenstern auf dem Rechner des Webservers. Die gewählten Aktionen stehen unten live.")
-    if st.button("Simulation mit Visualisierung starten", type="primary", key="start_visualization", disabled=locked or choice is None):
+    if st.button("Simulation starten", type="primary", key="start_visualization", disabled=locked or choice is None):
         try:
             job = jobs.start_visualization(model_file, choice, seed=int(seed), animation_speed=float(speed),
                                            project_root=root, global_weights=global_weights)
@@ -83,18 +99,21 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
             st.rerun()
     if locked:
         st.info("Ein Rechenauftrag ist aktiv oder sein Prozessstatus ist ungeklärt. Ein weiterer Start ist gesperrt.")
-    for job in active:
-        if job.get("model_file") and Path(job["model_file"]).resolve() == Path(model_file).resolve():
-            st.session_state[view_key] = job["directory"]
-            break
     if view_key not in st.session_state:
         st.session_state[view_key] = _last_visualization(model_file, root)
+        for job in active:
+            if job.get("model_file") and Path(job["model_file"]).resolve() == Path(model_file).resolve():
+                st.session_state[view_key] = job["directory"]
+                break
     directory = st.session_state.get(view_key)
-    if not directory:
-        return
 
-    @st.fragment(run_every=1)
-    def live_decisions():
+    @st.fragment(run_every=0.25)
+    def live_view():
+        from .browser_scene_view import render_browser_scene
+
+        if not directory:
+            render_browser_scene(st, None, key="visualization_scene_" + suffix)
+            return
         try:
             job = jobs.read_visualization(directory, project_root=root)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -108,31 +127,30 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
         labels = {"starting": "Wird gestartet", "running": "Läuft", "stopping": "Wird gestoppt",
                   "finished": "Beendet", "stopped": "Gestoppt", "failed": "Fehlgeschlagen",
                   "cleanup_uncertain": "Prozessstatus ungeklärt"}
-        st.subheader("Gewählte Aktionen")
         st.write(job.get("label", "Simulation") + " · " + labels.get(status, "Status ungeklärt"))
         if job.get("blocks_start") and progress.get("phase"):
             st.caption(progress["phase"])
-        first, second = st.columns(2)
         simulated_time = progress.get("simulation_time_hours")
-        first.metric("Simulationszeit (h)", f"{simulated_time:.2f}" if isinstance(simulated_time, (int, float)) else "—")
-        second.metric("Gewählte Aktionen", progress.get("selected_action_count", len(job.get("recent_actions") or [])))
-        actions = job.get("recent_actions") or progress.get("recent_actions") or []
-        if actions:
-            st.dataframe(_decision_rows(actions), hide_index=True, width="stretch")
-            st.caption("Die letzten 100 Auswahlen, neueste zuerst. Eine Auswahl ist noch keine Bestätigung, dass die Bewegung bereits beendet ist.")
-        else:
-            st.caption("Die erste Auswahl erscheint, sobald ein Objekt eine Aktion benötigt.")
+        st.metric("Simulationszeit (h)", f"{simulated_time:.2f}" if isinstance(simulated_time, (int, float)) else "—")
+        render_browser_scene(st, progress.get("scene"), key="visualization_scene_" + Path(directory).name)
+        st.caption("Schematische 3D-Ansicht aus den tatsächlichen Fabrikzuständen. Drehen und Zoomen verändern nur die Kamera.")
         if job.get("error"):
             st.error(str(job["error"]))
-        if progress.get("outcome") == "time_limit":
-            st.warning("Die gespeicherte Simulationszeitgrenze des Netzes wurde erreicht. Noch offene Jobs bleiben unfertig.")
+        if progress.get("outcome") in ("stopped", "time_limit", "interrupted", "window_closed"):
+            st.warning("Der Lauf ist unvollständig. Gespeichert werden nur die bisherigen Teilkennzahlen.")
         elif progress.get("outcome") == "completed":
-            st.success("Der Produktionslauf ist beendet.")
-        elif progress.get("outcome") == "window_closed":
-            st.info("Die Visualisierung wurde durch Schließen eines Simulationsfensters beendet.")
+            st.success("Der Produktionslauf ist abgeschlossen. Die Kennzahlen stehen unten.")
         previous = st.session_state.get("visualization_last_active_" + str(directory))
         st.session_state["visualization_last_active_" + str(directory)] = bool(job.get("blocks_start"))
         if previous is True and not job.get("blocks_start"):
             st.rerun()
 
-    live_decisions()
+    @st.fragment(run_every=2)
+    def saved_results():
+        try:
+            _render_results(st, model_file, root, global_weights, view_key)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.warning(f"Ergebnisse nicht lesbar: {error}")
+
+    live_view()
+    saved_results()

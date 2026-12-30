@@ -39,3 +39,6 @@ package-dir = {"" = "sources"}
 
 [tool.setuptools.packages.find]
 where = ["sources"]
+
+[tool.setuptools.package-data]
+"apps._internal.visualization" = ["assets/*"]

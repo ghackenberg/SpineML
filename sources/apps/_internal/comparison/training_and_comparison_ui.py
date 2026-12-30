@@ -409,8 +409,11 @@ def _training_resume_controls(st, selected, model_file, *, blocked=False):
         status = training_jobs.training_resume_status(selected, project_root=root)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         status = {"can_resume": False, "can_restart": False, "reason": str(error)}
-    resume = st.button("Training fortsetzen", type="primary", key="training_result_resume",
-                       disabled=blocked or not status.get("can_resume"))
+    if not status.get("can_resume") and not status.get("can_restart"):
+        return
+    resume = False
+    if status.get("can_resume"):
+        resume = st.button("Training fortsetzen", type="primary", key="training_result_resume", disabled=blocked)
     restart = False
     if status.get("can_restart"):
         st.caption(status.get("restart_reason") or status.get("reason"))
@@ -1118,21 +1121,22 @@ def _comparison_archive_tools(st, model_file, report_file=None):
             status = comparison_resume_status(path, project_root=root)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             status["reason"] = str(error)
-    if st.button("Vergleich fortsetzen", type="primary", key="comparison_result_resume",
-                 disabled=protected or not status.get("can_resume")):
-        try:
-            launched = resume_comparison(path, project_root=root)
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.error(f"Vergleich nicht fortgesetzt: {error}")
-        else:
-            st.session_state["control_comparison_auto_view_report"] = launched["report_file"]
-            st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
-            st.rerun()
-    if path is not None and status.get("can_resume"):
-        st.caption(f"{status['completed_cases']} fertige Testfälle werden übernommen; "
-                   f"{status['pending_cases']} offene oder fehlerhafte Testfälle werden neu ausgeführt. Der alte Bericht bleibt erhalten.")
-    elif status.get("reason"):
-        st.caption(status["reason"])
+    if path is not None and status.get("pending_cases", 0) > 0:
+        if st.button("Vergleich fortsetzen", type="primary", key="comparison_result_resume",
+                     disabled=protected or not status.get("can_resume")):
+            try:
+                launched = resume_comparison(path, project_root=root)
+            except (OSError, ValueError, TypeError, RuntimeError) as error:
+                st.error(f"Vergleich nicht fortgesetzt: {error}")
+            else:
+                st.session_state["control_comparison_auto_view_report"] = launched["report_file"]
+                st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
+                st.rerun()
+        if status.get("can_resume"):
+            st.caption(f"{status['completed_cases']} fertige Testfälle werden übernommen; "
+                       f"{status['pending_cases']} offene oder fehlerhafte Testfälle werden neu ausgeführt. Der alte Bericht bleibt erhalten.")
+        elif status.get("reason"):
+            st.caption(status["reason"])
     _result_archive_actions(st, "comparison", model_file, path, protected=protected)
 
 

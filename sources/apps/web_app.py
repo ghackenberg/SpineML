@@ -779,31 +779,31 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
         st.warning("Die gespeicherten Läufe haben sich geändert. Bitte erneut auswählen.")
         return
     run = runs[index]
-    default_additional = 0 if run.get("status") in ("in_progress", "failed", "partial") else 1
-    additional = st.number_input("Zusätzliche Suchrunden", min_value=0, value=default_additional,
-        key="optimization_extra_rounds_" + run["id"],
-        help="0 behält bei einem unterbrochenen Lauf das bisherige Rundenziel bei.", disabled=blocked)
-    resume = None
-    reason = ""
-    try:
-        from apps._internal.optimization.optimization_resume import read_optimization_resume
-        resume = read_optimization_resume(run["report_file"], model_file, project_root=project_root,
-                    global_weights=global_weights, additional_iterations=int(additional))
-        reason = resume["reason"]
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        reason = str(error)
-    if st.button("Optimierung fortsetzen", type="primary", key="optimization_continue_" + Path(model_file).stem,
-                 disabled=blocked or resume is None or optimization_state is None):
+    if run.get("status") in ("in_progress", "failed", "partial"):
+        additional = st.number_input("Zusätzliche Suchrunden", min_value=0, value=0,
+            key="optimization_extra_rounds_" + run["id"],
+            help="0 behält bei einem unterbrochenen Lauf das bisherige Rundenziel bei.", disabled=blocked)
+        resume = None
+        reason = ""
         try:
-            _start_optimization(optimization_state, str(model_file), persist_results=True,
-                                resume_from=run["report_file"], additional_iterations=int(additional),
-                                max_workers=min(resume["settings"]["max_workers"], MAX_WORKERS))
+            from apps._internal.optimization.optimization_resume import read_optimization_resume
+            resume = read_optimization_resume(run["report_file"], model_file, project_root=project_root,
+                        global_weights=global_weights, additional_iterations=int(additional))
+            reason = resume["reason"]
         except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.error(f"Optimierung nicht fortgesetzt: {error}")
-        else:
-            st.rerun()
-    if reason:
-        st.caption(reason)
+            reason = str(error)
+        if st.button("Optimierung fortsetzen", type="primary", key="optimization_continue_" + Path(model_file).stem,
+                     disabled=blocked or resume is None or optimization_state is None):
+            try:
+                _start_optimization(optimization_state, str(model_file), persist_results=True,
+                                    resume_from=run["report_file"], additional_iterations=int(additional),
+                                    max_workers=min(resume["settings"]["max_workers"], MAX_WORKERS))
+            except (OSError, ValueError, TypeError, RuntimeError) as error:
+                st.error(f"Optimierung nicht fortgesetzt: {error}")
+            else:
+                st.rerun()
+        if reason:
+            st.caption(reason)
     st.subheader("Graphen des ausgewählten Suchlaufs")
     st.caption(f"Suchlauf: {run['id']}. Für einen neuen Steuerungsvergleich werden die gewünschten Varianten separat ausgewählt.")
     if run.get("history_warning"):

@@ -366,6 +366,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                     st.rerun()
         else:
             st.info("Kein unterbrochenes Training mit fortsetzbarem Trainingsstand für diese Fabrik vorhanden.")
+    st.header("4 · Trainingsergebnisse")
     history = {job["output_dir"]: job for job in matching if job.get("output_dir")}
     for path in models:
         history.setdefault(str(path), None)
@@ -389,6 +390,8 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                 st.caption(f"Gespeichertes Training: {completed} gelernte Episoden.")
                 _render_training_charts(selected, st, completed)
         progress()
+    else:
+        st.info("Für diese Fabrik sind noch keine Trainingsergebnisse gespeichert.")
     if models:
         return models[0]
     return None

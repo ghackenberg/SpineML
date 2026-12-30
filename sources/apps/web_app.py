@@ -956,7 +956,7 @@ def _streamlit_app():
     st.header("3 · Passendes neuronales Netz")
     trained_model = render_training_stage(selected_model_path, optimization_state=optimization_view,
                                           cpu_workers=int(optimization_workers), global_weights=global_weights)
-    st.header("4 · Steuerungsvergleich")
+    st.header("5 · Steuerungsvergleich")
     comparison_report = os.environ.get("SPINEML_COMPARISON_REPORT")
     report_path = None
     if comparison_report:

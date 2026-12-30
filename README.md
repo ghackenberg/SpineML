@@ -2474,7 +2474,7 @@ auf neuen Produktionsfällen.
 
 Unter **„2 · Optimierungsergebnisse“** werden die gespeicherten Suchläufe angezeigt, die zur ausgewählten Fabrikkonfiguration und Bewertung passen. Eine Tabellenzeile zeigt unter anderem Suchkostenwert, maximale Suchrunden, Seeds, Workerzahl und Laufzeit. Durch Anklicken eines Laufs erscheinen dessen gespeicherte Kostenkurve, Produktionskennzahlen und Abweichungen vom ersten Kandidaten. Das funktioniert auch nach einem Neustart, ohne die Suche erneut auszuführen.
 
-Die Auswahl dient nur zum Ansehen. Die teilnehmenden Gewichtssätze werden separat unter **„4 · Steuerungsvergleich“ → „Optimierte Heuristiken“** gewählt. Dort sind mehrere gespeicherte Ergebnisse gleichzeitig auswählbar. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
+Die Auswahl dient nur zum Ansehen. Die teilnehmenden Gewichtssätze werden separat unter **„5 · Steuerungsvergleich“ → „Optimierte Heuristiken“** gewählt. Dort sind mehrere gespeicherte Ergebnisse gleichzeitig auswählbar. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
 
 Der anschließende [Steuerungsvergleich](#vergleichsergebnisse-im-browser-ansehen)
 wird ausdrücklich gestartet, sobald auch ein passendes fertiges Netz vorhanden ist.
@@ -4847,7 +4847,9 @@ Ablauf in der [Weboberfläche](sources/apps/web_app.py):
 
 3. **Netz verwenden oder trainieren:** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
 
-4. **Steuerungen vergleichen:** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile.
+4. **Trainingsergebnisse ansehen:** Unter **„4 · Trainingsergebnisse“** wird ein gespeicherter Trainingslauf ausgewählt. Dort stehen Fortschritt, Lernkurven und Entwicklungsprüfungen. Das Ansehen startet kein Training.
+
+5. **Steuerungen vergleichen:** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile.
 
 Oberhalb dieser Bereiche zeigt die Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
 
@@ -4891,7 +4893,7 @@ Zum Beispiel:
 
    Der zugehörige Webauftrag wird unter `rl_runs/training_jobs/` gespeichert. Diese Status- und Startdaten bleiben für die Wiederaufnahme über die Oberfläche erhalten; die Netzdateien liegen im Modellordner.
 
-4. **Fortschritt beobachten:** Unter **„Trainingsverlauf anzeigen“** wird der gewünschte Lauf ausgewählt. Angezeigt werden gesicherte gelernte Episoden, verbleibende Episoden und reale Laufzeit. Dazu gehören:
+4. **Fortschritt beobachten:** Im Bereich **„4 · Trainingsergebnisse“** wird unter **„Trainingsverlauf anzeigen“** der gewünschte Lauf ausgewählt. Angezeigt werden gesicherte gelernte Episoden, verbleibende Episoden und reale Laufzeit. Dazu gehören:
 
    - **Trainingsreward:** Einzelwerte und gleitender Mittelwert über bis zu 20 Episoden.
    - **Produktionskosten:** Werte der regulär beendeten Episoden; Zeitlimit-Abbrüche werden gesondert gezählt.

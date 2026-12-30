@@ -117,6 +117,32 @@ def validate_plan(plan: dict) -> dict:
             protected.update((directory / "manifest.json", directory / checkpoint_name))
     if report in protected or progress in protected:
         raise ValueError("Vergleichsberichte dürfen keine Fabrik- oder Modelldatei ersetzen.")
+    preserved = result.get("resume_runs", [])
+    if not isinstance(preserved, list):
+        raise ValueError("Die übernommenen Vergleichsläufe müssen als Liste vorliegen.")
+    previous_elapsed = result.get("resume_elapsed_seconds", 0.0)
+    if (isinstance(previous_elapsed, bool) or not isinstance(previous_elapsed, (int, float))
+            or not math.isfinite(previous_elapsed) or previous_elapsed < 0):
+        raise ValueError("Die übernommene Vergleichslaufzeit muss endlich und nicht negativ sein.")
+    expected = {_case_key(case) for case in result["cases"]}
+    seen = set()
+    for run in preserved:
+        if not isinstance(run, dict) or run.get("error") or run.get("status") == "failed":
+            raise ValueError("Ein fehlerhafter Testfall darf nicht als fertiges Ergebnis übernommen werden.")
+        if (not isinstance(run.get("policy"), str) or type(run.get("seed")) is not int
+                or type(run.get("policy_seed")) is not int):
+            raise ValueError("Die Kennung eines übernommenen Vergleichsfalls fehlt.")
+        key = _case_key(run)
+        if key not in expected or key in seen:
+            raise ValueError("Übernommene Vergleichsfälle sind doppelt oder gehören nicht zum Versuchsplan.")
+        seen.add(key)
+    if preserved:
+        from apps._internal.comparison.comparison_report import build_comparison_view
+        from apps._internal.comparison.evaluate_trained_policy import summarize_results
+
+        build_comparison_view({**result, "status": "in_progress", "runs": preserved, "failed_cases": [],
+                               "elapsed_seconds": 0.0,
+                               "summary": summarize_results(preserved, result["cases"], execution_ok=True)})
     return result
 
 
@@ -383,8 +409,12 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
     for item in plan["controllers"]:
         controllers[item["id"]] = item
     cases = plan["cases"]
+    runs = deepcopy(plan.get("resume_runs") or [])
+    completed_keys = {_case_key(run) for run in runs}
     queues = {"cpu": deque(), "gpu": deque()}
     for case in cases:
+        if _case_key(case) in completed_keys:
+            continue
         if controllers[case['policy']]['kind'] == 'monte_carlo':
             kind = 'gpu'
         else:
@@ -392,8 +422,8 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
         queues[kind].append(case)
     started = perf_counter()
     started_utc = datetime.now(timezone.utc).isoformat()
-    runs, failed = [], []
-    active, completed_keys = {}, set()
+    failed = []
+    active = {}
     report = {"format_version": 2, "algorithm": "ControlComparison", "status": "in_progress",
               "started_at_utc": started_utc, "test_seeds": plan["test_seeds"],
               "deterministic": plan.get("deterministic"), "policy_seeds": plan.get("policy_seeds"),
@@ -406,7 +436,12 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
               "gpu_workers": plan["gpu_workers"], "runs": runs, "failed_cases": failed,
               "cost_version": plan["artifact_context"]["environment"].get("cost_version", "legacy"),
               "optimization_provenance": plan.get("optimization_provenance"),
+              "case_implementation_hashes": plan.get("case_implementation_hashes"),
               "warnings": list(plan.get("warnings") or [])}
+    if plan.get("resume_source_report"):
+        report.update(resume_source_report=plan["resume_source_report"],
+                      resume_attempt=plan["resume_attempt"],
+                      reused_runs=len(runs), elapsed_seconds_before_attempt=plan["resume_elapsed_seconds"])
     optimized = None
     for controller in plan["controllers"]:
         if controller["kind"] == "heuristic" and controller.get("weights") is not None:
@@ -427,7 +462,8 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
         report["reference_run_dir"] = plan["reference_run_dir"]
 
     def save():
-        report["elapsed_seconds"] = perf_counter() - started
+        report["attempt_elapsed_seconds"] = perf_counter() - started
+        report["elapsed_seconds"] = float(plan.get("resume_elapsed_seconds", 0.0)) + report["attempt_elapsed_seconds"]
         report["summary"] = summarize_results(runs, cases, execution_ok=report["status"] != "failed")
         _atomic_json(report_path, report)
         _atomic_json(progress_path, {"format_version": 2, "status": report["status"],

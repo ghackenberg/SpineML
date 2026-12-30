@@ -7,6 +7,7 @@ Importieren dieses Moduls startet keinen Vergleich.
 from __future__ import annotations
 
 import argparse
+import ast
 from copy import deepcopy
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -218,6 +219,19 @@ def _optimized_payload(value):
     # Detach the plan from Streamlit's mutable session state.
     payload = json.loads(json.dumps(value, allow_nan=False))
     return payload, weights
+
+
+def _case_implementation_hashes(evaluator):
+    """Die fachliche Fallberechnung getrennt von Start- und Anzeige-Code prüfen."""
+    names = {"_common_score", "_cpu_case", "_network_for", "_nn_case", "run_case"}
+    tree = ast.parse(Path(evaluator).read_text(encoding="utf-8-sig"))
+    result = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in names:
+            result[node.name] = hashlib.sha256(ast.dump(node).encode("utf-8")).hexdigest()
+    if set(result) != names:
+        raise ValueError("Die Berechnung der Vergleichsfälle ist nicht vollständig vorhanden.")
+    return result
 
 
 def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
@@ -470,6 +484,7 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
             "cost_version": common["environment"].get("cost_version", "legacy"),
             "local_model_sha256": _sha256(factory),
             "optimized_weights": payload, "optimization_provenance": provenance, "warnings": warnings,
+            "case_implementation_hashes": _case_implementation_hashes(evaluator),
             "input_hashes": input_hashes}
     if explicit_selection:
         plan.update(base_controllers=selected_base,
@@ -641,6 +656,111 @@ def start_comparison(run_dirs, **options) -> dict:
     return _start_plan(build_comparison_plan(run_dirs, **options))
 
 
+def _comparison_resume_plan(report_file, root):
+    """Übernimmt nur gültige abgeschlossene Fälle eines unveränderten Versuchs."""
+    from apps._internal.comparison.comparison_archive import _source_directory, _assert_inactive
+    from apps._internal.comparison.comparison_report import build_comparison_view
+    from apps._internal.comparison.parallel_control_comparison import build_cases
+
+    directory = _source_directory(report_file, root)
+    _assert_inactive(directory, root)
+    source = directory / "evaluation.json"
+    saved_file = directory / "plan.json"
+    saved, report = _read_json(saved_file), _read_json(source)
+    if saved.get("format_version") != 2 or report.get("format_version") != 2:
+        raise ValueError("Dieser ältere Vergleich enthält keinen fortsetzbaren gemeinsamen Vergleichsplan.")
+    if Path(saved.get("project_root", "")).resolve() != root:
+        raise ValueError("Der Vergleichsplan gehört zu einem anderen Projektordner.")
+    build_comparison_view(report)
+    for name in ("controllers", "artifact_context", "test_seeds", "policy_seeds"):
+        if report.get(name) != saved.get(name):
+            raise ValueError("Vergleichsbericht und gespeicherte Einstellungen widersprechen sich.")
+    if report.get("cases") != build_cases(saved):
+        raise ValueError("Die gespeicherten Testfälle passen nicht zum Vergleichsplan.")
+    preserved = [deepcopy(run) for run in report["runs"]
+                 if run.get("status") != "failed" and not run.get("error")]
+    expected = len(build_cases(saved))
+    if len(preserved) == expected:
+        raise ValueError("Dieser Vergleich ist bereits vollständig abgeschlossen.")
+    plan = build_comparison_plan(
+        saved["run_dirs"], project_root=root, model_file=saved["model_file"],
+        python_executable=saved["python_executable"], optimized_weights=saved.get("optimized_weights"),
+        modes=saved["modes"], cpu_workers=saved["cpu_workers"], policy_seeds=saved.get("policy_seeds") or (),
+        optimization_provenance=saved.get("optimization_provenance"), test_seeds=saved["test_seeds"],
+        base_controllers=saved.get("base_controllers"), optimized_runs=saved.get("optimized_runs"),
+        reference_run_dir=saved.get("reference_run_dir"))
+    for name in ("controllers", "artifact_context", "cases"):
+        if plan[name] != saved.get(name):
+            raise ValueError("Netze, Heuristikgewichte oder Bewertungsbedingungen wurden seit diesem Vergleich verändert.")
+    old_hashes = saved.get("input_hashes")
+    if not isinstance(old_hashes, dict) or not old_hashes:
+        raise ValueError("Die Herkunft der Eingabedateien ist nicht gespeichert.")
+    orchestration = {str(Path(__file__).resolve()), str(Path(plan["evaluator"]).resolve()),
+                     str(root / "sources/apps/_internal/comparison/comparison_report.py")}
+    weight_search = root / "sources/SpineML/Control/HeuristicPolicy/WeightOptimization"
+    for filename, digest in plan["input_hashes"].items():
+        if filename in orchestration or Path(filename).is_relative_to(weight_search):
+            continue
+        if old_hashes.get(filename) != digest:
+            raise ValueError("Fabrik, Netz oder Simulationsprogramm wurde verändert. Dieser Vergleich kann nicht unverändert fortgesetzt werden.")
+    if preserved:
+        recorded = saved.get("case_implementation_hashes")
+        verified = recorded == plan["case_implementation_hashes"]
+        # Ältere Pläne haben nur die Prüfsumme der gesamten Auswertungsdatei.
+        if recorded is None:
+            verified = old_hashes.get(str(Path(plan["evaluator"]).resolve())) == _sha256(Path(plan["evaluator"]))
+        if not verified:
+            raise ValueError("Die frühere Berechnung der vorhandenen Ergebnisse ist nicht mehr unverändert nachweisbar. Alte und neue Ergebnisse werden deshalb nicht gemischt.")
+    elapsed = report.get("elapsed_seconds", 0.0)
+    if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
+        raise ValueError("Die gespeicherte Vergleichslaufzeit ist ungültig.")
+    attempt = report.get("resume_attempt", 0)
+    if type(attempt) is not int or attempt < 0:
+        raise ValueError("Die gespeicherte Fortsetzungsnummer ist ungültig.")
+    plan.update(resume_source_report=str(source), resume_source_sha256=_sha256(source),
+                resume_runs=preserved, resume_elapsed_seconds=float(elapsed),
+                resume_attempt=attempt + 1)
+    plan["input_hashes"][str(source)] = plan["resume_source_sha256"]
+    plan["input_hashes"][str(saved_file)] = _sha256(saved_file)
+    return plan
+
+
+def comparison_resume_status(report_file, *, project_root=None) -> dict:
+    """Liest die Fortsetzbarkeit; startet weder Worker noch Simulationen."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    result = {"can_resume": False, "reason": "", "completed_cases": 0, "pending_cases": 0}
+    try:
+        from apps._internal.comparison.comparison_archive import _source_directory
+        from apps._internal.comparison.comparison_report import build_comparison_view
+
+        source = _source_directory(report_file, root) / "evaluation.json"
+        report = _read_json(source)
+        if report.get("format_version") != 2:
+            raise ValueError("Dieser ältere Vergleich enthält keinen fortsetzbaren gemeinsamen Vergleichsplan.")
+        view = build_comparison_view(report)
+        completed = sum(not row["failed"] for row in view["runs"])
+        result.update(completed_cases=completed, pending_cases=view["expected_runs"] - completed)
+        plan = _comparison_resume_plan(report_file, root)
+        result.update(completed_cases=len(plan["resume_runs"]),
+                      pending_cases=plan["expected_runs"] - len(plan["resume_runs"]))
+        from apps._internal.optimization.optimization_export import running_optimizations
+        from apps._internal.training.training_jobs import running_trainings
+
+        if running_optimizations(root) or running_trainings(project_root=root) or any(
+                job.get("blocks_start") for job in running_evaluations(project_root=root)):
+            raise EvaluationBusyError("Ein Auftrag läuft oder sein Prozessstatus ist ungeklärt.")
+        result.update(can_resume=True, reason="Vorhandene Ergebnisse bleiben erhalten; nur offene oder fehlerhafte Testfälle werden neu ausgeführt.")
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
+        result["reason"] = str(error)
+    return result
+
+
+def resume_comparison(report_file, *, project_root=None) -> dict:
+    """Startet einen neuen Fortsetzungsversuch; der Originalbericht bleibt unverändert."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    return _start_plan(_comparison_resume_plan(report_file, root))
+
+
 def _start_plan(plan) -> dict:
     plan = deepcopy(plan)
     root = Path(plan["project_root"])
@@ -657,6 +777,8 @@ def _start_plan(plan) -> dict:
         for job in running_trainings(project_root=root):
             if job.get("blocks_start"):
                 raise EvaluationBusyError("Ein Netztraining läuft bereits oder sein Prozessstatus ist unklar.")
+        if plan.get("resume_source_report"):
+            plan = _comparison_resume_plan(plan["resume_source_report"], root)
         deterministic = plan["deterministic"]
         if deterministic is None:
             mode = "mixed"
@@ -691,6 +813,10 @@ def _start_plan(plan) -> dict:
         for key in ("base_controllers", "optimized_runs", "reference_run_dir"):
             if key in plan:
                 metadata[key] = plan[key]
+        if plan.get("resume_source_report"):
+            metadata.update(resume_source_report=plan["resume_source_report"],
+                            resumed_cases=len(plan["resume_runs"]),
+                            pending_cases=plan["expected_runs"] - len(plan["resume_runs"]))
         _atomic_json(directory / "plan.json", plan)
         _atomic_json(directory / "execution.json", metadata)
         supervisor_command = [plan["python_executable"], str(Path(__file__).resolve()), "--supervise", str(directory)]
@@ -728,15 +854,18 @@ def _supervise(directory: Path) -> int:
     code = 1
     try:
         if saved.get("format_version") == 2:
-            plan = build_comparison_plan(
-                saved["run_dirs"], project_root=saved["project_root"],
-                python_executable=saved["python_executable"], model_file=saved["model_file"],
-                optimized_weights=saved["optimized_weights"], modes=saved["modes"],
-                cpu_workers=saved["cpu_workers"], policy_seeds=saved["policy_seeds"] or (),
-                optimization_provenance=saved["optimization_provenance"], test_seeds=saved["test_seeds"],
-                base_controllers=saved.get("base_controllers"),
-                optimized_runs=saved.get("optimized_runs"), reference_run_dir=saved.get("reference_run_dir"),
-            )
+            if saved.get("resume_source_report"):
+                plan = _comparison_resume_plan(saved["resume_source_report"], Path(saved["project_root"]))
+            else:
+                plan = build_comparison_plan(
+                    saved["run_dirs"], project_root=saved["project_root"],
+                    python_executable=saved["python_executable"], model_file=saved["model_file"],
+                    optimized_weights=saved["optimized_weights"], modes=saved["modes"],
+                    cpu_workers=saved["cpu_workers"], policy_seeds=saved["policy_seeds"] or (),
+                    optimization_provenance=saved["optimization_provenance"], test_seeds=saved["test_seeds"],
+                    base_controllers=saved.get("base_controllers"),
+                    optimized_runs=saved.get("optimized_runs"), reference_run_dir=saved.get("reference_run_dir"),
+                )
             plan.update(report_file=str(directory / "evaluation.json"), progress_file=str(directory / "progress.json"))
         else:
             plan = build_evaluation_plan(saved["run_dir"], saved["deterministic"],

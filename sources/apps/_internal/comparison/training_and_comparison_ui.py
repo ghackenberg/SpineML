@@ -401,6 +401,35 @@ def _result_archive_actions(st, kind, model_file, selected=None, *, protected=Fa
             st.rerun()
 
 
+def _training_resume_controls(st, selected, model_file, *, blocked=False):
+    from apps._internal.training import training_jobs
+
+    root = SOURCES_DIRECTORY.parent
+    try:
+        status = training_jobs.training_resume_status(selected, project_root=root)
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        status = {"can_resume": False, "can_restart": False, "reason": str(error)}
+    resume = st.button("Training fortsetzen", type="primary", key="training_result_resume",
+                       disabled=blocked or not status.get("can_resume"))
+    restart = False
+    if status.get("can_restart"):
+        st.caption(status.get("restart_reason") or status.get("reason"))
+        restart = st.button("Training erneut starten", type="primary", key="training_result_restart", disabled=blocked)
+    elif status.get("reason"):
+        st.caption(status["reason"])
+    if (resume or restart) and not blocked:
+        try:
+            if resume:
+                launched = training_jobs.resume_training(status["job_directory"], project_root=root, show_console=True)
+            else:
+                launched = training_jobs.restart_training(selected, project_root=root, show_console=True)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Training nicht gestartet: {error}")
+        else:
+            st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
+            st.rerun()
+
+
 def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2, global_weights=None):
     """Neue Läufe und Fortsetzungen starten ausschließlich per Klick."""
     import streamlit as st
@@ -484,6 +513,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
         selected = st.selectbox("Trainingsverlauf anzeigen", list(history), format_func=history_label,
                                 key=history_key)
         job = history[selected]
+        _training_resume_controls(st, selected, model_file, blocked=blocked)
         _result_archive_actions(st, "training", model_file, selected, protected=blocked)
         refresh = 5 if job and job.get("blocks_start") else None
         @st.fragment(run_every=refresh)
@@ -1071,7 +1101,7 @@ def _saved_comparison_selection(model_file, st, pd, initial_report=None):
 
 def _comparison_archive_tools(st, model_file, report_file=None):
     """Die Werkzeuge bleiben auch ohne aktuelle Tabellenzeile sichtbar."""
-    from apps._internal.comparison.comparison_jobs import running_evaluations
+    from apps._internal.comparison.comparison_jobs import running_evaluations, comparison_resume_status, resume_comparison
 
     path = Path(report_file).absolute() if report_file is not None else None
     root = SOURCES_DIRECTORY.parent
@@ -1082,6 +1112,27 @@ def _comparison_archive_tools(st, model_file, report_file=None):
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.warning(f"Entfernen derzeit gesperrt: Prozessstatus nicht sicher lesbar. {error}")
         return
+    status = {"can_resume": False}
+    if path is not None:
+        try:
+            status = comparison_resume_status(path, project_root=root)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            status["reason"] = str(error)
+    if st.button("Vergleich fortsetzen", type="primary", key="comparison_result_resume",
+                 disabled=protected or not status.get("can_resume")):
+        try:
+            launched = resume_comparison(path, project_root=root)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Vergleich nicht fortgesetzt: {error}")
+        else:
+            st.session_state["control_comparison_auto_view_report"] = launched["report_file"]
+            st.session_state["control_comparison_auto_view_factory"] = str(Path(model_file).resolve())
+            st.rerun()
+    if path is not None and status.get("can_resume"):
+        st.caption(f"{status['completed_cases']} fertige Testfälle werden übernommen; "
+                   f"{status['pending_cases']} offene oder fehlerhafte Testfälle werden neu ausgeführt. Der alte Bericht bleibt erhalten.")
+    elif status.get("reason"):
+        st.caption(status["reason"])
     _result_archive_actions(st, "comparison", model_file, path, protected=protected)
 
 

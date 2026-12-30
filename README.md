@@ -2476,6 +2476,10 @@ Unter **„2 · Optimierungsergebnisse“** werden die gespeicherten Suchläufe 
 
 Die Auswahl dient nur zum Ansehen. Die teilnehmenden Gewichtssätze werden separat unter **„5 · Steuerungsvergleich“ → „Optimierte Heuristiken“** gewählt. Dort sind mehrere gespeicherte Ergebnisse gleichzeitig auswählbar. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
 
+**Optimierung fortsetzen:** Nach Auswahl eines Suchlaufs erscheint **„Optimierung fortsetzen“**. **„Zusätzliche Suchrunden“** erweitert das Suchbudget; `0` behält bei einem unterbrochenen Lauf das bisherige Ziel bei. Neue Suchläufe speichern nach fertigen Kandidaten-Seed-Läufen eine `optimization_checkpoint.json`: Gewichtssätze, fertige Seed-Ergebnisse, bester Satz, Schrittweite, Zähler und Suchzufall. Beim Fortsetzen werden diese Ergebnisse übernommen, nicht erneut simuliert. Noch nicht gesicherte Referenzläufe müssen gegebenenfalls erneut berechnet werden.
+
+Ältere Berichte ohne Suchsicherung erlauben zusätzliche Runden **ab ihrem gespeicherten besten Gewichtssatz**. Schrittweite, Zähler und Suchzufall starten dabei neu; die Oberfläche nennt diesen Unterschied ausdrücklich. Auch nach einer regulären Abbruchgrenze beginnt eine weitere Suche ab dem besten Satz. Jede Fortsetzung erhält einen neuen Ordner mit Verweis auf den bisherigen Bericht. Fabrik, Bewertungsziele und feste Referenzen müssen passen; für eine exakte Wiederaufnahme muss auch der relevante Simulations- und Steuerungscode unverändert sein.
+
 Der anschließende [Steuerungsvergleich](#vergleichsergebnisse-im-browser-ansehen)
 wird ausdrücklich gestartet, sobald auch ein passendes fertiges Netz vorhanden ist.
 Er prüft ausschließlich die ausgewählten Steuerungen, Heuristik-Ergebnisse und Netze
@@ -4902,7 +4906,9 @@ Zum Beispiel:
 
    Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Vergleich starten“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
 
-5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Unter **„Training fortsetzen“** wird der unterbrochene Lauf mit seinen gespeicherten Einstellungen und seinem bisherigen Lernstand wiederaufgenommen. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
+5. **Sicher stoppen oder fortsetzen:** **„Training sicher stoppen“** fordert eine Pause nach einer vollständig gelernten und gesicherten Lernphase an. Direkt beim ausgewählten Trainingsergebnis steht **„Training fortsetzen“**. Der Knopf übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand. Während einer laufenden Simulation oder Entwicklungsprüfung kann das Stoppen noch dauern. Bei einem Rechnerabbruch zählt die letzte vollständige Sicherung.
+
+   **Noch keine Sicherung vorhanden:** Ein vor der ersten Lernphase gescheiterter Lauf mit `0` gesicherten Episoden kann nicht an einem Lernstand weiterlernen. Dafür gibt es **„Training erneut starten“**: Die gespeicherten Lernparameter werden für einen neuen unabhängigen Lauf mit der aktuellen Produktionsbewertung übernommen. Der alte Ordner bleibt erhalten. Das ist kein Fortsetzen bereits gelernter Episoden.
 
 6. **Modelle für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeicherte Netze für den Steuerungsvergleich“**. Frühere fertige Netze bleiben erhalten. Ein einzelnes Netz oder mehrere Netze können gemeinsam ausgewählt werden; jedes erhält im Ergebnis eine eigene Zeile.
 
@@ -5349,7 +5355,7 @@ Die erste Sammlung enthielt `945` Entscheidungseinträge und verwendete zunächs
 
 1. **Alten Trainer beenden.** Seine Worker dürfen nicht mehr laufen.
 2. **Den gesamten Laufordner behalten.** `manifest.json` und `training_checkpoint.pt` müssen zum selben Lauf gehören. Bei Webtrainings werden auch `episodes.jsonl` und `collections.jsonl` benötigt.
-3. **In der Weboberfläche „Training fortsetzen“ wählen.** Alternativ kann ein interner CLI-Lauf mit `--resume` weiterlernen. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
+3. **Im Bereich „4 · Trainingsergebnisse“ den Lauf auswählen und „Training fortsetzen“ anklicken.** Alternativ bleibt die gleichnamige Trainingsaufgabe im Einstellungsbereich verfügbar. Ein interner CLI-Lauf kann mit `--resume` weiterlernen. Der Beispielpfad ist durch den tatsächlichen Trainingsordner zu ersetzen:
 
 ```console
 .\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume trained_models/monte-carlo/mein_lauf --model sources/simulationexamples/example_5.py
@@ -5405,6 +5411,10 @@ Der neue Trainingsbericht ersetzt den alten Bericht. Seine Laufzeit gilt nur fü
 **Ohne teilnehmendes Netz:** Ein passendes fertiges Netz kann ausschließlich seine gespeicherten Bewertungsbedingungen, Test-Seeds und Zeitgrenze bereitstellen. Die Oberfläche nennt diesen Kontextgeber ausdrücklich; das Netz wird nicht ausgeführt und es wird kein GPU-Worker gestartet. Fehlt ein solcher gespeicherter Kontext, bleibt der Start gesperrt. Die Oberfläche führt beim Auswählen keine neue Kalibrierung aus.
 
 Jeder Webvergleich erhält einen eigenen Ordner unter `rl_runs/comparison`. Darin liegen Einstellungen, verwendete Gewichte, Fortschritt, Protokoll und Ergebnisse. Frühere Berichte und Modelle bleiben erhalten.
+
+**Vergleich fortsetzen:** Den unvollständigen Vergleich in der Tabelle auswählen und **„Vergleich fortsetzen“** anklicken. Gültige fertige Testfälle bleiben erhalten; nur fehlende oder technisch fehlgeschlagene Fälle werden erneut ausgeführt. Ein korrekt erfasster Zeitlimit-Lauf ist bereits ein Ergebnis und wird nicht allein wegen seines Zeitlimits wiederholt. Der neue Fortsetzungsbericht enthält die übernommenen und die neu berechneten Fälle; der ursprüngliche Bericht bleibt unverändert erhalten.
+
+Steuerungen, Test-Seeds, Fabrik, Netzdateien und Bewertungsbedingungen bleiben gleich. Bereits vollständig abgeschlossene Vergleiche können nicht fortgesetzt werden. Wenn die Berechnung früherer Teilergebnisse nicht mehr unverändert nachweisbar ist, werden alte und neue Kosten nicht gemischt; die Oberfläche zeigt die fehlende Voraussetzung. Alle Fortsetzen-Knöpfe bleiben bei konkurrierenden oder ungeklärten Rechenaufträgen gesperrt.
 
 Unter **„Gespeicherte Steuerungsvergleiche“** stehen alle lesbaren Auswertungen für die ausgewählte Fabrikkonfiguration in einer Tabelle. Jede Zeile zeigt alle teilnehmenden Steuerungen, den gespeicherten Netzauswahlmodus, den Status, die erfassten Simulationen und die Laufzeit. **Häkchen gesetzt:** Die zugehörigen Ergebnistabellen und Graphen werden angezeigt. **Häkchen entfernt:** Die Ergebnisanzeige wird geleert; die gespeicherten Dateien bleiben erhalten. Auch ältere Gruppen und stochastische Auswertungen können angesehen werden, ohne die damaligen Netzdateien erneut laden zu müssen.
 

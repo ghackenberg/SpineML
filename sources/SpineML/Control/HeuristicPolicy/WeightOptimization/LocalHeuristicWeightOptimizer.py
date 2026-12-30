@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, fields, replace
+from copy import deepcopy
+from dataclasses import asdict, dataclass, fields, replace
+import json
+import math
 from statistics import mean
 from typing import Iterable
 
@@ -54,83 +57,167 @@ class LocalHeuristicWeightOptimizer:
         progress_callback=None,
         *,
         search_seed: int = 0,
+        resume_state=None,
+        checkpoint_callback=None,
     ) -> WeightOptimizationResult:
         seed_values = tuple(seeds)
         if not seed_values:
             raise ValueError("Mindestens ein Seed ist erforderlich.")
-        current_local_weights = initial_local_weights
-        weight_step_fraction = initial_local_weight_step_fraction
-        # Ergebnisverlauf: erste beste Bewertung und spätere Verbesserungen.
-        best_solution_memory = []
-        best_evaluation = None
-        # Neustart-Zähler: Iterationen ohne Verbesserung seit letzter Verbesserung/Neustart.
-        iterations_without_improvement = 0
-        # Abbruch-Zähler: Iterationen ohne Verbesserung seit letzter Verbesserung; kein Reset beim Neustart.
-        total_iterations_without_improvement = 0
-        # Reproduzierbare Zufallssätze, unabhängig von den Simulations-Seeds.
+        if type(iterations) is not int or iterations < 1:
+            raise ValueError("iterations muss mindestens 1 sein.")
         if type(search_seed) is not int or not 0 <= search_seed < 2**32:
             raise ValueError("Der Such-Seed muss eine ganze Zahl zwischen 0 und 2**32-1 sein.")
         exploration_rng = random.Random(search_seed)
+        settings = {
+            "seeds": list(seed_values), "initial_weights": asdict(initial_local_weights),
+            "initial_step": initial_local_weight_step_fraction,
+            "exploration_candidates": exploration_candidate_count,
+            "restart_after_no_improvement": restart_after_no_improvement,
+            "stop_after_no_improvement": stop_after_no_improvement, "search_seed": search_seed,
+            "global_weights": asdict(self.global_evaluation.weights),
+            "baseline_reference_values": self.global_evaluation.baseline_reference_values,
+        }
+        if resume_state is None:
+            state = {"format_version": 1, "settings": settings, "iteration": 1,
+                     "target_iterations": iterations, "current_weights": asdict(initial_local_weights),
+                     "step": initial_local_weight_step_fraction, "best_evaluation": None,
+                     "best_memory": [], "restart_count": 0, "no_improvement_count": 0,
+                     "candidates": [], "seed_metrics": [], "history": [],
+                     "rng_state": exploration_rng.getstate(), "finished": False, "stop_reason": None}
+        else:
+            # JSON-Kopieren entfernt veränderliche Verweise auf die Websitzung.
+            state = json.loads(json.dumps(resume_state, allow_nan=False))
+            if state.get("format_version") != 1 or state.get("settings") != settings:
+                raise ValueError("Die Suchsicherung gehört zu anderen Gewichten, Seeds oder Bewertungsbedingungen.")
+            if type(state.get("iteration")) is not int or not 1 <= state["iteration"] <= iterations + 1:
+                raise ValueError("Die gespeicherte Suchrunde passt nicht zum Suchbudget.")
+            if state.get("stop_reason") == "no_improvement":
+                raise ValueError("Diese Suche erreichte ihre Abbruchgrenze; weitere Runden benötigen eine neue Suche ab dem besten Satz.")
+            state["target_iterations"] = iterations
+            state["finished"] = False
+            exploration_rng.setstate(self._tuple_state(state["rng_state"]))
 
-        for iteration_number in range(1, iterations + 1):
-            # Nachbarvarianten und zusätzliche Zufallssätze prüfen.
-            candidates = list(
-                self.neighboring_weights(
-                    current_local_weights,
-                    weight_step_fraction,
-                )
-            )
-            candidates.extend(
-                self.random_local_weight_candidates(
-                    exploration_candidate_count, exploration_rng
-                )
-            )
+        def checkpoint():
+            state["rng_state"] = exploration_rng.getstate()
+            if checkpoint_callback is not None:
+                checkpoint_callback(deepcopy(state))
 
-            iteration_result = self.select_best_local_weight_set_across_seeds(
-                candidates,
-                seed_values,
-                iteration_number=iteration_number,
-                progress_callback=progress_callback,
-            )
+        while state["iteration"] <= iterations:
+            iteration_number = state["iteration"]
+            if not state["candidates"]:
+                current = HeuristicWeights(**state["current_weights"])
+                candidates = list(self.neighboring_weights(current, state["step"]))
+                candidates.extend(self.random_local_weight_candidates(exploration_candidate_count, exploration_rng))
+                # Der unveränderte Satz kann mit einer begrenzten Variante übereinstimmen.
+                candidates = list(dict.fromkeys(candidates))
+                state["candidates"] = [asdict(item) for item in candidates]
+                state["seed_metrics"] = [[None for _ in seed_values] for _ in candidates]
+                checkpoint()
+            candidates = [HeuristicWeights(**item) for item in state["candidates"]]
+            matrix = state["seed_metrics"]
+            if len(matrix) != len(candidates) or any(len(row) != len(seed_values) for row in matrix):
+                raise ValueError("Die gespeicherten Seed-Ergebnisse passen nicht zu den Kandidaten.")
+            evaluations = [None for _ in candidates]
+            if progress_callback is not None:
+                progress_callback(iteration_number, None, 0, len(candidates))
 
-            iteration_best = iteration_result.best_evaluation
+            def finish_candidate(index):
+                if evaluations[index] is not None or any(item is None for item in matrix[index]):
+                    return
+                metrics = [GlobalSimulationMetrics(**item) for item in matrix[index]]
+                evaluation = self._evaluate_metrics_by_seed(candidates[index], metrics)
+                evaluations[index] = evaluation
+                if not any(item["iteration"] == iteration_number and item["candidate"] == index + 1
+                           for item in state["history"]):
+                    state["history"].append({"iteration": iteration_number, "candidate": index + 1,
+                                             "evaluation": asdict(evaluation)})
+                if progress_callback is not None:
+                    progress_callback(iteration_number, evaluation, index + 1, len(candidates))
 
-            # Nur ein kleinerer Mittelwert verbessert den bisherigen besten Satz.
-            if (
-                best_evaluation is None
-                or iteration_best.mean_global_cost < best_evaluation.mean_global_cost
-            ):
-                best_evaluation = iteration_best
-                best_solution_memory.append(iteration_best)
-                current_local_weights = iteration_best.weights
-                # Auch nach der ersten Iteration: kleinere Schritte, beide Zähler auf 0.
-                weight_step_fraction /= 2.0
-                iterations_without_improvement = 0
-                total_iterations_without_improvement = 0
+            # Gesicherte Seed-Läufe werden nur eingelesen, nicht erneut simuliert.
+            requests, positions = [], []
+            for candidate_index, weights in enumerate(candidates):
+                finish_candidate(candidate_index)
+                for seed_index, seed in enumerate(seed_values):
+                    if matrix[candidate_index][seed_index] is None:
+                        requests.append(SimulationRunRequest(HeuristicPolicyFactory(weights), seed))
+                        positions.append((candidate_index, seed_index))
+
+            def completed(index, result):
+                candidate_index, seed_index = positions[index]
+                if matrix[candidate_index][seed_index] is not None:
+                    return
+                metrics = asdict(result.metrics)
+                if any(isinstance(value, bool) or not isinstance(value, (int, float))
+                       or not math.isfinite(value) for value in metrics.values()):
+                    raise ValueError("Ein Simulationsergebnis enthält keine endlichen Kennzahlen.")
+                matrix[candidate_index][seed_index] = metrics
+                finish_candidate(candidate_index)
+                checkpoint()
+
+            run_many = getattr(self.simulation_runner, "run_many", None)
+            if requests and callable(run_many):
+                results = tuple(run_many(tuple(requests), on_completed=completed))
+                if len(results) != len(requests):
+                    raise ValueError("Der Runner muss genau ein Ergebnis je Simulationsanfrage liefern.")
+                for index, result in enumerate(results):
+                    completed(index, result)
+            elif requests:
+                for index, request in enumerate(requests):
+                    metrics = self.simulation_runner.run_policy(request.policy_factory(request.seed), request.seed)
+                    candidate_index, seed_index = positions[index]
+                    matrix[candidate_index][seed_index] = asdict(metrics)
+                    finish_candidate(candidate_index)
+                    checkpoint()
+            if any(item is None for item in evaluations):
+                raise ValueError("Die Suchrunde enthält noch unvollständige Kandidaten.")
+            iteration_best = min(evaluations, key=lambda item: item.mean_global_cost)
+            previous = state["best_evaluation"]
+            if previous is None or iteration_best.mean_global_cost < previous["mean_global_cost"]:
+                state["best_evaluation"] = asdict(iteration_best)
+                state["best_memory"].append(asdict(iteration_best))
+                state["current_weights"] = asdict(iteration_best.weights)
+                state["step"] /= 2.0
+                state["restart_count"] = 0
+                state["no_improvement_count"] = 0
             else:
-                iterations_without_improvement += 1
-                total_iterations_without_improvement += 1
-                # Erst den Abbruch prüfen; None deaktiviert diese Grenze.
-                if (
-                    stop_after_no_improvement is not None
-                    and total_iterations_without_improvement
-                    >= stop_after_no_improvement
-                ):
-                    break
-                if iterations_without_improvement >= restart_after_no_improvement:
-                    # Der Ausgangssatz ist bereits der beste: nur wieder breiter suchen.
-                    weight_step_fraction = initial_local_weight_step_fraction
-                    iterations_without_improvement = 0
+                state["restart_count"] += 1
+                state["no_improvement_count"] += 1
+                if stop_after_no_improvement is not None and state["no_improvement_count"] >= stop_after_no_improvement:
+                    state["stop_reason"] = "no_improvement"
+                elif state["restart_count"] >= restart_after_no_improvement:
+                    state["step"] = initial_local_weight_step_fraction
+                    state["restart_count"] = 0
+            state["iteration"] += 1
+            state["candidates"] = []
+            state["seed_metrics"] = []
+            state["finished"] = state["iteration"] > iterations or state["stop_reason"] is not None
+            checkpoint()
+            if state["finished"]:
+                break
 
-        if best_evaluation is None:
-            raise ValueError("iterations muss mindestens 1 sein.")
-
+        best_evaluation = self._saved_evaluation(state["best_evaluation"])
         return WeightOptimizationResult(
             best_weights=best_evaluation.weights,
             best_mean_global_cost=best_evaluation.mean_global_cost,
             best_evaluation=best_evaluation,
-            evaluations=tuple(best_solution_memory),
+            evaluations=tuple(self._saved_evaluation(item) for item in state["best_memory"]),
         )
+
+    @staticmethod
+    def _tuple_state(value):
+        if isinstance(value, (list, tuple)):
+            return tuple(LocalHeuristicWeightOptimizer._tuple_state(item) for item in value)
+        return value
+
+    def _saved_evaluation(self, value):
+        if not isinstance(value, dict):
+            raise ValueError("Die Suchsicherung enthält noch keinen besten Gewichtssatz.")
+        evaluation = self._evaluate_metrics_by_seed(HeuristicWeights(**value["weights"]),
+            [GlobalSimulationMetrics(**item) for item in value["metrics_by_seed"]])
+        if list(evaluation.objective_values) != list(value["objective_values"]) or evaluation.mean_global_cost != value["mean_global_cost"]:
+            raise ValueError("Die gespeicherte Kandidatenbewertung passt nicht zu ihren Kennzahlen.")
+        return evaluation
 
     # Erzeugt den aktuellen Gewichtssatz und zwei Varianten pro Gewicht.
     # Pro Variante wird nur dieses eine Gewicht neu gesetzt; die übrigen bleiben unverändert.

@@ -155,18 +155,21 @@ def _optimization_configuration(model_file, timing_context="streamlit", *, setti
     model_path = _resolve_model_path(model_file)
     settings = validate_optimization_settings(settings)
     source_hash = hashlib.sha256()
+    simulation_hash = hashlib.sha256()
     source_files = [Path(__file__).resolve()]
     for source_file in sorted((SOURCES_DIRECTORY / "SpineML").rglob("*.py")):
         source_files.append(source_file)
     for source_file in source_files:
-        source_hash.update(str(source_file.relative_to(SOURCES_DIRECTORY)).encode("utf-8"))
-        source_hash.update(b"\0")
-        source_hash.update(source_file.read_bytes())
-        source_hash.update(b"\0")
+        block = (str(source_file.relative_to(SOURCES_DIRECTORY)).encode("utf-8")
+                 + b"\0" + source_file.read_bytes() + b"\0")
+        source_hash.update(block)
+        if source_file != Path(__file__).resolve():
+            simulation_hash.update(block)
     return {
         "model_file": model_path.name,
         "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
         "source_sha256": source_hash.hexdigest(),
+        "simulation_source_sha256": simulation_hash.hexdigest(),
         "python_version": sys.version,
         "salabim_version": version("salabim"),
         "platform": sys.platform,
@@ -412,10 +415,82 @@ def _collect_baseline_metrics(state, optimizer, *, seeds=None):
     )
 
 
+def _saved_search_runs(search_state):
+    if not search_state:
+        return 0
+    count = sum(len(item["evaluation"]["metrics_by_seed"]) for item in search_state["history"])
+    # Vollständige Kandidaten stehen bereits im Verlauf. Teilweise fertige
+    # Kandidaten besitzen zusätzliche einzelne Seed-Ergebnisse.
+    for row in search_state["seed_metrics"]:
+        if any(value is None for value in row):
+            count += sum(value is not None for value in row)
+    return count
+
+
+def _save_optimization_progress(state):
+    """Sichert die Suche atomar; fertige Ergebnisse werden nicht erneut simuliert."""
+    if not state.get("configuration"):
+        return
+    from apps._internal.comparison.comparison_jobs import _atomic_json
+
+    directory = Path(state["artifact_directory"]) if state.get("artifact_directory") else None
+    elapsed = time.perf_counter() - state["started_at"]
+    evaluations = [{"iteration": item["iteration"], "candidate": item["candidate"],
+                    "evaluation": asdict(item["evaluation"])} for item in state["candidate_evaluations"]]
+    result = asdict(state["result"]) if state.get("result") is not None else None
+    if result is None and evaluations:
+        best = min((item["evaluation"] for item in evaluations), key=lambda item: item["mean_global_cost"])
+        result = {"best_weights": best["weights"], "best_mean_global_cost": best["mean_global_cost"],
+                  "best_evaluation": best, "evaluations": []}
+    status = "failed" if state.get("error") else "in_progress" if state["running"] else "finished"
+    checkpoint = {"format_version": 1, "configuration": state["configuration"], "settings": state["settings"],
+                  "baseline_metrics": state["baseline_metrics"],
+                  "baseline_reference_values": state["baseline_reference_values"],
+                  "search_state": state.get("search_state"), "started_at_utc": state["started_at_utc"],
+                  "elapsed_seconds": elapsed, "resume_from": state.get("resume_from")}
+    if directory is not None:
+        _atomic_json(directory / "optimization_checkpoint.json", checkpoint)
+    recorded_runs = _saved_search_runs(state.get("search_state")) if state.get("search_state") else sum(
+        len(item["evaluation"]["metrics_by_seed"]) for item in evaluations)
+    simulation_count = len(state["baseline_metrics"]) + recorded_runs
+    report = {"status": status, "execution_mode": "parallel", "max_workers": state["settings"]["max_workers"],
+              "started_at_utc": state["started_at_utc"], "elapsed_seconds": elapsed,
+              "phase_seconds": dict(state["phase_seconds"]), "configuration": state["configuration"],
+              "simulation_count": simulation_count,
+              "reused_simulation_count": state.get("reused_simulation_count", 0),
+              "new_simulation_count": simulation_count - state.get("reused_simulation_count", 0),
+              "results": {"baseline_metrics": state["baseline_metrics"],
+                          "baseline_reference_values": state["baseline_reference_values"],
+                          "candidate_evaluations": evaluations, "optimization_result": result,
+                          "benchmark_metrics": state["benchmark_metrics"], "benchmark": state["benchmark"]}}
+    provenance = {"status": status, "configuration": state["configuration"],
+                  "baseline_reference_values": state["baseline_reference_values"], "source": "run_report"}
+    if state.get("error"):
+        report["error"] = state["error"]
+        provenance["error"] = state["error"]
+    if state.get("resume_from"):
+        report["continued_from"] = state["resume_from"]
+    payload = {"format_version": 1, "artifact_type": "heuristic_optimization", "provenance": provenance,
+               "run_report": report, "optimization_result": result}
+    if directory is not None:
+        _atomic_json(directory / "optimization_report.json", payload)
+    if directory is not None and status == "finished" and result is not None:
+        _atomic_json(directory / "heuristic_weights.json", {"format_version": 1, "artifact_type": "heuristic_weights",
+                     "best_weights": result["best_weights"], "provenance": provenance})
+    state["run_report"] = report
+
+
 # Bereitet den UI-Zustand vor; der Hintergrundthread verwaltet den Prozesspool.
-def _start_optimization(state, model_file, *, max_workers=None, persist_results=False, settings=None):
+def _start_optimization(state, model_file, *, max_workers=None, persist_results=False, settings=None,
+                        resume_from=None, additional_iterations=None):
     if state.get("running"):
         raise RuntimeError("Es läuft bereits eine Optimierung.")
+    resumed = None
+    if resume_from is not None:
+        from apps._internal.optimization.optimization_resume import read_optimization_resume
+        resumed = read_optimization_resume(resume_from, model_file, project_root=SOURCES_DIRECTORY.parent,
+                    global_weights=asdict(_global_evaluation().weights), additional_iterations=additional_iterations)
+        settings = resumed["settings"]
     search_settings = validate_optimization_settings(settings, max_workers=max_workers)
     worker_count = search_settings["max_workers"]
     from apps._internal.comparison import comparison_jobs as comparison_controller
@@ -442,6 +517,16 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         state["started_at_utc"] = datetime.now(timezone.utc).isoformat()
         state["started_at"] = time.perf_counter()
         state["elapsed_seconds"] = 0.0
+        if persist_results:
+            folder = SOURCES_DIRECTORY.parent / "rl_runs/optimization" / (datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
+            folder.mkdir(parents=True, exist_ok=False)
+            state["artifact_directory"] = str(folder)
+        if resumed is not None:
+            state["resume_from"] = str(Path(resume_from).resolve())
+            state["search_state"] = resumed["resume_state"]
+            state["baseline_metrics"] = resumed["baseline_metrics"]
+            state["baseline_reference_values"] = resumed["baseline_reference_values"]
+            state["reused_simulation_count"] = len(resumed["baseline_metrics"]) + _saved_search_runs(resumed["resume_state"])
         try:
             register_optimization(SOURCES_DIRECTORY.parent, state, model_file)
         except Exception:
@@ -508,17 +593,36 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
             # Auch die Initialisierung kann fehlschlagen und gehört in diesen Fehlerpfad.
             state["configuration"] = dict(_optimization_configuration(model_file, settings=search_settings))
             state["configuration"]["includes_policy_comparison"] = False
+            initial_weights = HeuristicWeights(**resumed["initial_local_weights"]) if resumed else HeuristicWeights()
+            state["configuration"]["initial_weights"] = asdict(initial_weights)
+            _save_optimization_progress(state)
             optimizer = create_optimizer(model_file, max_workers=worker_count)
             state["phase_seconds"]["initialization"] = (
                 time.perf_counter() - state["started_at"]
             )
             state["phase"] = "Referenzwerte mit den ursprünglichen Gewichten berechnen …"
             phase_started_at = time.perf_counter()
-            _collect_baseline_metrics(state, optimizer, seeds=search_settings["seeds"])
+            if resumed and state["baseline_reference_values"]:
+                optimizer.global_evaluation.baseline_reference_values = dict(state["baseline_reference_values"])
+            else:
+                _collect_baseline_metrics(state, optimizer, seeds=search_settings["seeds"])
             state["phase_seconds"]["baseline"] = time.perf_counter() - phase_started_at
+            _save_optimization_progress(state)
+            if resumed and resumed["resume_state"] is not None:
+                from apps._internal.optimization.optimization_resume import evaluation_from_dict
+                # Frühere Runden werden nur für die Anzeige übernommen. Die
+                # angefangene Runde meldet der Optimierer selbst zurück.
+                previous = [item for item in resumed["history"]
+                            if item["iteration"] < resumed["resume_state"]["iteration"]]
+                for item in previous:
+                    total = max(row["candidate"] for row in previous if row["iteration"] == item["iteration"])
+                    progress(item["iteration"], evaluation_from_dict(item["evaluation"]), item["candidate"], total)
+            def checkpoint(search_state):
+                state["search_state"] = search_state
+                _save_optimization_progress(state)
             phase_started_at = time.perf_counter()
             state["result"] = optimizer.optimize_iteratively(
-                initial_local_weights=HeuristicWeights(),
+                initial_local_weights=initial_weights,
                 seeds=search_settings["seeds"],
                 iterations=search_settings["iterations"],
                 initial_local_weight_step_fraction=search_settings["initial_weight_step"],
@@ -527,6 +631,8 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 stop_after_no_improvement=search_settings["stop_after_no_improvement"],
                 search_seed=search_settings["search_seed"],
                 progress_callback=progress,
+                resume_state=resumed["resume_state"] if resumed else None,
+                checkpoint_callback=checkpoint,
             )
             state["phase_seconds"]["weight_search"] = time.perf_counter() - phase_started_at
         except Exception as error:
@@ -553,55 +659,19 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                     if state["error"] is None:
                         expected_configuration = dict(_optimization_configuration(model_file, settings=search_settings))
                         expected_configuration["includes_policy_comparison"] = False
+                        expected_configuration["initial_weights"] = asdict(initial_weights)
                         if state["configuration"] != expected_configuration:
                             raise RuntimeError("Modell, Quellcode oder Einstellungen wurden während des Laufs geändert.")
-                        candidate_evaluations = []
-                        for item in state["candidate_evaluations"]:
-                            candidate_evaluations.append({
-                                "iteration": item["iteration"],
-                                "candidate": item["candidate"],
-                                "evaluation": asdict(item["evaluation"]),
-                            })
-                        simulation_count = len(state["baseline_metrics"])
-                        for item in candidate_evaluations:
-                            simulation_count += len(item["evaluation"]["metrics_by_seed"])
-                        state["run_report"] = {
-                            "execution_mode": "parallel",
-                            "max_workers": worker_count,
-                            "started_at_utc": state["started_at_utc"],
-                            "elapsed_seconds": state["elapsed_seconds"],
-                            "phase_seconds": dict(state["phase_seconds"]),
-                            "simulation_count": simulation_count,
-                            "configuration": state["configuration"],
-                            "results": {
-                                "baseline_metrics": state["baseline_metrics"],
-                                "baseline_reference_values": state["baseline_reference_values"],
-                                "candidate_evaluations": candidate_evaluations,
-                                "optimization_result": asdict(state["result"]),
-                                "benchmark_metrics": state["benchmark_metrics"],
-                                "benchmark": state["benchmark"],
-                            },
-                        }
-                        if persist_results:
-                            from apps._internal.optimization.optimization_export import build_optimization_export, weights_export
-
-                            export_state = dict(state)
-                            export_state["running"] = False
-                            folder = SOURCES_DIRECTORY.parent / "rl_runs/optimization" / (
-                                datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
-                            folder.mkdir(parents=True, exist_ok=False)
-                            for filename, payload in (
-                                ("heuristic_weights.json", weights_export(export_state)),
-                                ("optimization_report.json", build_optimization_export(export_state)),
-                            ):
-                                with (folder / filename).open("x", encoding="utf-8") as stream:
-                                    json.dump(payload, stream, ensure_ascii=False, indent=2, allow_nan=False)
-                            state["artifact_directory"] = str(folder)
                 except Exception as error:
                     state["error"] = str(error)
                 finally:
                     state["running"] = False
-                    finish_optimization(SOURCES_DIRECTORY.parent, state)
+                    try:
+                        _save_optimization_progress(state)
+                    except Exception as error:
+                        state["error"] = str(error)
+                    finally:
+                        finish_optimization(SOURCES_DIRECTORY.parent, state)
 
     try:
         threading.Thread(target=worker, daemon=True).start()
@@ -610,7 +680,12 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         state["error"] = str(error)
         state["elapsed_seconds"] = time.perf_counter() - state["started_at"]
         state["running"] = False
-        finish_optimization(SOURCES_DIRECTORY.parent, state)
+        try:
+            _save_optimization_progress(state)
+        except Exception as save_error:
+            state["error"] = str(save_error)
+        finally:
+            finish_optimization(SOURCES_DIRECTORY.parent, state)
 
 
 # Der öffentliche Einstieg liegt im Projektordner; Streamlit führt nur die Seite aus.
@@ -657,10 +732,13 @@ def _empty_optimization_state():
         "elapsed_seconds": None,
         "artifact_directory": None,
         "settings": None,
+        "search_state": None,
+        "resume_from": None,
+        "reused_simulation_count": 0,
     }
 
 
-def _render_saved_optimization_results(model_file, *, project_root, global_weights):
+def _render_saved_optimization_results(model_file, *, project_root, global_weights, optimization_state=None, blocked=False):
     """Eine Tabellenwahl zeigt vorhandene Ergebnisse, ohne die Gewichte zu wechseln."""
     from apps._internal.optimization.optimization_export import list_optimization_results
 
@@ -701,8 +779,33 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
         st.warning("Die gespeicherten Läufe haben sich geändert. Bitte erneut auswählen.")
         return
     run = runs[index]
+    default_additional = 0 if run.get("status") in ("in_progress", "failed", "partial") else 1
+    additional = st.number_input("Zusätzliche Suchrunden", min_value=0, value=default_additional,
+        key="optimization_extra_rounds_" + run["id"],
+        help="0 behält bei einem unterbrochenen Lauf das bisherige Rundenziel bei.", disabled=blocked)
+    resume = None
+    reason = ""
+    try:
+        from apps._internal.optimization.optimization_resume import read_optimization_resume
+        resume = read_optimization_resume(run["report_file"], model_file, project_root=project_root,
+                    global_weights=global_weights, additional_iterations=int(additional))
+        reason = resume["reason"]
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        reason = str(error)
+    if st.button("Optimierung fortsetzen", type="primary", key="optimization_continue_" + Path(model_file).stem,
+                 disabled=blocked or resume is None or optimization_state is None):
+        try:
+            _start_optimization(optimization_state, str(model_file), persist_results=True,
+                                resume_from=run["report_file"], additional_iterations=int(additional),
+                                max_workers=min(resume["settings"]["max_workers"], MAX_WORKERS))
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Optimierung nicht fortgesetzt: {error}")
+        else:
+            st.rerun()
+    if reason:
+        st.caption(reason)
     st.subheader("Graphen des ausgewählten Suchlaufs")
-    st.caption(f"Suchlauf: {run['id']}. Die Auswahl betrifft nur die Anzeige; der Steuerungsvergleich nutzt weiterhin die neuesten passenden Heuristikgewichte.")
+    st.caption(f"Suchlauf: {run['id']}. Für einen neuen Steuerungsvergleich werden die gewünschten Varianten separat ausgewählt.")
     if run.get("history_warning"):
         st.warning(run["history_warning"])
     costs = run.get("costs") or []
@@ -951,7 +1054,8 @@ def _streamlit_app():
         )
     if state["error"]:
         st.error(state["error"])
-    _render_saved_optimization_results(selected_model_path, project_root=root, global_weights=global_weights)
+    _render_saved_optimization_results(selected_model_path, project_root=root, global_weights=global_weights,
+                                       optimization_state=state, blocked=optimization_blocked)
 
     st.header("3 · Passendes neuronales Netz")
     trained_model = render_training_stage(selected_model_path, optimization_state=optimization_view,

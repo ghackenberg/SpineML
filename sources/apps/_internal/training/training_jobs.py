@@ -15,6 +15,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -143,6 +144,22 @@ def _plan_settings(plan):
     return values
 
 
+def _current_global_weights(root):
+    """Liest nur die festen Bewertungsgewichte, ohne die Oberfläche auszuführen."""
+    source = root / "sources/apps/web_app.py"
+    tree = ast.parse(source.read_text(encoding="utf-8-sig"))
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "_global_evaluation":
+            for child in ast.walk(node):
+                if (isinstance(child, ast.Call) and isinstance(child.func, ast.Name)
+                        and child.func.id == "GlobalSimulationWeights"):
+                    try:
+                        return {item.arg: ast.literal_eval(item.value) for item in child.keywords}
+                    except (ValueError, TypeError) as error:
+                        raise ValueError("Die globalen Bewertungsgewichte sind nicht fest lesbar.") from error
+    raise ValueError("Die globalen Bewertungsgewichte fehlen in der Anwendung.")
+
+
 def build_training_plan(model_file, *, project_root=None, python_executable=None, workers=None, settings=None):
     """Beschreibt einen neuen Lauf, ohne die Fabrik oder das Netz auszuführen."""
     settings = validate_training_settings(settings, workers=workers)
@@ -168,6 +185,7 @@ def build_training_plan(model_file, *, project_root=None, python_executable=None
             "python_executable": str(Path(python_executable or sys.executable).resolve()),
             "trainer": str(trainer), "model_file": str(factory),
             "model_sha256": helper._sha256(factory), "algorithm": "monte-carlo", "device": "cuda",
+            "global_weights": _current_global_weights(root),
             **settings,
             "input_hashes": inputs}
 
@@ -321,8 +339,19 @@ def _check_inputs(plan):
     helper = _helpers()
     if not isinstance(plan.get("input_hashes"), dict) or not plan["input_hashes"]:
         raise ValueError("Die Herkunft des Trainingsprogramms fehlt.")
+    root = Path(plan["project_root"]).resolve()
+    interface_files = {root / "sources/apps/web_app.py",
+                       root / "sources/apps/_internal/training/training_jobs.py"}
     for filename, digest in plan["input_hashes"].items():
         path = Path(filename)
+        if not path.is_absolute():
+            path = root / path
+        path = Path(os.path.abspath(path))
+        # Oberfläche und Auftragsverwaltung führen keine Lernupdates aus.
+        # Fabrik, Encoder, Reward, Trainer und Checkpoint-Code bleiben streng geprüft.
+        if (path in interface_files and path.is_file() and not path.is_symlink()
+                and not getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
+            continue
         if not path.is_file() or helper._sha256(path) != digest:
             raise ValueError("Fabrik oder Trainingsprogramm wurden seit dem Start verändert. "
                              "Dieser Lauf kann nicht unverändert fortgesetzt werden.")
@@ -637,6 +666,99 @@ def request_training_stop(directory):
     return read_training_job(directory)
 
 
+def _selected_training_job(value, root):
+    """Ordnet genau einen Modellordner seinem gespeicherten Webauftrag zu."""
+    path = Path(value)
+    if not path.is_absolute():
+        path = root / path
+    path = Path(os.path.abspath(path))
+    for component in reversed((path, *path.parents)):
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            continue  # Ein früher fehlgeschlagener Start hat noch keinen Modellordner.
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Ein Trainingsauftrag über eine Verknüpfung wird nicht fortgesetzt.")
+    jobs = root / "rl_runs/training_jobs"
+    if path.parent == jobs:
+        return _managed_job(path, root)
+    if path.parent not in (root / "trained_models/monte-carlo", root / "rl_runs/training"):
+        raise ValueError("Nur ein gespeichertes Training dieses Projekts kann fortgesetzt werden.")
+    found = []
+    for candidate in jobs.glob("*/plan.json"):
+        try:
+            plan = _read_json(candidate)
+            if Path(plan["output_dir"]).resolve() == path:
+                found.append(candidate.parent)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    if len(found) != 1:
+        raise ValueError("Zu diesem Netz ist kein eindeutiger Webauftrag zum Fortsetzen gespeichert.")
+    return _managed_job(found[0], root)
+
+
+def _restart_settings(plan, job):
+    """Ein Neustart darf keinen vorhandenen Lernstand als fortgesetzt ausgeben."""
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+    if job.get("blocks_start"):
+        raise TrainingBusyError("Das Training läuft noch oder sein Prozessstatus ist ungeklärt.")
+    if job.get("status") == "finished" or job.get("episodes", 0) != 0:
+        raise ValueError("Ein vorhandener Lernstand wird nicht durch einen Neustart ersetzt.")
+    output = Path(plan["output_dir"])
+    if output.is_dir() and any(path.stat().st_size for path in output.glob("*.pt") if path.is_file()):
+        raise ValueError("Es sind bereits Netzdateien vorhanden. Für diesen Lauf ist eine passende Trainingssicherung erforderlich.")
+    if not model_file_matches(plan["model_file"], plan.get("model_sha256")):
+        raise ValueError("Die Fabrikdatei wurde seit diesem Trainingsauftrag verändert.")
+    return validate_training_settings(_plan_settings(plan))
+
+
+def training_resume_status(value, *, project_root=None):
+    """Beschreibt Fortsetzen oder erneute Vorbereitung; startet keinen Prozess."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    result = {"can_resume": False, "can_restart": False, "job_directory": None,
+              "reason": "Für diesen Lauf ist keine Trainingssicherung vorhanden.",
+              "restart_reason": "", "episodes": 0, "total_episodes": 0}
+    try:
+        directory, plan, _ = _selected_training_job(value, root)
+        job = read_training_job(directory)
+        result.update(job_directory=str(directory), episodes=job.get("episodes", 0),
+                      total_episodes=job.get("total_episodes", plan["episodes"]))
+        if job.get("blocks_start"):
+            result["reason"] = "Das Training läuft noch oder sein Prozessstatus ist ungeklärt."
+            return result
+        if job.get("status") == "finished":
+            result["reason"] = "Das eingestellte Episodenziel ist bereits vollständig gelernt."
+            return result
+        if job.get("resumable"):
+            result.update(can_resume=True, reason="Der gesicherte Lernstand wird mit denselben Einstellungen fortgesetzt.")
+            return result
+        result["reason"] = job.get("resume_error") or result["reason"]
+        try:
+            _restart_settings(plan, job)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            result["restart_reason"] = str(error)
+        else:
+            result.update(can_restart=True,
+                reason="Es wurde noch keine Episode gelernt und keine Netzsicherung angelegt.",
+                restart_reason="Die Vorbereitung kann mit den gespeicherten Lernparametern und der aktuellen Bewertung in einem neuen Lauf erneut gestartet werden. Der alte Lauf bleibt erhalten.")
+    except (OSError, ValueError, TypeError, RuntimeError, KeyError) as error:
+        result["reason"] = str(error)
+    return result
+
+
+def restart_training(value, *, project_root=None, show_console=True):
+    """Startet eine fehlgeschlagene Vorbereitung neu, ohne alte Dateien zu ändern."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    directory, plan, _ = _selected_training_job(value, root)
+    job = read_training_job(directory)
+    settings = _restart_settings(plan, job)
+    name = str(plan.get("model_name") or Path(plan["output_dir"]).name)
+    return start_training(plan["model_file"], project_root=root, settings=settings,
+                          model_name=(name[:73] + "_erneut"), show_console=show_console,
+                          allow_retraining=True)
+
+
 def resume_training(directory, *, project_root=None, show_console=True):
     """Setzt genau diesen Lauf mit seinen gespeicherten Einstellungen fort."""
     if type(show_console) is not bool:
@@ -686,6 +808,8 @@ def _supervise(directory):
             _resume_manifest(plan)
         elif output.exists() and (not output.is_dir() or any(output.iterdir())):
             raise ValueError("Der neue Trainingsordner muss fehlen oder leer sein.")
+        elif plan.get("global_weights") is not None and _current_global_weights(root) != plan["global_weights"]:
+            raise ValueError("Die globalen Bewertungsgewichte wurden seit dem Trainingsstart verändert.")
         command = _command(plan)
         options = {"cwd": plan["project_root"], "shell": False, "start_new_session": not _IS_WINDOWS}
         if _IS_WINDOWS:

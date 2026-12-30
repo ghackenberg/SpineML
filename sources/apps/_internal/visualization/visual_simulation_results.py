@@ -181,6 +181,9 @@ def list_visualization_results(model_file, *, project_root=None, global_weights=
             # Erst abgeschlossene/gestoppte Aufrufe gehören in die Ergebnistabelle.
             if job.get("blocks_start"):
                 continue
+            progress = job.get("progress") or {}
+            if job.get("status") == "failed" or progress.get("status") == "failed" or progress.get("outcome") == "failed":
+                continue  # Fehlerprotokolle behalten, aber nicht als Produktionsergebnisse anzeigen.
             plan = _read_json(path.with_name("plan.json"))
             result = visualization_result(job, plan, global_weights=global_weights)
             candidates.append((path.stat().st_mtime, path.parent.name, result))

@@ -24,6 +24,10 @@ def _last_visualization(model_file, root):
     for path in folders:
         try:
             job = jobs.read_visualization(path.parent, project_root=root)
+            progress = job.get("progress") or {}
+            if not job.get("blocks_start") and (job.get("status") == "failed" or
+                    progress.get("status") == "failed" or progress.get("outcome") == "failed"):
+                continue
             if (Path(job["model_file"]).resolve() == Path(model_file).resolve()
                     and model_file_matches(model_file, job.get("model_sha256"))):
                 return job["directory"]

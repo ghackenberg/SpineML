@@ -61,7 +61,7 @@ Ein Fabrikwechsel allein startet kein Training.
   - [2. Beobachtung und Aktionsauswahl](#kandidaten-beobachtung-und-aktionsmaske)
   - [3. RL-Umgebung, Belohnung und Seeds](#reward-und-episodenende)
   - [4. Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung)
-  - [5. Trainieren, speichern und vergleichen](#vergleichsergebnisse-im-browser-ansehen)
+  - [5. Ablauf in der Weboberfläche](#vergleichsergebnisse-im-browser-ansehen)
   - [6. Ergebnisse und Grenzen](#mitgelieferte-modelle)
 
 <a id="ausführung-bewertung-und-gewichtssuche"></a>
@@ -125,7 +125,7 @@ sources/
 
 | Bereich                                                                                                 | Verantwortung                                                                                             |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [apps/web_app.py](sources/apps/web_app.py)                                                               | Gemeinsame Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining und Steuerungsvergleich. |
+| [apps/web_app.py](sources/apps/web_app.py)                                                               | Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining, Steuerungsvergleich und 3D-Simulation. |
 | [tools](sources/tools)                                                                                   | Die beiden normalen Startprogramme: Weboberfläche und Simulation mit Visualisierung.                     |
 | [apps/_internal](sources/apps/_internal)                                                                 | Interne Helfer für Websitzung, Optimierung, Netztraining und Vergleich.                                  |
 | [Configuration](sources/SpineML/Configuration)                                                           | Fabrik, Produkte, Operationen, Werkzeuge und Aufträge beschreiben.                                       |
@@ -4877,35 +4877,68 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
    Epoche mit dem aktualisierten Actor.
 
 <a id="vergleichsergebnisse-im-browser-ansehen"></a>
+<a id="5-trainieren-speichern-und-vergleichen"></a>
 
-### 5. Trainieren, speichern und vergleichen
+### 5. Ablauf in der Weboberfläche
 
-Ablauf in der [Weboberfläche](sources/apps/web_app.py):
+Nach dem [Start der Weboberfläche](#optimierung-mit-webinterface) wird zuerst die Fabrik ausgewählt, zum Beispiel **Example 5**. Die Auswahl allein startet noch keine Simulation.
 
-1. **Fabrik auswählen**, zum Beispiel Example 5.
+Die Oberfläche ist wie ein Buch auf **vier Seiten** aufgeteilt. Die Pfeile am unteren Seitenrand führen zur vorherigen oder nächsten Seite; von Seite 4 führt der Weiter-Pfeil wieder zu Seite 1. Die ausgewählte Fabrik, die Einstellungen und laufende Berechnungen bleiben beim Seitenwechsel erhalten.
 
-2. **Heuristik optimieren (Seite 1):** Verschiedene Gewichtssätze werden mit Simulationen getestet. Der beste gefundene Satz wird gespeichert. **Die Fabrik selbst wird nicht verändert, sondern ihre Steuerung.**
+#### Seite 1: Heuristik optimieren und Ergebnisse ansehen
 
-3. **Netz verwenden oder trainieren (Seite 2):** Ein passendes fertiges Netz kann direkt verwendet werden. Neue Netze erhalten einen eigenen Namen und Ordner; vorhandene Netze bleiben erhalten. Unterbrochene Trainingsläufe können fortgesetzt werden.
+Unter **„1 · Heuristische Optimierung“** werden die Gewichtssuche und ihre Einstellungen festgelegt: Suchrunden, CPU-Worker, Anfangsschrittweite, zufällige Gewichtssätze, Neustart- und Abbruchschwelle sowie Seeds.
 
-4. **Trainingsergebnisse ansehen (Seite 2):** Unter **„4 · Trainingsergebnisse“** wird die Tabellenzeile eines gespeicherten Trainingslaufs per Häkchen ausgewählt. Dort stehen Fortschritt, Lernkurven und Entwicklungsprüfungen. Das Ansehen startet kein Training.
+**„Gewichtsoptimierung starten“** prüft die Gewichtssätze mit parallelen Salabim-Läufen. Jeder Satz wird mit den eingestellten Optimierungs-Seeds bewertet. Gesucht wird der kleinste Mittelwert der globalen Kosten. **Die Suche verändert die Heuristikgewichte, nicht das Fabriklayout.**
 
-5. **Steuerungen vergleichen (Seite 3):** Zufallssteuerung, Standardheuristik, mehrere gespeicherte Heuristik-Ergebnisse und mehrere fertige Netze sind auswählbar. **„Vergleich starten“** startet neue Testsimulationen nur für die gewählten Teilnehmer. Mindestens zwei Varianten müssen ausgewählt sein; jede erhält eine eigene Ergebniszeile. Gespeicherte Vergleichsberichte stehen auf derselben Seite.
+Unter **„2 · Optimierungsergebnisse“** stehen die gespeicherten Suchläufe in einer Tabelle. Ein Häkchen zeigt den zugehörigen Kostenverlauf und die Produktionskennzahlen. Eine erfolgreiche Suche speichert die besten Gewichte und ihren Bericht. Ein unterbrochener Lauf kann über **„Optimierung fortsetzen“** weitergeführt werden, wenn ein verwendbarer Zwischenstand vorliegt. Bei **„Zusätzliche Suchrunden“** behält `0` das ursprüngliche Rundenziel bei; ein größerer Wert erweitert es.
 
-6. **Eine Steuerung beobachten (Seite 4):** Eine einzelne Steuerung auswählen und **„Simulation starten“** anklicken. Die Fabrik wird direkt in der Webseite als 3D-Ansicht gezeigt. Am Ende erscheint die Auswertung dieses Laufs.
+#### Seite 2: Netz trainieren und Trainingsverlauf ansehen
 
-Oberhalb der jeweiligen Buchseite zeigt die gemeinsame Statuszeile, ob Heuristik und Netze bereit sind, ob eine Berechnung läuft und welcher nächste Schritt möglich ist. Die Anzeige aktualisiert sich automatisch; sie startet keine Berechnung. Eine aktive Gewichtssuche wird innerhalb desselben Webservers auch in anderen Tabs erkannt und sperrt dort konkurrierende Starts.
+Unter **„3 · Passendes neuronales Netz“** wird angezeigt, ob ein fertiges Netz zur ausgewählten Fabrik passt. Ein solches Netz kann später direkt verwendet werden. Trotzdem kann unter **„Trainingsaufgabe“ → „Neues Netz trainieren“** ein weiteres Netz eingerichtet werden.
 
-Mit **„Auftrag“ ist hier ein Rechenvorgang gemeint**, kein Produktionsauftrag der Fabrik.
+Modellname, Episodenzahl, Worker, Lern- und Netzparameter, Belohnungszuschläge, Wartemaske und Seeds sind vor dem Start einstellbar. Erst **„Neues Netz trainieren“** startet den Lauf. Jedes neue Netz erhält einen eigenen Modellordner; vorhandene Netze werden nicht überschrieben. Für das Netz wird CUDA benötigt, während die Fabriksimulationen auf der CPU laufen.
 
-Zum Beispiel:
+Unter **„4 · Trainingsergebnisse“** zeigt die Tabelle den Zustand und die bereits gesicherten Episoden. Das Häkchen eines Trainings zeigt Lernkurven, Produktionskennzahlen und Entwicklungsprüfungen mit getrennten Seeds. Aus diesen Prüfläufen wird nicht gelernt. **„Training fortsetzen“** lädt einen geeigneten unterbrochenen Trainingsstand. Fehlt noch jede gültige Sicherung, kann **„Training erneut starten“** stattdessen einen neuen Lauf mit den gespeicherten Einstellungen anlegen.
 
-1. Nach der Auswahl von **Example 1** läuft noch keine Berechnung.
-2. Ein Klick auf **„Gewichtsoptimierung starten“** startet die Optimierung. Währenddessen ist der Start des Netztrainings gesperrt.
-3. Sobald die Optimierung fertig ist, kann das Netztraining gestartet werden.
-4. Die gewünschten fertigen Varianten im Steuerungsvergleich auswählen und **„Vergleich starten“** drücken.
+Die einzelnen Trainingseinstellungen und Dateien werden [weiter unten](#training-starten) erklärt.
 
-**Die Reihenfolge von Netztraining und Heuristikoptimierung ist frei wählbar.** Die Weboberfläche lässt jedoch nur einen dieser Rechenvorgänge gleichzeitig zu.
+#### Seite 3: Steuerungen vergleichen
+
+Unter **„5 · Steuerungsvergleich“** werden die Teilnehmer ausgewählt:
+
+- **„Steuerungen“:** Zufallssteuerung und Standardheuristik.
+- **„Optimierte Heuristiken“:** ein oder mehrere gespeicherte Optimierungsergebnisse.
+- **„Gespeicherte Netze für den Steuerungsvergleich“:** ein oder mehrere fertige, passende Netze.
+
+Mindestens **zwei Varianten** sind erforderlich. **„Vergleich starten“** führt neue Testsimulationen nur für die ausgewählten Teilnehmer aus. Alle verwenden dieselben Test-Seeds und Bewertungsbedingungen. Die Netze wählen deterministisch; dabei wird nicht trainiert. Die gemeinsamen Bedingungen müssen aus einem passenden gespeicherten Netz verfügbar sein, auch wenn dieses selbst nicht am Vergleich teilnimmt.
+
+Die Anzeige enthält den Fortschritt, den Abschlussstatus, den **Gesamtvergleich über die Test-Seeds** sowie die **Ergebnisse je Simulations-Seed**. Jede Variante erhält eine eigene Zeile. Ein Gesamtkostenmittel benötigt alle geplanten Fälle ohne technische Fehler; Zeitlimit-Läufe zählen mit ihren Zuschlägen dazu. Mittelwerte der Produktionskosten und Produktionskennzahlen setzen dagegen voraus, dass alle Läufe regulär beendet wurden. Fehlende oder fehlerhafte Ergebnisse werden nicht als Kosten `0` behandelt.
+
+Unter **„Gespeicherte Steuerungsvergleiche“** lädt das Häkchen einen früheren Bericht samt Tabellen und Graphen, ohne erneut zu simulieren. **„Vergleich fortsetzen“** ergänzt einen geeigneten Zwischenstand: Gültige fertige Testfälle werden übernommen, fehlende oder technisch fehlgeschlagene Fälle neu berechnet. Ein erfasster Zeitlimit-Lauf ist bereits ein Ergebnis.
+
+#### Seite 4: Eine Steuerung in der Fabrik beobachten
+
+Unter **„6 · Simulation mit Visualisierung“** werden **eine Steuerung**, **ein Simulations-Seed** und die **Simulationsgeschwindigkeit** eingestellt. Verwendbar sind Zufallssteuerung, Standardheuristik, eine gespeicherte optimierte Heuristik oder ein passendes fertiges Netz.
+
+**„Simulation starten“** startet einen einzelnen Salabim-Lauf. Die schematische 3D-Ansicht erscheint direkt im Browser; es öffnet sich kein zusätzliches Simulationsfenster. Sie zeigt die Positionen und Zustände der laufenden Fabrik. Die Kamera lässt sich drehen und zoomen; beim Zeigen auf ein Objekt werden Zustandsangaben sichtbar.
+
+Am Ende erscheinen die gemessenen Kennzahlen dieses Laufs. Unter **„Gespeicherte Simulationsergebnisse“** lädt das Häkchen die Kennzahlen und den **letzten gespeicherten Fabrikzustand**. Es spielt nicht die gesamte Animation erneut ab und startet keine Berechnung. Unvollständige Läufe bleiben als solche erkennbar und haben keine vergleichbaren globalen Kosten. Technisch fehlgeschlagene Läufe werden aus dieser Tabelle ausgeblendet; ihre Fehlerprotokolle bleiben gespeichert.
+
+**Diese Seite ist unabhängig vom Steuerungsvergleich nutzbar.** Mit Zufallssteuerung oder Standardheuristik ist dafür weder eine abgeschlossene Optimierung noch ein trainiertes Netz erforderlich. Ein einzelner Lauf ist jedoch kein Mittelwert über mehrere Seeds und ersetzt den Vergleich auf Seite 3 nicht.
+
+<a id="starten-und-sicher-beenden"></a>
+
+#### Starten, stoppen und gespeicherte Ergebnisse aufrufen
+
+Die gemeinsame Statuszeile bleibt auf allen vier Seiten sichtbar. Fortschritt und Ergebnisse laufender Berechnungen aktualisieren sich automatisch.
+
+- **Berechnungen starten nur über die Startknöpfe.** Fabrikauswahl, Eingaben, Seitenwechsel, Ergebnisauswahl und automatische Anzeigeaktualisierungen starten nichts.
+- **Es läuft nur eine rechenintensive Aufgabe gleichzeitig:** Gewichtssuche, Netztraining, Vergleich oder visualisierte Simulation. Währenddessen sind konkurrierende Starts und die Fabrikauswahl gesperrt. Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden.
+- **Stoppen ist auf jeder Seite möglich.** Die gemeinsame Statuszeile zeigt den passenden Knopf: **„Heuristik stoppen“**, **„Training stoppen“**, **„Vergleich stoppen“** oder **„Simulation stoppen“**. Eine neue Berechnung ist erst möglich, wenn die vorherigen Prozesse nachweislich beendet sind.
+- **Fortsetzen ist nur für geeignete Zwischenstände vorgesehen.** Abgeschlossene Ergebnisse benötigen keinen Fortsetzen-Knopf. Die Bezeichnung „Zwischenstand“ allein garantiert keine Fortsetzung: Fehlt eine Sicherung oder wurden Fabrik, Simulation oder Bewertung unvereinbar geändert, nennt die Oberfläche den Grund.
+- **Ergebnisse bleiben gespeichert.** Nach einem erneuten Webstart stehen die gespeicherten Läufe der ausgewählten Fabrik wieder in den Ergebnistabellen. Ein Häkchen zeigt die zugehörigen Daten; das Entfernen des Häkchens blendet sie nur aus und löscht keine Dateien.
+- **Das Schließen der verwalteten Websitzung beendet laufende Berechnungen.** Nach dem Schließen des letzten zugehörigen Browser-Tabs stoppt der Webstarter nach etwa acht Sekunden den Server und seine Aufträge. Auch `Strg+C` im Starter-Terminal beendet die Sitzung. Vollständig gespeicherte Ergebnisse und Sicherungen bleiben erhalten.
 
 <a id="training-starten"></a>
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>
@@ -4914,7 +4947,7 @@ Zum Beispiel:
 
 1. **Voraussetzung prüfen:** Für das Netz wird eine NVIDIA-GPU mit funktionierendem CUDA benötigt. Die Fabriksimulation läuft auf der CPU. Das Netz läuft auf der GPU und wird nicht automatisch auf die CPU umgestellt.
 
-2. **Training einrichten:** Im Bereich **„Neues Netz trainieren“** werden Modellname und Einstellungen festgelegt. Die Eingaben sind auf **„Grundeinstellungen“**, **„Lernen und Netz“**, **„Belohnung und Grenzen“** und **„Seeds“** verteilt. Alle Register gehören zu demselben Formular; der Startknopf übernimmt ihre Einstellungen gemeinsam:
+2. **Training einrichten:** Im Bereich **„Neues Netz trainieren“** werden Modellname und Einstellungen festgelegt. Die Eingaben sind auf **„Grundeinstellungen“**, **„Lernen und Netz“**, **„Belohnung und Grenzen“** und **„Seeds“** verteilt. Der Startknopf übernimmt die Einstellungen aller Register gemeinsam:
 
    | Einstellung | Vorgabe |
    | --- | --- |
@@ -4951,21 +4984,9 @@ Zum Beispiel:
 
 6. **Modelle für den Vergleich auswählen:** Erst wenn das eingestellte Episodenziel vollständig gelernt und der Webauftrag erfolgreich beendet wurde, erscheint das neue Netz in **„Gespeicherte Netze für den Steuerungsvergleich“**. Frühere fertige Netze bleiben erhalten. Ein einzelnes Netz oder mehrere Netze können gemeinsam ausgewählt werden; jedes erhält im Ergebnis eine eigene Zeile.
 
-Gespeicherte Trainings und Vergleichsberichte bleiben als normale Ergebniszeilen erhalten; die Häkchen steuern nur die Anzeige. Bereits vorhandene Laufzeitarchive und Dateien bleiben unverändert: Es erfolgt weder eine automatische Wiederherstellung noch eine automatische Löschung.
-
 Das Training läuft in einem eigenen Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fenster mit dem Fortschritt. **Dieses Fenster zeigt nur den Fortschritt; sein Schließen beendet den Trainer nicht.**
 
-<a id="starten-und-sicher-beenden"></a>
-
-**Während eines langen Trainings:**
-
-- **Web-Tab:** Der letzte zugehörige Tab muss während des Trainings offen bleiben. Wird er geschlossen, beendet der Webstarter nach etwa acht Sekunden auch die laufenden Aufträge.
-- **Standby verhindern:** Der Rechner muss während des Trainings eingeschaltet bleiben.
-- **Kontrolliert beenden:** `Strg+C` im Starter-Terminal beendet die Websitzung und ihre Aufträge. Der letzte vollständig gespeicherte Trainingsstand bleibt erhalten.
-- **Training stoppen:** Der Stoppknopf oben bleibt auf allen vier Seiten erreichbar. Für das Fortsetzen zählt die letzte vollständige Sicherung, nicht eine gerade angefangene Lernphase.
-- **Laufumgebung:** Während des Trainings müssen Pakete, Quellcode und Fabrikdatei unverändert bleiben. Im selben Laufordner darf kein zweiter Trainer gestartet werden.
-
-Startbefehl und Verhalten des Webstarters stehen unter [Optimierung mit Webinterface](#optimierung-mit-webinterface).
+Während des Trainings muss der Rechner eingeschaltet und der letzte zugehörige Web-Tab offen bleiben. Pakete, Quellcode und Fabrikdatei dürfen nicht geändert werden. Im selben Laufordner darf kein zweiter Trainer gestartet werden. Das gemeinsame [Start- und Stoppverhalten](#starten-und-sicher-beenden) gilt auch hier.
 
 <a id="abschluss-und-gespeicherte-dateien"></a>
 
@@ -5525,20 +5546,20 @@ Ohne `--policy-seeds` verwendet der Evaluator denselben Zahlenwert für Simulati
 
 #### Eine Steuerung in der 3D-Simulation beobachten
 
-Nach dem Steuerungsvergleich führt der Weiter-Pfeil zu **Seite 4**:
+Auf **Seite 4** kann eine einzelne Steuerung unabhängig von einem fertigen Steuerungsvergleich beobachtet werden:
 
 1. **Steuerung auswählen:** Zufallssteuerung, Standardheuristik, eine gespeicherte optimierte Heuristik oder ein fertig trainiertes, zur Fabrik passendes Netz.
-2. **Seed und Geschwindigkeit einstellen:** Der Seed macht den Fabrikzufall wiederholbar. Eine kleinere Geschwindigkeit zeigt den Ablauf langsamer.
+2. **Seed und Geschwindigkeit einstellen:** Der Seed macht den Fabrikzufall wiederholbar. Die Geschwindigkeit gibt die gewünschten simulierten Stunden pro realer Sekunde an. Ein kleinerer Wert zeigt den Ablauf langsamer; bei hohem Rechenaufwand kann die tatsächlich erreichte Geschwindigkeit geringer sein.
 3. **„Simulation starten“:** Die Fabrik erscheint direkt auf der Webseite. Es öffnen sich keine zusätzlichen Simulationsfenster. Salabim simuliert weiterhin in einem getrennten Prozess; die schematische Browseransicht stellt die tatsächlichen Positionen und Zustände der Fabrik dar.
 4. **Den Ablauf ansehen:** Roboter, Maschinen, Puffer und Jobs sind in der 3D-Ansicht sichtbar. Die Kamera lässt sich drehen und vergrößern. Während des Laufs werden Status, Simulationszeit und der Stoppknopf angezeigt, keine lange Liste einzelner Entscheidungen.
 5. **Die Abschlussauswertung ansehen:** Abgeschlossene und unvollständige Läufe erhalten eine Tabellenzeile mit Steuerung, Seed, Status und ihren gemessenen Kennzahlen: Produktionsdauer, Verspätung, Transportzeit, Werkzeugwechselzeit, fertige und offene Jobs sowie Qualität. Technisch fehlgeschlagene Läufe werden aus dieser Ergebnistabelle ausgeblendet; ihre Dateien bleiben zur Fehlersuche erhalten. Die globalen Kosten verwenden dieselbe Formel wie der Steuerungsvergleich und nur die mit diesem Lauf gespeicherten Bewertungsgewichte und Zeitreferenzen.
 6. **„Simulation stoppen“:** Der Knopf beendet den Lauf. Ein gestoppter Lauf oder ein Lauf mit Zeitlimit wird als **unvollständig** gekennzeichnet und erhält keine vergleichbaren globalen Kosten. Gemessene Teilkennzahlen bleiben erhalten; sie sind kein vollständiges Produktionsergebnis.
 
-**Eine Zeile gehört zu genau einem Simulations-Seed.** Sie ist kein Mittelwert über mehrere Seeds. Kosten mit unterschiedlichen Bewertungsgrundlagen werden nicht als gleichwertig nebeneinandergestellt. Fehlen bei einem älteren Lauf die gespeicherten Referenzwerte, bleibt sein Kostenfeld leer, statt es mit späteren Werten neu zu berechnen.
+**Eine Zeile gehört zu genau einem Simulations-Seed.** Sie ist kein Mittelwert über mehrere Seeds. Kosten mit unterschiedlichen Bewertungsgrundlagen werden nicht als gleichwertig nebeneinandergestellt. Fehlen die mit dem Lauf gespeicherten Referenzwerte, bleibt sein Kostenfeld leer, statt es mit späteren Werten neu zu berechnen. Auch ein neuer Zufalls- oder Standardheuristiklauf kann ohne fertiges Netz und ohne Optimierung gestartet werden: Dann werden die Produktionskennzahlen angezeigt, aber keine globalen Kosten berechnet. Die Visualisierung startet dafür keine zusätzliche Kalibrierung.
 
 Optimierte Heuristiken verwenden den gespeicherten Gewichtssatz. Das Netz verwendet seine gespeicherten Gewichte und seine Wartemaske; es wählt wie im deterministischen Vergleich und wird nicht trainiert. Für das Netz wird CUDA auf dem Rechner des Webservers benötigt, für die anderen Steuerungen nicht. Die Browseransicht benötigt keine Salabim-Desktopfenster.
 
-Ergebnisse und Fabrikzustände bleiben unter `rl_runs/visualization/<lauf>/` gespeichert. `actions.jsonl` ist weiterhin ein technisches Protokoll zur Fehlersuche; es wird nicht als Entscheidungsliste auf der Seite angezeigt.
+Ergebnisse und Fabrikzustände bleiben unter `rl_runs/visualization/<lauf>/` gespeichert. Das Häkchen einer gespeicherten Ergebniszeile lädt die Kennzahlen und die letzte gespeicherte 3D-Szene; es wiederholt weder die Simulation noch die gesamte Animation. `actions.jsonl` ist ein technisches Protokoll zur Fehlersuche und wird nicht als Entscheidungsliste auf der Seite angezeigt.
 
 Schlägt ein Start fehl, steht die Fehlermeldung direkt über der Fabrikansicht. Nach bestätigtem Prozessende wird der Startknopf wieder freigegeben, auch wenn der Lauf schon vor der ersten Szene abgebrochen ist. Ein fehlgeschlagener Lauf startet nicht von selbst neu. Unter Windows werden das Lesen und das atomare Schreiben der Live-Daten koordiniert; eine kurzzeitig gesperrte Zwischenanzeige beendet nicht die Simulation.
 

@@ -22,7 +22,6 @@ import queue
 import random
 import sys
 from time import monotonic, perf_counter
-from uuid import uuid4
 
 
 SOURCES_DIRECTORY = Path(__file__).resolve().parents[3]
@@ -150,16 +149,10 @@ def validate_plan(plan: dict) -> dict:
 
 
 def _atomic_json(path: Path, payload: dict) -> None:
+    from apps._internal.comparison.comparison_storage import atomic_json
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-    try:
-        with temporary.open("x", encoding="utf-8") as stream:
-            json.dump(payload, stream, ensure_ascii=False, indent=2, allow_nan=False)
-            stream.write("\n")
-        os.replace(temporary, path)
-    finally:
-        if temporary.exists():
-            temporary.unlink()
+    atomic_json(path, payload)
 
 
 def _stop_requested(plan) -> bool:

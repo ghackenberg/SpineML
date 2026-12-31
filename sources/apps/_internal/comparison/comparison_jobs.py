@@ -40,15 +40,9 @@ def _read_json(path: Path) -> dict:
 
 
 def _atomic_json(path: Path, value: dict) -> None:
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-    try:
-        with temporary.open("x", encoding="utf-8") as stream:
-            json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
-            stream.write("\n")
-        os.replace(temporary, path)
-    finally:
-        if temporary.exists():
-            temporary.unlink()
+    from apps._internal.comparison.comparison_storage import atomic_json
+
+    atomic_json(path, value)
 
 
 def _sha256(path: Path) -> str:

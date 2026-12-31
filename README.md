@@ -3093,8 +3093,8 @@ erklärt die einzelnen Aufrufe dieses Kreislaufs.
 Bevor ein Netz lernen kann, muss feststehen, wie es eine Aktion an die
 Simulation übergibt und welche Daten es für diese Auswahl erhält.
 Die folgenden `step()`-Beispiele beschreiben den Trainingspfad.
-Wie ein fertiges Netz ohne diesen Trainingsablauf eingesetzt wird, steht
-unter [Trainiertes Netz im normalen Runner einsetzen](#trainiertes-netz-im-normalen-runner-einsetzen).
+Wie ein fertiges Netz ohne diesen Trainingsablauf in der Weboberfläche eingesetzt wird,
+steht unter [Seite 4: Eine Steuerung in der Fabrik beobachten](#seite-4-eine-steuerung-in-der-fabrik-beobachten).
 
 #### Von der Aktionsanfrage zur ausgeführten Aktion
 
@@ -4905,7 +4905,7 @@ Die Weboberfläche hat vier Seiten. Dieser Abschnitt beschreibt für jede Seite 
 
 **Es handelt sich nicht um eine automatisch ablaufende Kette.** Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden. Fertige passende Ergebnisse können direkt wiederverwendet werden. Die Visualisierung mit Zufallssteuerung oder Standardheuristik benötigt weder eine abgeschlossene Optimierung noch ein trainiertes Netz.
 
-Zum Nachschlagen: [Gespeicherte Dateien](#abschluss-und-gespeicherte-dateien) · [Optionale Nutzung ohne Weboberfläche](#technische-nutzung-ohne-weboberfläche).
+Zum Nachschlagen: [Gespeicherte Dateien](#abschluss-und-gespeicherte-dateien).
 
 <a id="starten-und-sicher-beenden"></a>
 
@@ -5411,72 +5411,6 @@ Weitere Einträge nennen Algorithmus, Laufkennung und Dateien: `checkpoint_file`
 - `actions.jsonl` im Visualisierungslauf: Technische Aktionsaufzeichnung, keine Entscheidungsliste der Oberfläche.
 
 **Nur eigene oder vertrauenswürdige Netzdateien laden.**
-
-<a id="technische-nutzung-ohne-weboberfläche"></a>
-
-#### Optionale Nutzung ohne Weboberfläche
-
-Für den normalen Betrieb genügt die Weboberfläche. Die folgenden Befehle sind technische Alternativen; ihre Vorgaben können vom Webtraining abweichen. CUDA ist für Training und Netzanwendung erforderlich.
-
-<a id="interne-trainingsparameter"></a>
-
-##### Interne Trainingsbefehle und Parameter für eigene Versuche
-
-Neues Training; der Ausgabeordner muss neu oder leer sein:
-
-```powershell
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --model sources/simulationexamples/example_5.py --output trained_models/monte-carlo/mein_versuch --episodes 100 --training-wait-weight 0 --development-every 100 --mask-wait --device cuda
-```
-
-Alle verfügbaren Parameter und ihre Vorgaben anzeigen, ohne zu trainieren:
-
-```powershell
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --help
-```
-
-Simulationen benötigen CPU-Arbeitsspeicher; die Netzberechnungen zusätzlich GPU-Speicher. Mehr Worker bedeuten nicht automatisch schnellere Läufe.
-
-##### Training im Terminal fortsetzen
-
-```powershell
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/training/train_monte_carlo.py --resume trained_models/monte-carlo/mein_versuch --model sources/simulationexamples/example_5.py
-```
-
-- Übernimmt den vollständigen Checkpoint, die Einstellungen und das bisherige Episodenziel.
-- Benötigt eine passende Fabrik, dieselbe Anzahl sichtbarer CUDA-GPUs und genau einen schreibenden Trainer pro Modellordner.
-- Noch nicht gesicherte Lernphasen müssen erneut berechnet werden.
-- **Webtrainings über das Webinterface fortsetzen:** Der direkte Terminalaufruf aktualisiert nicht den zugehörigen Webauftrag.
-
-##### Optional: den Vergleich im Terminal starten
-
-```powershell
-.\.venv-reinforce\Scripts\python.exe sources/apps/_internal/comparison/evaluate_trained_policy.py --run-dir trained_models/monte-carlo/mein_versuch --model sources/simulationexamples/example_5.py --output rl_runs/comparison/mein_vergleich.json
-```
-
-Benötigt `manifest.json` und `model.pt`. Für jede neue Auswertung einen neuen Berichtspfad wählen: **Eine vorhandene JSON-Datei am Ausgabepfad wird überschrieben.**
-
-`--stochastic --policy-seeds 501 502 503` prüft zusätzlich unterschiedliche Zufallsfolgen der Netzauswahl. Diese Policy-Seeds sind keine Fabrik-Simulations-Seeds. Wiederholungen werden zuerst je Simulations-Seed gemittelt.
-
-##### Trainiertes Netz im normalen Runner einsetzen
-
-```python
-from SpineML.Control.RLPolicy.Shared.TrainedPolicy import TrainedCandidatePolicy
-from SpineML.SimulationExecution.FactoryLoader import load_layout_and_scenario
-from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
-
-policy = TrainedCandidatePolicy(
-    "trained_models/monte-carlo/mc_masked_baseline_1000",
-    model_file="example_5.py", deterministic=True,
-)
-layout, scenario = load_layout_and_scenario(policy.model_path)
-runner = SimulationRunner(
-    layout, scenario,
-    till=policy.artifact_context["environment"]["max_simulation_time"],
-)
-metrics = runner.run_policy(policy, seed=83)
-```
-
-Das Beispiel lädt ein fertiges Netz und führt einen Fabriklauf aus. Es trainiert nichts. `seed=83` bestimmt den Fabrikzufall; die gespeicherte Simulationszeitgrenze bleibt erhalten.
 
 <a id="mitgelieferte-modelle"></a>
 <a id="mitgelieferte-modelle-und-entwicklungsstände"></a>

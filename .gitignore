@@ -7,4 +7,5 @@ rl_runs/
 .vscode/
 .idea/
 *.docx
+*.dotm
 docx_render*/

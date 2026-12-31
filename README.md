@@ -5131,12 +5131,19 @@ Nach der ersten Runde bleibt hier nur eine weitere Runde. Deshalb können weder 
 
 ##### Ein neues Training starten
 
-1. Unter **„Trainingsaufgabe“ → „Neues Netz trainieren“** einen Modellnamen und die Einstellungen in den vier Registern festlegen. Das Ändern der Eingaben startet nichts.
-2. **„Neues Netz trainieren“** anklicken. Die Einstellungen aller Register werden gemeinsam geprüft und gespeichert.
-3. Zuerst werden mit der Standardheuristik die festen Zeitreferenzen und die Simulationszeitgrenze für dieses Training bestimmt. Danach beginnt das Lernen aus den Trainingsepisoden.
-4. Den Verlauf unter **„4 · Trainingsergebnisse“** ansehen. Neue Netze erhalten einen eigenen Modellordner mit eindeutiger Kennung; vorhandene Modelle werden nicht überschrieben.
+1. **Einstellungen festlegen:** Unter **„Trainingsaufgabe“ → „Neues Netz trainieren“** einen Modellnamen und die Werte in den vier Registern wählen. Das Ändern der Eingaben startet noch keine Berechnung.
+2. **Training starten:** Der Knopf **„Neues Netz trainieren“** prüft und speichert die Einstellungen und startet den Auftrag im Hintergrund. Ein zusätzliches Konsolenfenster wird nicht geöffnet.
+3. **Vorbereitung abwarten:** Zuerst läuft die Standardheuristik mit den eingestellten Referenz-Seeds. Daraus werden die festen Zeitreferenzen für die Kostenberechnung und die Simulationszeitgrenze bestimmt. **Dabei lernt das Netz noch nicht; der Zähler gesicherter Trainingsepisoden steht zunächst auf `0`.**
+4. **Netz trainieren:** Anschließend laufen die Trainingsepisoden. Das Netz lernt aus den abgeschlossenen Episoden; vollständige Lernstände werden als Trainingssicherungen gespeichert.
+5. **Verlauf ansehen:** Unter **„4 · Trainingsergebnisse“** zeigt das Häkchen des Trainings Fortschritt, Laufzeit, Protokoll und Ergebnisse. Die Anzeige aktualisiert sich automatisch. Lernkurven erscheinen nach der ersten gesicherten Lernphase; Ergebnisse der Entwicklungsprüfungen nach deren Abschluss.
 
-Das Training läuft unsichtbar in einem Hintergrundprozess und kann viele Stunden dauern; ein zusätzliches Konsolenfenster wird nicht geöffnet. Fortschritt, Protokoll und Ergebnisse stehen auf Seite 2 unter **„4 · Trainingsergebnisse“** und werden automatisch aktualisiert. Zum Stoppen dient der Knopf **„Training stoppen“** in der Weboberfläche. Während eines laufenden Trainings muss der Rechner eingeschaltet und der letzte zugehörige Web-Tab offen bleiben. Pakete, Quellcode und Fabrikdatei dürfen nicht geändert werden.
+Jedes bewusst neu gestartete Training erhält einen eigenen Modellordner. Bereits vorhandene Modelle werden nicht überschrieben. Stoppen und Fortsetzen aktualisieren dagegen denselben Auftrag und dieselbe Tabellenzeile.
+
+**Während des Trainings:**
+
+- **Stoppen:** Der Knopf **„Training stoppen“** beendet den laufenden Auftrag. Bereits vollständig gesicherte Lernstände bleiben erhalten.
+- **Websitzung offen halten:** Der Rechner muss eingeschaltet bleiben. Das Schließen des letzten SpineML-Tabs beendet die verwaltete Websitzung und ihre laufenden Berechnungen; gespeicherte Stände bleiben erhalten.
+- **Trainingsgrundlage unverändert lassen:** Fabrikmodell, Trainingscode und installierte Bibliotheken während des Laufs nicht verändern.
 
 ##### Einstellungen des Trainings
 

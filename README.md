@@ -4895,8 +4895,33 @@ Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neu
 | **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
 | **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird nur die Schrittweite `h` wieder auf ihren Anfangswert gesetzt. **Der bisher beste Gewichtssatz bleibt unverändert.** Das Beispiel unter der Tabelle erklärt, was damit gemeint ist. |
 | **Abbrechen nach N erfolglosen Runden** | `4` | Zählt, wie viele Runden hintereinander keinen besseren Gewichtssatz finden. Bei vier solchen Runden endet die Suche. Der beste bisher gefundene Satz bleibt das Ergebnis. Das Beispiel unten zeigt, wie dieser Zähler funktioniert. |
-| **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall der Fabrik, etwa bei der Defektprüfung. Für die Standardheuristik-Referenzen und jeden Kandidatensatz wird mit jedem angegebenen Seed ein Lauf ausgeführt. Bei `1, 2` sind das **zwei Simulationen je Satz**; ihre globalen Kosten werden gemittelt. Eingaben wie `1, 2` oder `1-5` sind möglich. |
+| **Optimierungs-Seeds** | `1, 2` | Jeder Gewichtssatz wird einmal mit Seed `1` und einmal mit Seed `2` simuliert. Für die Auswahl zählt der Mittelwert seiner beiden Kostenwerte. Das Beispiel unter der Tabelle erklärt auch die Verwendung vor der Suche. |
 | **Such-Seed für zufällige Gewichtssätze** | `0` | Bestimmt, welche Zufallswerte für die zusätzlichen zufälligen Gewichtssätze entstehen. Bei derselben Suche mit demselben Such-Seed entstehen wieder dieselben zufälligen Sätze, wie im folgenden Beispiel. |
+
+**Was bedeuten die Optimierungs-Seeds `1, 2`?**
+
+Die Fabrikkonfiguration bleibt gleich. Wir lassen sie mit zwei unterschiedlichen Startwerten für ihren Zufall laufen.
+
+Das passiert an zwei Stellen:
+
+1. **Vor der Suche:** Die Standardheuristik läuft einmal mit Seed `1` und einmal mit Seed `2`. Daraus entstehen die festen Zeitreferenzen für die Kostenberechnung.
+2. **Während der Suche:** Jeder Gewichtssatz wird ebenfalls mit beiden Seeds simuliert. Seine beiden Kostenwerte werden gemittelt.
+
+Beispiel mit erfundenen Kosten:
+
+```text
+Satz A: Seed 1 → 12 Punkte
+        Seed 2 → 10 Punkte
+        Mittelwert → 11 Punkte
+
+Satz B: Seed 1 →  9 Punkte
+        Seed 2 → 11 Punkte
+        Mittelwert → 10 Punkte
+```
+
+**Hier gewinnt Satz B**, weil sein Kostenmittelwert kleiner ist.
+
+Die Eingabe `1-5` bedeutet einfach: Seeds `1, 2, 3, 4, 5` – also fünf Simulationen je Gewichtssatz.
 
 **Was macht der Such-Seed?**
 

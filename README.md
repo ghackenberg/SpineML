@@ -4952,6 +4952,7 @@ Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisie
 - Bereits gesicherte Kandidaten-Seed-Läufe werden übernommen und nicht erneut simuliert. Noch fehlende Ergebnisse werden berechnet.
 - Stoppen und Fortsetzen aktualisieren **denselben Suchlauf in derselben Tabellenzeile**. Gespeichert wird jeweils der letzte Stand im vorhandenen Laufordner, nicht eine neue Kopie je Unterbrechung. Ältere doppelte Einträge aus Fortsetzungen erscheinen zusammengefasst; ihre Dateien bleiben erhalten. Nur eine ausdrücklich neu gestartete Suche erhält eine neue Zeile.
 - Beim Fortsetzen gelten die gespeicherten Sucheinstellungen, **nicht** die Eingaben für eine neue Suche.
+- Nach dem Fortsetzen wird die Tabellenwahl automatisch aufgehoben: Der Verlauf erscheint oben live und nicht zusätzlich unter der Ergebnistabelle. Gespeicherte Ergebnisse lassen sich weiterhin per Häkchen ansehen.
 - **„Zusätzliche Suchrunden“** erweitert bei einem vollständig gespeicherten Suchzustand das ursprüngliche Rundenziel. `0` bedeutet, dass dieses Ziel unverändert bleibt:
 
   ```text

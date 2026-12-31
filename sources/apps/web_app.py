@@ -881,8 +881,10 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
     # Neue oder entfernte Läufe dürfen gespeicherte Zeilenindizes nicht auf
     # einen anderen Lauf verschieben. Dann wird die Auswahl zurückgesetzt.
     identity = str(Path(model_file).resolve()) + "\0" + "\0".join(run["id"] for run in runs)
-    table_key = "optimization_results_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
     view_key = "optimization_results_view_" + str(Path(model_file).resolve())
+    revision_key = view_key + "_revision"
+    table_key = ("optimization_results_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+                 + "_" + str(st.session_state.get(revision_key, 0)))
     defaults = [index for index, run in enumerate(runs)
                 if run["report_file"] == st.session_state.get(view_key)]
     formats = {"Bester Suchkostenwert ↓": "{:.4f}", "Max. Suchrunden": "{:.0f}", "Worker": "{:.0f}", "Laufzeit (min)": "{:.2f}"}
@@ -918,6 +920,11 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 st.error(f"Optimierung nicht fortgesetzt: {error}")
             else:
+                if optimization_state.get("running") and not optimization_state.get("error"):
+                    # Oben erscheint der Live-Verlauf. Die gespeicherten Graphen
+                    # nicht doppelt anzeigen; eine neue Tabellenwahl bleibt möglich.
+                    st.session_state[view_key] = None
+                    st.session_state[revision_key] = st.session_state.get(revision_key, 0) + 1
                 st.rerun()
         if blocked:
             st.info("Fortsetzen ist vorübergehend gesperrt: Ein Rechenauftrag läuft oder sein Prozessstatus ist ungeklärt. Zuerst den laufenden Auftrag beenden oder stoppen.")

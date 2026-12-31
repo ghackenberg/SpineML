@@ -254,7 +254,29 @@ def read_optimization_resume(report_file, model_file, *, project_root=None, glob
             "resume_state": None, "history": [],
             "initial_local_weights": asdict(HeuristicWeights(**configuration.get("initial_weights", {}))),
             "source_report": str(path), "mode": "preparation",
+            "started_at_utc": (checkpoint or {}).get("started_at_utc") or run_report.get("started_at_utc"),
+            "elapsed_seconds": (checkpoint or {}).get("elapsed_seconds", run_report.get("elapsed_seconds", 0)),
+            "phase_seconds": deepcopy(run_report.get("phase_seconds") or {}),
+            "continued_from": run_report.get("continued_from"),
+            "continuation_mode": run_report.get("continuation_mode"),
             "reason": "Noch kein gesicherter Suchstand: Die Vorbereitung startet mit den gespeicherten Einstellungen erneut."}
+    elapsed = data["elapsed_seconds"]
+    if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
+        raise ValueError("Die gespeicherte Laufzeit ist ungültig.")
+    phases = data["phase_seconds"]
+    if not isinstance(phases, dict) or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                                          or not math.isfinite(value) or value < 0 for value in phases.values()):
+        raise ValueError("Die gespeicherten Phasenlaufzeiten sind ungültig.")
+    if data["started_at_utc"] is not None and not isinstance(data["started_at_utc"], str):
+        raise ValueError("Der gespeicherte Startzeitpunkt ist ungültig.")
+    previous = data["continued_from"]
+    if previous is not None:
+        if not isinstance(previous, str) or not previous:
+            raise ValueError("Der Verweis auf den früheren Suchstand ist ungültig.")
+        previous_path = Path(previous)
+        data["continued_from"] = str((previous_path if previous_path.is_absolute() else root / previous_path).resolve())
+    if data["continuation_mode"] not in (None, "new_rounds"):
+        raise ValueError("Die gespeicherte Fortsetzungsart ist ungültig.")
     if checkpoint is not None:
         if checkpoint.get("format_version") != 1:
             raise ValueError("Die Version der Suchsicherung wird nicht unterstützt.")

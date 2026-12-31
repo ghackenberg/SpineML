@@ -204,6 +204,55 @@ def _saved_history(payload, results):
     return costs, metrics, " ".join(dict.fromkeys(warnings)) or None
 
 
+def _latest_search_continuations(found, root):
+    """Show one current row per continued search without changing saved files."""
+    reports = {item[2]["report_file"]: item[2] for item in found}
+    predecessors = {}
+    for _, _, row in found:
+        report = row["payload"].get("run_report", {})
+        source = report.get("continued_from")
+        # Additional rounds without an exact checkpoint restart the search.
+        if report.get("continuation_mode") == "new_rounds" or not isinstance(source, str) or not source:
+            continue
+        try:
+            source_path = Path(source)
+            if not source_path.is_absolute():
+                source_path = root / source_path
+            source = str(source_path.resolve())
+        except (OSError, ValueError):
+            continue
+        previous = reports.get(source)
+        if previous is None or source == row["report_file"]:
+            continue
+        # Only join explicitly linked reports under the same evaluation rules.
+        weights = row["configuration"].get("global_weights")
+        if not isinstance(weights, dict) or weights != previous["configuration"].get("global_weights"):
+            continue
+        if not row["seeds"] or row["seeds"] != previous["seeds"]:
+            continue
+        references = row["baseline_reference_values"]
+        previous_references = previous["baseline_reference_values"]
+        if references and previous_references and references != previous_references:
+            continue
+        predecessors[row["report_file"]] = source
+
+    latest = []
+    shown = set()
+    # found is ordered newest first, so the first row represents its chain.
+    for _, _, row in found:
+        current = row["report_file"]
+        visited = set()
+        while current in predecessors and current not in visited:
+            visited.add(current)
+            current = predecessors[current]
+        # Do not hide any report belonging to a malformed continuation cycle.
+        identity = row["report_file"] if current in visited else current
+        if identity not in shown:
+            latest.append(row)
+            shown.add(identity)
+    return latest
+
+
 def list_optimization_results(model_file, *, project_root=None, global_weights=None) -> list[dict]:
     """Read saved search histories for exactly this factory and optional evaluation.
 
@@ -211,6 +260,7 @@ def list_optimization_results(model_file, *, project_root=None, global_weights=N
     factory is imported, simulation started, or artifact changed. ``costs`` and
     ``metrics`` have the same shape and candidate order as the live web graphs;
     unavailable values stay absent/None, never synthetic zero measurements.
+    Older folders from an exact continuation appear as one logical search.
     """
     root = Path(project_root or _PROJECT_ROOT).resolve()
     factory = Path(model_file)
@@ -292,7 +342,7 @@ def list_optimization_results(model_file, *, project_root=None, global_weights=N
             # A corrupt/unreadable file must not hide another usable saved run.
             continue
     found.sort(key=lambda item: item[:2], reverse=True)
-    return [row for _, _, row in found]
+    return _latest_search_continuations(found, root)
 
 
 def running_optimizations(project_root) -> list[dict]:

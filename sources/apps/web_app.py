@@ -434,6 +434,11 @@ def _saved_search_runs(search_state):
     return count
 
 
+def _optimization_elapsed(state):
+    """Zählt nur Rechenzeit der Versuche, nicht die Pause zwischen ihnen."""
+    return state.get("elapsed_before_attempt", 0.0) + time.perf_counter() - state["started_at"]
+
+
 def _save_optimization_progress(state):
     """Sichert die Suche atomar; fertige Ergebnisse werden nicht erneut simuliert."""
     if not state.get("configuration"):
@@ -441,9 +446,15 @@ def _save_optimization_progress(state):
     from apps._internal.comparison.comparison_jobs import _atomic_json
 
     directory = Path(state["artifact_directory"]) if state.get("artifact_directory") else None
-    elapsed = time.perf_counter() - state["started_at"]
+    elapsed = _optimization_elapsed(state)
     evaluations = [{"iteration": item["iteration"], "candidate": item["candidate"],
                     "evaluation": asdict(item["evaluation"])} for item in state["candidate_evaluations"]]
+    # Beim Fortsetzen sind frühere Ergebnisse schon gesichert, auch bevor
+    # alle Live-Graphen wiederhergestellt sind. Nie durch leere Listen ersetzen.
+    saved = {(item["iteration"], item["candidate"]): item
+             for item in (state.get("search_state") or {}).get("history", [])}
+    saved.update({(item["iteration"], item["candidate"]): item for item in evaluations})
+    evaluations = [saved[key] for key in sorted(saved)]
     result = asdict(state["result"]) if state.get("result") is not None else None
     if result is None and evaluations:
         best = min((item["evaluation"] for item in evaluations), key=lambda item: item["mean_global_cost"])
@@ -455,6 +466,8 @@ def _save_optimization_progress(state):
         status = "paused"
     elif state.get("error"):
         status = "failed"
+    elif state.get("finished"):
+        status = "finished"
     elif state["running"]:
         status = "stopping" if state.get("stop_requested") else "in_progress"
     else:
@@ -487,6 +500,8 @@ def _save_optimization_progress(state):
         provenance["error"] = state["error"]
     if state.get("resume_from"):
         report["continued_from"] = state["resume_from"]
+    if state.get("continuation_mode"):
+        report["continuation_mode"] = state["continuation_mode"]
     payload = {"format_version": 1, "artifact_type": "heuristic_optimization", "provenance": provenance,
                "run_report": report, "optimization_result": result}
     if directory is not None:
@@ -538,11 +553,27 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         state["started_at"] = time.perf_counter()
         state["elapsed_seconds"] = 0.0
         if persist_results:
-            folder = SOURCES_DIRECTORY.parent / "rl_runs/optimization" / (datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
-            folder.mkdir(parents=True, exist_ok=False)
+            if resumed is not None and resumed["mode"] in ("preparation", "resume"):
+                # Fortsetzen aktualisiert denselben Suchlauf und dieselbe Zeile.
+                folder = Path(resumed["source_report"]).parent
+            else:
+                folder = SOURCES_DIRECTORY.parent / "rl_runs/optimization" / (datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
+                folder.mkdir(parents=True, exist_ok=False)
             state["artifact_directory"] = str(folder)
         if resumed is not None:
-            state["resume_from"] = str(Path(resume_from).resolve())
+            if resumed["mode"] in ("preparation", "resume"):
+                state["started_at_utc"] = resumed.get("started_at_utc") or state["started_at_utc"]
+                state["elapsed_before_attempt"] = float(resumed.get("elapsed_seconds") or 0)
+                state["phase_seconds"] = dict(resumed.get("phase_seconds") or {})
+                # Ältere Fortsetzungen können noch einen Vorgänger haben.
+                # Keinen Verweis des Berichts auf sich selbst erzeugen.
+                previous = resumed.get("continued_from")
+                if previous and Path(previous).resolve() != Path(resumed["source_report"]).resolve():
+                    state["resume_from"] = previous
+                state["continuation_mode"] = resumed.get("continuation_mode")
+            else:
+                state["resume_from"] = resumed["source_report"]
+                state["continuation_mode"] = "new_rounds"
             state["search_state"] = resumed["resume_state"]
             state["baseline_metrics"] = resumed["baseline_metrics"]
             state["baseline_seed_metrics"] = resumed.get("baseline_seed_metrics", {})
@@ -622,18 +653,28 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
 
     def worker():
         optimizer = None
+        search_started_at = None
         try:
             # Auch die Initialisierung kann fehlschlagen und gehört in diesen Fehlerpfad.
             state["configuration"] = dict(_optimization_configuration(model_file, settings=search_settings))
             state["configuration"]["includes_policy_comparison"] = False
             initial_weights = HeuristicWeights(**resumed["initial_local_weights"]) if resumed else HeuristicWeights()
             state["configuration"]["initial_weights"] = asdict(initial_weights)
+            if resumed and resumed["resume_state"] is not None:
+                from apps._internal.optimization.optimization_resume import evaluation_from_dict
+                # Auch fertige Kandidaten der angefangenen Runde wieder anzeigen.
+                # Der Optimierer überspringt diese später bei der Berechnung.
+                for item in sorted(resumed["history"], key=lambda row: (row["iteration"], row["candidate"])):
+                    total = (len(resumed["resume_state"]["candidates"])
+                             if item["iteration"] == resumed["resume_state"]["iteration"]
+                             else max(row["candidate"] for row in resumed["history"] if row["iteration"] == item["iteration"]))
+                    progress(item["iteration"], evaluation_from_dict(item["evaluation"]), item["candidate"], total)
             _save_optimization_progress(state)
             optimizer = create_optimizer(model_file, max_workers=worker_count)
             state["runner"] = optimizer.simulation_runner
             if state.get("stop_requested"):
                 optimizer.simulation_runner.request_stop()
-            state["phase_seconds"]["initialization"] = (
+            state["phase_seconds"]["initialization"] = state["phase_seconds"].get("initialization", 0) + (
                 time.perf_counter() - state["started_at"]
             )
             state["phase"] = "Referenzwerte mit den ursprünglichen Gewichten berechnen …"
@@ -642,21 +683,12 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 optimizer.global_evaluation.baseline_reference_values = dict(state["baseline_reference_values"])
             else:
                 _collect_baseline_metrics(state, optimizer, seeds=search_settings["seeds"])
-            state["phase_seconds"]["baseline"] = time.perf_counter() - phase_started_at
+            state["phase_seconds"]["baseline"] = state["phase_seconds"].get("baseline", 0) + time.perf_counter() - phase_started_at
             _save_optimization_progress(state)
-            if resumed and resumed["resume_state"] is not None:
-                from apps._internal.optimization.optimization_resume import evaluation_from_dict
-                # Frühere Runden werden nur für die Anzeige übernommen. Die
-                # angefangene Runde meldet der Optimierer selbst zurück.
-                previous = [item for item in resumed["history"]
-                            if item["iteration"] < resumed["resume_state"]["iteration"]]
-                for item in previous:
-                    total = max(row["candidate"] for row in previous if row["iteration"] == item["iteration"])
-                    progress(item["iteration"], evaluation_from_dict(item["evaluation"]), item["candidate"], total)
             def checkpoint(search_state):
                 state["search_state"] = search_state
                 _save_optimization_progress(state)
-            phase_started_at = time.perf_counter()
+            search_started_at = time.perf_counter()
             state["result"] = optimizer.optimize_iteratively(
                 initial_local_weights=initial_weights,
                 seeds=search_settings["seeds"],
@@ -670,13 +702,14 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 resume_state=resumed["resume_state"] if resumed else None,
                 checkpoint_callback=checkpoint,
             )
-            state["phase_seconds"]["weight_search"] = time.perf_counter() - phase_started_at
         except SimulationStoppedError:
             state["stopped"] = True
             state["phase"] = "Optimierung pausiert. Gesicherte Ergebnisse bleiben erhalten."
         except Exception as error:
             state["error"] = str(error)
         finally:
+            if search_started_at is not None:
+                state["phase_seconds"]["weight_search"] = state["phase_seconds"].get("weight_search", 0) + time.perf_counter() - search_started_at
             shutdown_started_at = time.perf_counter()
             try:
                 if optimizer is not None:
@@ -693,8 +726,8 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                     state["error"] = close_error
             finally:
                 # Die Gesamtzeit enthält auch das Warten auf die Poolbeendigung.
-                state["phase_seconds"]["shutdown"] = time.perf_counter() - shutdown_started_at
-                state["elapsed_seconds"] = time.perf_counter() - state["started_at"]
+                state["phase_seconds"]["shutdown"] = state["phase_seconds"].get("shutdown", 0) + time.perf_counter() - shutdown_started_at
+                state["elapsed_seconds"] = _optimization_elapsed(state)
                 try:
                     if state["error"] is None:
                         expected_configuration = dict(_optimization_configuration(model_file, settings=search_settings))
@@ -710,9 +743,9 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 except Exception as error:
                     state["error"] = str(error)
                 finally:
-                    state["running"] = bool(state.get("cleanup_uncertain"))
-                    if not state["running"]:
-                        state["runner"] = None
+                    # Bis der letzte Stand gespeichert ist, bleibt der Start
+                    # weiterer Aufträge gesperrt, auch in anderen Browser-Tabs.
+                    state["finished"] = not state.get("cleanup_uncertain")
                     if state.get("cleanup_uncertain"):
                         state["phase"] = "Worker-Bereinigung ungeklärt. Weitere Starts bleiben gesperrt."
                     elif state.get("stopped"):
@@ -724,6 +757,8 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                         state["error"] = str(error)
                     finally:
                         if not state.get("cleanup_uncertain"):
+                            state["running"] = False
+                            state["runner"] = None
                             finish_optimization(SOURCES_DIRECTORY.parent, state)
 
     try:
@@ -731,13 +766,13 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
     except Exception as error:
         # Wenn schon der Threadstart scheitert, wurde noch kein Pool angelegt.
         state["error"] = str(error)
-        state["elapsed_seconds"] = time.perf_counter() - state["started_at"]
-        state["running"] = False
+        state["elapsed_seconds"] = _optimization_elapsed(state)
         try:
             _save_optimization_progress(state)
         except Exception as save_error:
             state["error"] = str(save_error)
         finally:
+            state["running"] = False
             finish_optimization(SOURCES_DIRECTORY.parent, state)
 
 
@@ -785,16 +820,19 @@ def _empty_optimization_state():
         "error": None,
         "started_at": None,
         "elapsed_seconds": None,
+        "elapsed_before_attempt": 0.0,
         "artifact_directory": None,
         "settings": None,
         "search_state": None,
         "resume_from": None,
+        "continuation_mode": None,
         "reused_simulation_count": 0,
         "baseline_seed_metrics": {},
         "runner": None,
         "stop_requested": False,
         "stopped": False,
         "cleanup_uncertain": False,
+        "finished": False,
     }
 
 
@@ -1201,7 +1239,7 @@ def _streamlit_app():
                 return
             if state.get("started_at") is not None:
                 st.caption(
-                    f"Laufzeit: {time.perf_counter() - state['started_at']:.1f} Sekunden"
+                    f"Laufzeit: {_optimization_elapsed(state):.1f} Sekunden"
                 )
             status_message = state["phase"]
             if not status_message:

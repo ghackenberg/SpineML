@@ -454,7 +454,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
     choice_prefix = "training_choice_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16] + "_"
     task_index = None if choice_prefix + "task" in st.session_state else 0
     action = st.radio("Trainingsaufgabe", ["Neues Netz trainieren", "Training fortsetzen"],
-                      index=task_index, key=choice_prefix + "task", horizontal=True)
+                      index=task_index, key=choice_prefix + "task", horizontal=True, disabled=blocked)
     if action == "Neues Netz trainieren":
         defaults = training_controller.default_training_settings()
         request = _new_training_form(model_file, st, defaults, blocked)
@@ -482,7 +482,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
                 return f"{Path(job['output_dir']).name} · {job['episodes']} / {job['total_episodes']} Episoden"
             directory = st.selectbox("Unterbrochenes Training", list(by_directory),
                                      index=None if directory_key in st.session_state else 0,
-                                     key=directory_key, format_func=resume_label)
+                                     key=directory_key, format_func=resume_label, disabled=blocked)
             st.caption("Fortsetzen übernimmt Gewichte, Optimierer, Lernbaseline, Einstellungen und gesicherten Episodenstand.")
             if st.button("Training fortsetzen", key="training_resume", type="primary", disabled=blocked):
                 try:
@@ -1106,6 +1106,8 @@ def _saved_comparison_selection(model_file, st, pd, initial_report=None):
 def _comparison_resume_controls(st, model_file, report_file, *, report=None):
     """Nur ein unvollständiges ausgewähltes Ergebnis kann fortgesetzt werden."""
     from apps._internal.comparison.comparison_jobs import running_evaluations, comparison_resume_status, resume_comparison
+    from apps._internal.optimization.optimization_export import running_optimizations
+    from apps._internal.training.training_jobs import running_trainings
 
     path = Path(report_file).absolute() if report_file is not None else None
     if path is None:
@@ -1118,8 +1120,8 @@ def _comparison_resume_controls(st, model_file, report_file, *, report=None):
     root = SOURCES_DIRECTORY.parent
     try:
         jobs = running_evaluations(project_root=root)
-        protected = any(path is not None and job.get("blocks_start") and Path(job["directory"]).resolve() == path.parent
-                        for job in jobs)
+        protected = any(job.get("blocks_start") for job in jobs)
+        protected = protected or bool(running_optimizations(root)) or bool(running_trainings(project_root=root))
         protected = protected or _visualization_busy(root)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         st.warning(f"Fortsetzen derzeit gesperrt: Prozessstatus nicht sicher lesbar. {error}")

@@ -4914,7 +4914,7 @@ Zum Nachschlagen: [Gespeicherte Dateien](#abschluss-und-gespeicherte-dateien) ·
 Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisierung steht auf Seite 1. Auf den Folgeseiten werden nur die Stoppknöpfe und notwendigen Hinweise zu aktiven oder ungeklärten Aufträgen eingeblendet. Die Hintergrundprüfung der Startsperren bleibt auf allen Seiten aktiv. Fortschritt und Ergebnisse laufender Berechnungen aktualisieren sich automatisch.
 
 - **Berechnungen starten nur über die Startknöpfe.** Fabrikauswahl, Eingaben, Seitenwechsel, Ergebnisauswahl und automatische Anzeigeaktualisierungen starten nichts.
-- **Es läuft nur eine rechenintensive Aufgabe gleichzeitig:** Gewichtssuche, Netztraining, Vergleich oder visualisierte Simulation. Währenddessen sind konkurrierende Starts und die Fabrikauswahl gesperrt. Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden.
+- **Es läuft nur eine rechenintensive Aufgabe gleichzeitig:** Gewichtssuche, Netztraining, Vergleich oder visualisierte Simulation. Währenddessen sind Einstellungen, die Fabrikauswahl sowie weitere Starts und Fortsetzungen gesperrt. Stoppen, Seitenwechsel und das Ansehen gespeicherter Ergebnisse bleiben möglich. Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden.
 - **Stoppen ist auf jeder Seite möglich.** Bei einer laufenden Berechnung erscheint der passende Knopf: **„Heuristik stoppen“**, **„Training stoppen“**, **„Vergleich stoppen“** oder **„Simulation stoppen“**. Eine neue Berechnung ist erst möglich, wenn die vorherigen Prozesse nachweislich beendet sind.
 - **Fortsetzen ist nur für geeignete Zwischenstände vorgesehen.** Abgeschlossene Ergebnisse benötigen keinen Fortsetzen-Knopf. Die Bezeichnung „Zwischenstand“ allein garantiert keine Fortsetzung: Fehlt eine Sicherung oder wurden Fabrik, Simulation oder Bewertung unvereinbar geändert, nennt die Oberfläche den Grund.
 - **Ergebnisse bleiben gespeichert.** Nach einem erneuten Webstart stehen die gespeicherten Läufe der ausgewählten Fabrik wieder in den Ergebnistabellen. Ein Häkchen zeigt die zugehörigen Daten; das Entfernen des Häkchens blendet sie nur aus und löscht keine Dateien.
@@ -4950,6 +4950,7 @@ Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisie
 
 - Den gewünschten **„Zwischenstand“** in der Tabelle auswählen. Ist seine Sicherung mit dem aktuellen Programm und der Fabrik kompatibel, kann **„Optimierung fortsetzen“** die Suche wiederaufnehmen. Bei einer Sperre nennt die Oberfläche den Grund.
 - Bereits gesicherte Kandidaten-Seed-Läufe werden übernommen und nicht erneut simuliert. Noch fehlende Ergebnisse werden berechnet.
+- Stoppen und Fortsetzen aktualisieren **denselben Suchlauf in derselben Tabellenzeile**. Gespeichert wird jeweils der letzte Stand im vorhandenen Laufordner, nicht eine neue Kopie je Unterbrechung. Ältere doppelte Einträge aus Fortsetzungen erscheinen zusammengefasst; ihre Dateien bleiben erhalten. Nur eine ausdrücklich neu gestartete Suche erhält eine neue Zeile.
 - Beim Fortsetzen gelten die gespeicherten Sucheinstellungen, **nicht** die Eingaben für eine neue Suche.
 - **„Zusätzliche Suchrunden“** erweitert bei einem vollständig gespeicherten Suchzustand das ursprüngliche Rundenziel. `0` bedeutet, dass dieses Ziel unverändert bleibt:
 

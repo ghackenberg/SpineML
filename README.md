@@ -5039,13 +5039,41 @@ Nach der ersten Runde bleibt hier nur eine weitere Runde. Deshalb können weder 
 
 **Die Schrittweite und das Gewicht sind also nicht dasselbe:** Die Schrittweite bestimmt die Größe der Änderung. Die Gewichtsgrenzen bestimmen, welche Werte die so erzeugten Nachbargewichte annehmen dürfen. Diese Regeln ändern weder die Fabrikkonfiguration noch die Zahl der Worker.
 
-Mehr Suchrunden, zusätzliche Zufallssätze und mehr Optimierungs-Seeds erhöhen die Zahl der Simulationen. Die Werte im Formular sind Vorgaben aus [web_app.py](sources/apps/web_app.py), keine Pflichtwerte für jede Fabrik. Beim Start werden die gewählten Einstellungen geprüft und mit dem Lauf gespeichert; sie bleiben während dieser Suche fest.
+**1. Einstellungen wählen**
 
-**„Gewichtsoptimierung starten“** prüft die Gewichtssätze mit parallelen Salabim-Läufen. Jeder Satz wird mit den eingestellten Optimierungs-Seeds bewertet. Gesucht wird der kleinste Mittelwert der globalen Kosten. **Die Suche verändert die Heuristikgewichte, nicht das Fabriklayout.**
+- Die vorausgefüllten Werte aus [web_app.py](sources/apps/web_app.py) sind Vorschläge. Sie können vor dem Start an die jeweilige Fabrik angepasst werden.
+- Mehr Suchrunden, zusätzliche Zufallssätze oder mehr Optimierungs-Seeds können mehr Simulationen und mehr Rechenzeit erfordern.
+- Das Ändern der Eingaben startet noch keine Berechnung.
+- Beim Start werden die Eingaben geprüft und mit dem Suchlauf gespeichert. Die Formulareinstellungen bleiben für diesen Lauf gleich. **Die aktuelle Schrittweite `h` darf der Algorithmus trotzdem wie oben beschrieben anpassen; ihr eingestellter Anfangswert bleibt gespeichert.**
 
-Unter **„2 · Optimierungsergebnisse“** stehen die gespeicherten Suchläufe in einer Tabelle. Ein Häkchen zeigt den zugehörigen Kostenverlauf und die Produktionskennzahlen. Eine erfolgreiche Suche speichert die besten Gewichte und ihren Bericht. Ein unterbrochener Lauf kann über **„Optimierung fortsetzen“** weitergeführt werden, wenn ein verwendbarer Zwischenstand vorliegt.
+**2. Gewichtssuche starten**
 
-**„Zusätzliche Suchrunden“ beim Fortsetzen:** Bei einem kompatiblen unterbrochenen Lauf mit vollständig gespeichertem Suchzustand behält `0` das ursprüngliche Gesamtziel bei. Beispiel: Ziel `10`, drei Runden fertig → mit `0` weiter bis Runde `10`, mit `2` weiter bis Runde `12`. Bereits gesicherte Kandidaten-Seed-Läufe werden übernommen. Es gelten die gespeicherten Sucheinstellungen, nicht die Eingaben für eine neue Suche. Ältere Sicherungen ohne vollständigen Suchzustand benötigen eine Zahl zusätzlicher Runden größer als `0` und starten diese ab dem gespeicherten besten Satz; Schrittweite, Zähler und Suchzufallsfolge beginnen dabei neu. Der Knopf zeigt an, welche Fortsetzung möglich ist. Abgeschlossene oder inkompatible Läufe werden nicht auf diese Weise fortgesetzt.
+- Erst **„Gewichtsoptimierung starten“** startet die Berechnung.
+- Salabim simuliert jeden Gewichtssatz mit allen ausgewählten Optimierungs-Seeds. Der CPU-Pool verteilt diese Läufe auf die eingestellten Worker.
+- Für jeden Satz wird der Mittelwert seiner globalen Kosten berechnet. **Ein kleinerer Mittelwert ist besser.**
+- Gesucht werden bessere Heuristikgewichte. **Fabriklayout, Maschinen und Aufträge werden durch die Suche nicht verändert.**
+
+**3. Ergebnisse ansehen**
+
+- Unter **„2 · Optimierungsergebnisse“** enthält die Tabelle eine Zeile je gespeichertem Suchlauf.
+- Das Häkchen einer Zeile zeigt die zugehörigen Kostenkurven und Produktionskennzahlen. **Dabei wird die Suche nicht erneut ausgeführt.** Das Entfernen des Häkchens blendet die Anzeige nur aus.
+- Eine erfolgreich abgeschlossene Suche speichert den besten gefundenen Gewichtssatz in `heuristic_weights.json` und den Suchbericht in `optimization_report.json`.
+
+**4. Eine unterbrochene Suche fortsetzen**
+
+- Den gewünschten **„Zwischenstand“** in der Tabelle auswählen. Ist seine Sicherung mit dem aktuellen Programm und der Fabrik kompatibel, kann **„Optimierung fortsetzen“** die Suche wiederaufnehmen. Bei einer Sperre nennt die Oberfläche den Grund.
+- Bereits gesicherte Kandidaten-Seed-Läufe werden übernommen und nicht erneut simuliert. Noch fehlende Ergebnisse werden berechnet.
+- Beim Fortsetzen gelten die gespeicherten Sucheinstellungen, **nicht** die Eingaben für eine neue Suche.
+- **„Zusätzliche Suchrunden“** erweitert bei einem vollständig gespeicherten Suchzustand das ursprüngliche Rundenziel. `0` bedeutet, dass dieses Ziel unverändert bleibt:
+
+  ```text
+  Ursprüngliches Ziel: 10 Runden, davon 3 bereits fertig.
+
+  Zusätzliche Suchrunden = 0 → bis zum ursprünglichen Ziel von 10 Runden weiterführen.
+  Zusätzliche Suchrunden = 2 → das Gesamtziel auf 12 Runden erhöhen.
+  ```
+
+Ältere Sicherungen ohne vollständigen Suchzustand erlauben nur neue Runden ab dem gespeicherten besten Gewichtssatz. Dafür ist eine Zahl zusätzlicher Runden größer als `0` nötig; Schrittweite, Zähler und Suchzufallsfolge beginnen neu. **Abgeschlossene Läufe benötigen keine Fortsetzung; inkompatible Sicherungen können nicht fortgesetzt werden.**
 
 #### Seite 2: Netz trainieren und Trainingsverlauf ansehen
 

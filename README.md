@@ -4894,7 +4894,7 @@ Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neu
 | **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. |
 | **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
 | **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird nur die Schrittweite `h` wieder auf ihren Anfangswert gesetzt. **Der bisher beste Gewichtssatz bleibt unverändert.** Das Beispiel unter der Tabelle erklärt, was damit gemeint ist. |
-| **Abbrechen nach N erfolglosen Runden** | `4` | Nach vier Runden ohne Verbesserung seit dem letzten besseren Ergebnis wird die Suche beendet. Eine Schrittweitenrücksetzung setzt diesen Abbruchzähler **nicht** zurück. Der bisher beste Satz bleibt das Ergebnis. |
+| **Abbrechen nach N erfolglosen Runden** | `4` | Zählt, wie viele Runden hintereinander keinen besseren Gewichtssatz finden. Bei vier solchen Runden endet die Suche. Der beste bisher gefundene Satz bleibt das Ergebnis. Das Beispiel unten zeigt, wie dieser Zähler funktioniert. |
 | **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall der Fabrik, etwa bei der Defektprüfung. Für die Standardheuristik-Referenzen und jeden Kandidatensatz wird mit jedem angegebenen Seed ein Lauf ausgeführt. Bei `1, 2` sind das **zwei Simulationen je Satz**; ihre globalen Kosten werden gemittelt. Eingaben wie `1, 2` oder `1-5` sind möglich. |
 | **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert nur für die Erzeugung der zufälligen Gewichtssätze. Er macht diese Zufallsfolge unter gleichen Bedingungen wiederholbar. **Er bestimmt weder Fabrikdefekte noch das Netztraining.** |
 
@@ -4926,7 +4926,25 @@ Wird in einer Runde ein besserer Satz B gefunden, wird **B zum neuen Ausgangspun
 
 **Sobald eine der beiden Grenzen erreicht ist, wird beendet und der beste gefundene Gewichtssatz gespeichert.**
 
-**Schrittweite und Zähler während der Suche:** Sobald erstmals ein bester Satz vorliegt oder ein kleinerer Kostenmittelwert gefunden wird, übernimmt die Suche diesen Satz und halbiert `h`. Der Zähler für das breitere Weitersuchen und der Zähler für den Abbruch beginnen wieder bei `0`. Ein Gleichstand zählt nicht als Verbesserung. Nach zwei erfolglosen Runden wird mit den Vorgaben breiter gesucht; der Abbruchzähler wird dabei nicht zurückgesetzt. Bei der Formularvorgabe von nur **zwei maximalen Suchrunden** endet die Suche schon am Rundenziel, bevor die Grenze von vier erfolglosen Runden erreicht werden kann.
+**Wie zählt die Abbruchgrenze?**
+
+Wir zählen, **wie viele Runden hintereinander keinen besseren Gewichtssatz finden**.
+
+Beispiel mit Abbruchgrenze `4`, nachdem ein bester Satz gefunden wurde:
+
+```text
+1. Runde ohne Verbesserung → Zähler = 1
+2. Runde ohne Verbesserung → Zähler = 2
+   Schrittweite wird zurückgesetzt, Zähler bleibt 2.
+3. Runde ohne Verbesserung → Zähler = 3
+4. Runde ohne Verbesserung → Zähler = 4 → Suche endet.
+```
+
+**Die größere Schrittweite ist noch keine Verbesserung des Ergebnisses.** Deshalb zählt der Abbruchzähler weiter.
+
+Erst wenn tatsächlich ein besserer Gewichtssatz gefunden wird, beginnt dieser Zähler wieder bei `0`.
+
+**Schrittweite bei einem besseren Ergebnis:** Sobald erstmals ein bester Satz vorliegt oder ein kleinerer Kostenmittelwert gefunden wird, übernimmt die Suche diesen Satz und halbiert `h`. Der Zähler für das breitere Weitersuchen beginnt ebenfalls wieder bei `0`. Ein Gleichstand zählt nicht als Verbesserung. Bei der Formularvorgabe von nur **zwei maximalen Suchrunden** endet die Suche schon am Rundenziel, bevor die Grenze von vier erfolglosen Runden erreicht werden kann.
 
 **Zulässige Eingaben:**
 

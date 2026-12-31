@@ -4896,7 +4896,26 @@ Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neu
 | **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird nur die Schrittweite `h` wieder auf ihren Anfangswert gesetzt. **Der bisher beste Gewichtssatz bleibt unverändert.** Das Beispiel unter der Tabelle erklärt, was damit gemeint ist. |
 | **Abbrechen nach N erfolglosen Runden** | `4` | Zählt, wie viele Runden hintereinander keinen besseren Gewichtssatz finden. Bei vier solchen Runden endet die Suche. Der beste bisher gefundene Satz bleibt das Ergebnis. Das Beispiel unten zeigt, wie dieser Zähler funktioniert. |
 | **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall der Fabrik, etwa bei der Defektprüfung. Für die Standardheuristik-Referenzen und jeden Kandidatensatz wird mit jedem angegebenen Seed ein Lauf ausgeführt. Bei `1, 2` sind das **zwei Simulationen je Satz**; ihre globalen Kosten werden gemittelt. Eingaben wie `1, 2` oder `1-5` sind möglich. |
-| **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert nur für die Erzeugung der zufälligen Gewichtssätze. Er macht diese Zufallsfolge unter gleichen Bedingungen wiederholbar. **Er bestimmt weder Fabrikdefekte noch das Netztraining.** |
+| **Such-Seed für zufällige Gewichtssätze** | `0` | Bestimmt, welche Zufallswerte für die zusätzlichen zufälligen Gewichtssätze entstehen. Bei derselben Suche mit demselben Such-Seed entstehen wieder dieselben zufälligen Sätze, wie im folgenden Beispiel. |
+
+**Was macht der Such-Seed?**
+
+Pro Suchrunde erzeugen wir zusätzlich beispielsweise **drei zufällige Gewichtssätze**. Der Such-Seed bestimmt, welche Zufallswerte dabei entstehen.
+
+```text
+Suche mit Such-Seed 0 starten:
+→ Zufällige Gewichtssätze A, B und C
+
+Dieselbe Suche erneut mit Such-Seed 0 starten:
+→ Wieder dieselben zufälligen Gewichtssätze A, B und C
+```
+
+So können wir die Gewichtssuche unter gleichen Bedingungen wiederholen.
+
+Der Unterschied:
+
+- **Such-Seed:** Zufall beim Erzeugen der Gewichtssätze.
+- **Simulations-Seed:** Zufall innerhalb der Fabriksimulation, beispielsweise bei Defektprüfungen.
 
 **Was bedeutet „Ausgangspunkt“ beim breiteren Weitersuchen?**
 

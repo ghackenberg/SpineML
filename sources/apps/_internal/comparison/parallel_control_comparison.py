@@ -29,6 +29,8 @@ SOURCES_DIRECTORY = Path(__file__).resolve().parents[3]
 if str(SOURCES_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
+from apps._internal.worker_limits import process_pool_worker_limit
+
 _PROGRESS_QUEUE = None
 _NETWORK_CACHE = None
 
@@ -91,7 +93,8 @@ def validate_plan(plan: dict) -> dict:
     limit = context["environment"].get("max_simulation_time")
     if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not math.isfinite(limit) or limit <= 0:
         raise ValueError("Die gemeinsame simulierte Zeitgrenze muss positiv und endlich sein.")
-    result["cpu_workers"] = _positive_integer(result.get("cpu_workers", 2), "CPU-Worker", 32)
+    worker_limit = process_pool_worker_limit()
+    result["cpu_workers"] = _positive_integer(result.get("cpu_workers", min(2, worker_limit)), "CPU-Worker", worker_limit)
     has_network = any(controller["kind"] == "monte_carlo" for controller in result["controllers"])
     if has_network:
         result["gpu_workers"] = _positive_integer(result.get("gpu_workers", 1), "GPU-Worker", 1)

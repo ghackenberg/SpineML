@@ -26,11 +26,11 @@ if __name__ != "__mp_main__":
     import streamlit as st
 
 
+from apps._internal.worker_limits import process_pool_worker_limit
+
+
 EXAMPLE_FILE = "example_5.py"
-MAX_WORKERS = os.cpu_count()
-if not MAX_WORKERS:
-    MAX_WORKERS = 1
-MAX_WORKERS = min(MAX_WORKERS, 20)
+MAX_WORKERS = process_pool_worker_limit()
 SEEDS = [1, 2]
 # Nur für den abschließenden Vergleich, nicht für die Gewichtssuche.
 TEST_SEEDS = [101, 102, 103, 104, 105]
@@ -1170,7 +1170,7 @@ def _streamlit_app():
         with basic:
             first, second = st.columns(2)
             optimization_settings["iterations"] = first.number_input("Maximale Suchrunden", min_value=1, value=input_default("iterations", int(optimization_settings["iterations"])), key=input_prefix + "iterations", disabled=optimization_blocked)
-            optimization_settings["max_workers"] = second.number_input("Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS, value=input_default("workers", int(optimization_settings["max_workers"])), key=input_prefix + "workers", disabled=optimization_blocked)
+            optimization_settings["max_workers"] = second.number_input("Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS, value=input_default("workers", int(optimization_settings["max_workers"])), help="Die Obergrenze richtet sich nach der CPU-Anzahl dieses Rechners und technischen Grenzen des Prozesspools, nicht nach einer festen Projektvorgabe.", key=input_prefix + "workers", disabled=optimization_blocked)
             st.caption("Jeder Gewichtssatz wird mit allen Optimierungs-Seeds simuliert. Mehr Runden und Seeds erhöhen die Rechenzeit.")
         with search:
             first, second = st.columns(2)

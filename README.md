@@ -2833,8 +2833,9 @@ sequenceDiagram
 ```
 
 1. **Parallelen Runner erstellen:**
-   `runner = ParallelSimulationRunner(model_file, max_workers=20)`
-   legt Modell und höchstens 20 gleichzeitige Worker fest, startet aber noch keinen Pool.
+   `runner = ParallelSimulationRunner(model_file, max_workers=worker_count)`
+   legt Modell und die gewählte maximale Workerzahl fest, startet aber noch keinen Pool.
+   `worker_count` ist dabei die für den jeweiligen Rechner gewählte Zahl, keine feste Projektvorgabe.
 2. **Policy-Factory bereitstellen:** `policy_factory(seed)` erstellt eine neue
    Policy. Beispielsweise speichert
    [`HeuristicPolicyFactory(weights)`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicyFactory.py)
@@ -2883,7 +2884,20 @@ Der Runner sammelt Kennzahlen, bewertet sie aber nicht:
 
 Die parallele Gewichtssuche verwendet die eingestellte Workerzahl.
 `MAX_WORKERS` aus [web_app.py](sources/apps/web_app.py)
-ist deren Obergrenze: die Zahl logischer Prozessoren, höchstens 20 gleichzeitige Worker.
+ist deren Obergrenze. Sie wird über [worker_limits.py](sources/apps/_internal/worker_limits.py)
+aus der **logischen CPU-Anzahl des Rechners** ermittelt, auf dem der Webserver läuft.
+Gemeint ist die Zahl der vom Betriebssystem erkannten Verarbeitungseinheiten,
+nicht eine für alle Rechner festgeschriebene Zahl von Prozessoren.
+
+**Es gibt keine allgemeine Projektgrenze von 20 Workern.** Auf einem Rechner mit
+acht logischen CPUs sind bis zu acht Worker auswählbar, auf einem Rechner mit
+32 logischen CPUs bis zu 32. Zusätzlich gilt eine technische Einschränkung:
+Der für Optimierung und Vergleich verwendete Python-`ProcessPoolExecutor`
+erlaubt unter Windows höchstens 61 Worker pro Pool. Dort wird die kleinere Zahl
+aus CPU-Anzahl und dieser Bibliotheksgrenze verwendet. Das Netztraining nutzt
+einen anderen Prozessmechanismus und wird im Formular nur durch die erkannte
+CPU-Anzahl begrenzt. Tatsächlich können weniger Trainingsworker laufen, wenn
+weniger Episoden gleichzeitig gesammelt werden.
 
 Dabei sind [Hintergrundthread](#modell-und-hintergrundlauf-vorbereiten)
 und Poolprozesse getrennt:
@@ -2893,19 +2907,22 @@ und Poolprozesse getrennt:
 - **Worker-Prozesse:** Führen die einzelnen Produktionsläufe aus.
 
 **Beispiel:** 53 Gewichtssätze mit zwei Seeds ergeben `53 × 2 = 106` Aufträge.
-Bei 20 Workern laufen höchstens 20 gleichzeitig. Freie Worker übernehmen weitere Aufträge.
+Bei einer gewählten Workerzahl `N` laufen höchstens `N` gleichzeitig.
+Freie Worker übernehmen weitere Aufträge.
 
 Der Pool bleibt für Baseline und Suche sowie gegebenenfalls den optionalen
 Heuristikbenchmark erhalten. Im normalen Webablauf wird er nach der Suche
 geschlossen; der später gestartete gemeinsame Steuerungsvergleich verwaltet
 eigene begrenzte Worker. Die Phasen warten aufeinander; ebenso jede Iteration
 auf die vorherige Auswertung.
-20 Worker sind daher nicht ständig beschäftigt: Die Baseline hat nur zwei
-Aufträge, und am Stapelende können weniger als 20 übrig sein.
+Nicht alle gewählten Worker sind daher ständig beschäftigt: Bei zwei Seeds
+hat die Baseline nur zwei Aufträge, und am Stapelende können weniger Aufträge
+als Worker übrig sein.
 
-Der verwendete Intel Core i7-13700H hat 14 physische Kerne und 20 logische
-Prozessoren. Windows verteilt die Prozesse darauf; Worker sind keinem
-bestimmten logischen Prozessor fest zugeordnet.
+**Rechner der folgenden historischen Messungen:** Der verwendete Intel Core
+i7-13700H hatte 14 physische Kerne und 20 logische Prozessoren. Diese Zahlen
+beschreiben nur diesen Messrechner, nicht die Anforderungen des Werkzeugs.
+Worker sind keinem bestimmten logischen Prozessor fest zugeordnet.
 
 Parallelisierung soll die **Gesamtzeit vieler Läufe** verkürzen.
 Ein einzelner Lauf kann unter Last sogar länger dauern.
@@ -5007,9 +5024,20 @@ Nach der ersten Runde bleibt hier nur eine weitere Runde. Deshalb können weder 
 **Zulässige Eingaben:**
 
 - Suchrunden und beide Erfolglosigkeitsgrenzen sind ganze Zahlen ab `1`. Die Abbruchgrenze muss größer als die Grenze für das breitere Weitersuchen sein.
-- Die Workerzahl liegt zwischen `1` und der verfügbaren logischen CPU-Anzahl, höchstens `20`. Mehr Worker benötigen mehr Arbeitsspeicher und garantieren keine entsprechende Beschleunigung.
-- Die Anfangsschrittweite liegt im Formular zwischen `0.000001` und `1`. Auch Nachbargewichte werden auf diesen Bereich begrenzt.
+- Die Workerzahl wird passend zum jeweiligen Rechner begrenzt, nicht pauschal auf `20`. Maßgeblich sind die logische CPU-Anzahl und gegebenenfalls die [technische Prozesspoolgrenze](#parallele-optimierung-mit-mehreren-cpu-prozessen). Mehr Worker benötigen mehr Arbeitsspeicher und garantieren keine entsprechende Beschleunigung.
 - Die Zahl zufälliger Gewichtssätze ist eine ganze Zahl ab `0`. Seeds sind ganze Zahlen von `0` bis `4294967295`. Die Liste der Optimierungs-Seeds darf nicht leer sein und keine doppelten Einträge enthalten. Die späteren Test-Seeds müssen davon getrennt bleiben.
+
+**Bei Schrittweite und Gewichten sind zwei verschiedene Grenzen gemeint:**
+
+1. **Die Anfangsschrittweite `h`:** Das ist der Betrag, um den ein Gewicht bei einer Nachbarvariante geändert wird. Im Formular darf der Startwert von `h` zwischen `0.000001` und `1` liegen. Beim späteren Halbieren kann `h` auch kleiner als `0.000001` werden; die Eingabegrenze gilt nur für den Anfangswert.
+2. **Der Wert eines geänderten Gewichts:** Die Suche begrenzt jedes durch eine Nachbarvariante geänderte Gewicht auf `0.000001` bis `1`. Würde die Rechnung einen Wert außerhalb dieses Bereichs ergeben, wird stattdessen die entsprechende Grenze verwendet:
+
+   ```text
+   Gewicht 0.9 + Schrittweite 0.4 =  1.3 → verwendet wird 1
+   Gewicht 0.1 − Schrittweite 0.4 = −0.3 → verwendet wird 0.000001
+   ```
+
+**Die Schrittweite und das Gewicht sind also nicht dasselbe:** Die Schrittweite bestimmt die Größe der Änderung. Die Gewichtsgrenzen bestimmen, welche Werte die so erzeugten Nachbargewichte annehmen dürfen. Diese Regeln ändern weder die Fabrikkonfiguration noch die Zahl der Worker.
 
 Mehr Suchrunden, zusätzliche Zufallssätze und mehr Optimierungs-Seeds erhöhen die Zahl der Simulationen. Die Werte im Formular sind Vorgaben aus [web_app.py](sources/apps/web_app.py), keine Pflichtwerte für jede Fabrik. Beim Start werden die gewählten Einstellungen geprüft und mit dem Lauf gespeichert; sie bleiben während dieser Suche fest.
 
@@ -5080,7 +5108,7 @@ Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisie
    | Einstellung | Vorgabe |
    | --- | --- |
    | Trainingsepisoden | `1000` |
-   | Maximale Simulations-Worker | `2`; einstellbar bis zur CPU-Anzahl, höchstens `20` |
+   | Maximale Simulations-Worker | bis zu `2` als Vorgabe; einstellbar bis zur logischen CPU-Anzahl des jeweiligen Rechners |
    | Episoden pro Lernphase | `2` |
    | Lernrate und Minibatchgröße | `0.0001` und `64` |
    | Gamma und Lernbaseline | `1.0` und `past-total-return` |

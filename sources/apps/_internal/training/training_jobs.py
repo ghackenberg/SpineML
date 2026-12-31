@@ -66,8 +66,10 @@ def _factory_path(model_file, root):
 
 def default_training_settings():
     """Vorgaben für ein neues Netz; jeder Aufruf liefert ein eigenes Dictionary."""
+    from apps._internal.worker_limits import logical_cpu_count
+
     return {
-        "episodes": 1000, "workers": min(2, os.cpu_count() or 1), "episodes_per_update": 2,
+        "episodes": 1000, "workers": min(2, logical_cpu_count()), "episodes_per_update": 2,
         "batch_size": 64, "learning_rate": 0.0001, "gamma": 1.0,
         "baseline_mode": "past-total-return", "embedding_dim": 32, "hidden_dim": 64,
         "mask_wait": True, "seed": 201, "train_seeds": list(range(1, 31)),
@@ -81,6 +83,8 @@ def default_training_settings():
 
 def validate_training_settings(settings=None, *, workers=None):
     """Prüft Formulareingaben, bevor Ordner oder Prozesse angelegt werden."""
+    from apps._internal.worker_limits import logical_cpu_count
+
     values = default_training_settings()
     if settings is not None:
         if not isinstance(settings, dict):
@@ -95,7 +99,7 @@ def validate_training_settings(settings=None, *, workers=None):
                  "hidden_dim", "development_every", "checkpoint_every"):
         if type(values[name]) is not int or values[name] < 1:
             raise ValueError(f"{name} muss eine positive ganze Zahl sein.")
-    worker_limit = min(20, os.cpu_count() or 1)
+    worker_limit = logical_cpu_count()
     if values["workers"] > worker_limit:
         raise ValueError(f"Auf diesem PC sind höchstens {worker_limit} Simulations-Worker vorgesehen.")
     if type(values["seed"]) is not int or not 0 <= values["seed"] <= 2**32 - values["workers"]:

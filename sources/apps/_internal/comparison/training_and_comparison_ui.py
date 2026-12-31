@@ -17,6 +17,7 @@ if str(SOURCES_DIRECTORY) not in sys.path:
 
 from apps._internal.comparison.comparison_report import build_comparison_view
 from apps._internal.comparison.comparison_progress import build_live_progress, read_log_tail
+from apps._internal.worker_limits import logical_cpu_count, process_pool_worker_limit
 
 
 LABELS = {
@@ -159,7 +160,7 @@ def _new_training_form(model_file, st, defaults, blocked):
             name = st.text_input("Name des neuen Modells", value=initial_value("name", Path(model_file).stem + "_mc"), key=prefix + "name", disabled=blocked)
             first, second = st.columns(2)
             settings["episodes"] = first.number_input("Trainingsepisoden", min_value=1, value=initial_value("episodes", int(defaults["episodes"])), step=100, key=prefix + "episodes", disabled=blocked)
-            settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=min(20, os.cpu_count() or 1), value=initial_value("workers", min(int(defaults["workers"]), os.cpu_count() or 1)), help="Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", key=prefix + "workers", disabled=blocked)
+            settings["workers"] = second.number_input("Maximale Simulations-Worker", min_value=1, max_value=logical_cpu_count(), value=initial_value("workers", min(int(defaults["workers"]), logical_cpu_count())), help="Obergrenze aus der logischen CPU-Anzahl dieses Rechners. Tatsächlich höchstens so viele wie Episoden pro Lernphase und noch fehlende Episoden.", key=prefix + "workers", disabled=blocked)
             st.caption("Ein neues Training speichert ein eigenes Modell. Vorhandene Netze bleiben erhalten.")
         with learning:
             first, second = st.columns(2)
@@ -959,9 +960,11 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
                 st.warning("Der Prozessstatus einer Auswertung ist nicht sicher geklärt: "
                            f"{Path(job['directory']).name}. Ein zweiter Start ist deshalb gesperrt.")
     optimization_running = bool(optimization_state and optimization_state.get("running"))
+    worker_limit = process_pool_worker_limit()
     cpu_workers = st.number_input("CPU-Worker im Steuerungsvergleich", min_value=1,
-                                 max_value=min(20, os.cpu_count() or 1),
-                                 value=None if "comparison_cpu_workers" in st.session_state else min(max(1, int(cpu_workers)), 20, os.cpu_count() or 1),
+                                 max_value=worker_limit,
+                                 value=None if "comparison_cpu_workers" in st.session_state else min(max(1, int(cpu_workers)), worker_limit),
+                                 help="Obergrenze aus der CPU-Anzahl dieses Rechners und technischen Grenzen des Prozesspools.",
                                  key="comparison_cpu_workers",
                                  disabled=bool(blocked) or bool(trainings) or optimization_running or visualization_busy)
     selection = selection or {}

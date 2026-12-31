@@ -237,7 +237,7 @@ def _case_implementation_hashes(evaluator):
 
 
 def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
-                          optimized_weights=None, modes=("deterministic",), cpu_workers=2,
+                          optimized_weights=None, modes=("deterministic",), cpu_workers=None,
                           policy_seeds=(501, 502, 503), optimization_provenance=None,
                           python_executable=None, test_seeds=None, base_controllers=None,
                           optimized_runs=None, reference_run_dir=None) -> dict:
@@ -285,8 +285,13 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
             raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
     if len(set(modes)) != len(modes):
         raise ValueError("Deterministische und/oder stochastische Auswertung auswählen.")
-    if type(cpu_workers) is not int or not 1 <= cpu_workers <= 20:
-        raise ValueError("Die CPU-Workerzahl muss zwischen 1 und 20 liegen.")
+    from apps._internal.worker_limits import process_pool_worker_limit
+
+    worker_limit = process_pool_worker_limit()
+    if cpu_workers is None:
+        cpu_workers = min(2, worker_limit)
+    if type(cpu_workers) is not int or not 1 <= cpu_workers <= worker_limit:
+        raise ValueError(f"Die CPU-Workerzahl muss zwischen 1 und {worker_limit} liegen.")
     ordered_modes = []
     for value in ("deterministic", "stochastic"):
         if value in modes:

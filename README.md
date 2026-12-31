@@ -5136,7 +5136,7 @@ Nach der ersten Runde bleibt hier nur eine weitere Runde. Deshalb können weder 
 3. Zuerst werden mit der Standardheuristik die festen Zeitreferenzen und die Simulationszeitgrenze für dieses Training bestimmt. Danach beginnt das Lernen aus den Trainingsepisoden.
 4. Den Verlauf unter **„4 · Trainingsergebnisse“** ansehen. Neue Netze erhalten einen eigenen Modellordner mit eindeutiger Kennung; vorhandene Modelle werden nicht überschrieben.
 
-Das Training läuft in einem Hintergrundprozess und kann viele Stunden dauern. Unter Windows erscheint zusätzlich ein Fortschrittsfenster. **Dieses Fenster zeigt nur das Protokoll; sein Schließen beendet den Trainer nicht.** Zum Stoppen dient der Knopf **„Training stoppen“**. Während eines laufenden Trainings muss der Rechner eingeschaltet und der letzte zugehörige Web-Tab offen bleiben. Pakete, Quellcode und Fabrikdatei dürfen nicht geändert werden.
+Das Training läuft unsichtbar in einem Hintergrundprozess und kann viele Stunden dauern; ein zusätzliches Konsolenfenster wird nicht geöffnet. Fortschritt, Protokoll und Ergebnisse stehen auf Seite 2 unter **„4 · Trainingsergebnisse“** und werden automatisch aktualisiert. Zum Stoppen dient der Knopf **„Training stoppen“** in der Weboberfläche. Während eines laufenden Trainings muss der Rechner eingeschaltet und der letzte zugehörige Web-Tab offen bleiben. Pakete, Quellcode und Fabrikdatei dürfen nicht geändert werden.
 
 ##### Einstellungen des Trainings
 

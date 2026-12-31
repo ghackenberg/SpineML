@@ -2,7 +2,7 @@
 
 No Torch imports and no training on import, discovery or progress reads. Only
 ``start_training`` launches a hidden owner process after a user's start click.
-Its optional visible console is a read-only log viewer, not the trainer's owner.
+Progress, logs and results are displayed in the web interface.
 """
 
 from __future__ import annotations
@@ -505,11 +505,6 @@ def read_training_job(directory):
         launch = _read_json(directory / "launch.json")
     except (OSError, ValueError):
         launch = {}
-    try:
-        console = _read_json(directory / "console.json")
-        result.update(console)
-    except (OSError, ValueError):
-        pass
     status = metadata.get("status")
     if status in _NONTERMINAL:
         result["status"], result["blocks_start"], result["detail"] = _process_state(metadata, launch)
@@ -598,15 +593,6 @@ def running_trainings(project_root=None):
     return running
 
 
-def _launch_console(plan, directory):
-    if not _IS_WINDOWS:
-        return {"console_pid": None, "console_warning": "Eine separate Windows-Konsole ist auf diesem System nicht verfügbar."}
-    command = [plan["python_executable"], "-u", str(Path(__file__).resolve()), "--console", str(directory)]
-    process = subprocess.Popen(command, cwd=plan["project_root"], shell=False,
-                               creationflags=subprocess.CREATE_NEW_CONSOLE)
-    return {"console_pid": process.pid, "console_command": command}
-
-
 def _assert_no_active_jobs(root):
     from apps._internal.optimization.optimization_export import running_optimizations
     from apps._internal.visualization.visual_simulation_jobs import running_visualizations
@@ -622,7 +608,7 @@ def _assert_no_active_jobs(root):
             raise TrainingBusyError("Es läuft bereits ein Steuerungsvergleich, oder sein Prozessstatus ist unklar.")
 
 
-def _launch_owner(plan, directory, metadata, show_console):
+def _launch_owner(plan, directory, metadata):
     helper = _helpers()
     metadata["cleanup_confirmed"] = False
     metadata["stop_protocol_version"] = 1
@@ -652,23 +638,13 @@ def _launch_owner(plan, directory, metadata, show_console):
                 metadata.update(status="cleanup_uncertain", cleanup_error=str(cleanup_error))
         helper._atomic_json(directory / "execution.json", metadata)
         raise
-    console = {"console_pid": None}
-    if show_console:
-        try:
-            console = _launch_console(plan, directory)
-        except OSError as error:
-            console["console_warning"] = f"Training gestartet, aber Konsole nicht geöffnet: {error}"
-    helper._atomic_json(directory / "console.json", console)
-    return {**metadata, **console, "directory": str(directory), "supervisor_pid": process.pid,
+    return {**metadata, "directory": str(directory), "supervisor_pid": process.pid,
             "blocks_start": True}
 
 
 def start_training(model_file, *, project_root=None, workers=None, settings=None, model_name=None,
-                   optimization_provenance=None, global_weights=None, show_console=True,
-                   allow_retraining=False):
+                   optimization_provenance=None, global_weights=None, allow_retraining=False):
     """Create exactly one fresh training job on an explicit UI button click."""
-    if type(show_console) is not bool:
-        raise ValueError("show_console muss True oder False sein.")
     if type(allow_retraining) is not bool:
         raise ValueError("allow_retraining muss True oder False sein.")
     plan = build_training_plan(model_file, project_root=project_root, workers=workers, settings=settings)
@@ -715,7 +691,7 @@ def start_training(model_file, *, project_root=None, workers=None, settings=None
                     "model_file": plan["model_file"], "model_sha256": plan["model_sha256"],
                     "output_dir": str(output), "total_episodes": plan["episodes"], "episodes": 0,
                     "command": _command(plan)}
-        return _launch_owner(plan, directory, metadata, show_console)
+        return _launch_owner(plan, directory, metadata)
 
 
 def request_training_stop(directory, *, immediate=False):
@@ -835,7 +811,7 @@ def training_resume_status(value, *, project_root=None):
     return result
 
 
-def restart_training(value, *, project_root=None, show_console=True):
+def restart_training(value, *, project_root=None):
     """Startet eine fehlgeschlagene Vorbereitung neu, ohne alte Dateien zu ändern."""
     root = Path(project_root or PROJECT_ROOT).resolve()
     directory, plan, _ = _selected_training_job(value, root)
@@ -843,14 +819,12 @@ def restart_training(value, *, project_root=None, show_console=True):
     settings = _restart_settings(plan, job)
     name = str(plan.get("model_name") or Path(plan["output_dir"]).name)
     return start_training(plan["model_file"], project_root=root, settings=settings,
-                          model_name=(name[:73] + "_erneut"), show_console=show_console,
+                          model_name=(name[:73] + "_erneut"),
                           allow_retraining=True)
 
 
-def resume_training(directory, *, project_root=None, show_console=True):
+def resume_training(directory, *, project_root=None):
     """Setzt genau diesen Lauf mit seinen gespeicherten Einstellungen fort."""
-    if type(show_console) is not bool:
-        raise ValueError("show_console muss True oder False sein.")
     directory, plan, root = _managed_job(directory, project_root)
     helper = _helpers()
     with helper._start_lock(root):
@@ -879,7 +853,7 @@ def resume_training(directory, *, project_root=None, show_console=True):
                         elapsed_seconds_before_attempt=job.get("elapsed_seconds", 0.0),
                         web_session_id=os.environ.get("SPINEML_WEB_SESSION_ID"),
                         episodes=job["episodes"], command=_command(plan))
-        return _launch_owner(plan, directory, metadata, show_console)
+        return _launch_owner(plan, directory, metadata)
 
 
 def _record_training_stopped(metadata, plan, directory):
@@ -1006,48 +980,11 @@ def _supervise(directory):
     return code
 
 
-def _console(directory):
-    """Read-only console progress; Ctrl+C/closing this window does not stop training."""
-    print("SpineML - Monte-Carlo-Training", flush=True)
-    print("Dieses Fenster zeigt nur Fortschritt. Schliessen beendet NICHT das Training.", flush=True)
-    previous_count, previous_text = None, ""
-    try:
-        while True:
-            job = read_training_job(directory)
-            count = job["episodes"]
-            if count != previous_count:
-                print(f"\nTrainingsfortschritt: {count}/{job['total_episodes']} Episoden", flush=True)
-                previous_count = count
-            text = job["log_tail"]
-            if text != previous_text:
-                overlap = min(len(previous_text), len(text))
-                while overlap and not previous_text.endswith(text[:overlap]):
-                    overlap -= 1
-                line_ending = "\n"
-                if text.endswith("\n"):
-                    line_ending = ""
-                print(text[overlap:], end=line_ending, flush=True)
-                previous_text = text
-            if job["status"] in ("finished", "paused", "interrupted", "failed", "cleanup_uncertain"):
-                print(f"\nStatus: {job['status']}", flush=True)
-                if job.get("stderr_tail"):
-                    print(job["stderr_tail"], flush=True)
-                print(f"Berichte: {job['output_dir']}", flush=True)
-                return 0
-            time.sleep(0.75)
-    except KeyboardInterrupt:
-        return 0
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_mutually_exclusive_group(required=True)
-    commands.add_argument("--supervise", type=Path)
-    commands.add_argument("--console", type=Path)
+    parser.add_argument("--supervise", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.supervise:
-        return _supervise(args.supervise)
-    return _console(args.console)
+    return _supervise(args.supervise)
 
 
 if __name__ == "__main__":

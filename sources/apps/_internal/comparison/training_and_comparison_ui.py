@@ -341,9 +341,9 @@ def _training_resume_controls(st, selected, model_file, *, blocked=False, job=No
     if (resume or restart) and not blocked:
         try:
             if resume:
-                launched = training_jobs.resume_training(status["job_directory"], project_root=root, show_console=True)
+                launched = training_jobs.resume_training(status["job_directory"], project_root=root)
             else:
-                launched = training_jobs.restart_training(selected, project_root=root, show_console=True)
+                launched = training_jobs.restart_training(selected, project_root=root)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             st.error(f"Training nicht gestartet: {error}")
         else:
@@ -463,7 +463,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
             try:
                 launched = training_controller.start_training(model_file, project_root=root, settings=settings,
                     workers=settings["workers"], model_name=name, global_weights=global_weights,
-                    show_console=True, allow_retraining=True)
+                    allow_retraining=True)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 st.error(f"Training nicht gestartet: {error}")
             else:
@@ -486,7 +486,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
             st.caption("Fortsetzen übernimmt Gewichte, Optimierer, Lernbaseline, Einstellungen und gesicherten Episodenstand.")
             if st.button("Training fortsetzen", key="training_resume", type="primary", disabled=blocked):
                 try:
-                    launched = training_controller.resume_training(directory, project_root=root, show_console=True)
+                    launched = training_controller.resume_training(directory, project_root=root)
                 except (OSError, ValueError, TypeError, RuntimeError) as error:
                     st.error(f"Training nicht fortgesetzt: {error}")
                 else:

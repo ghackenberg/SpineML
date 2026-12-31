@@ -4972,14 +4972,14 @@ Fabrikauswahl, Einstellungen und Ergebnisse stehen in klar umrahmten Bereichen. 
 
 | Eingabefeld | Vorgabe | Bedeutung und Beispiel |
 | --- | --- | --- |
-| **Maximale Suchrunden** | `2` | Höchstzahl der Suchrunden, nicht der einzelnen Simulationen. Jede Runde prüft mehrere Gewichtssätze. Die Suche kann schon vor dieser Höchstzahl enden, wie unter den beiden Grenzen erklärt. |
+| **Maximale Suchrunden** | `2` | Höchstens so viele Suchrunden werden durchgeführt. `2` bedeutet maximal zwei Runden; jede prüft mehrere Gewichtssätze mit allen Optimierungs-Seeds. Die Grenze **„Abbrechen nach N erfolglosen Runden“** kann die Suche früher beenden. Es sind nicht nur zwei einzelne Simulationen. |
 | **Parallele CPU-Worker für die Gewichtssuche** | `4`, bei weniger verfügbaren CPUs entsprechend weniger | Höchstens so viele Simulationen laufen gleichzeitig. Ein Worker simuliert jeweils **einen Gewichtssatz mit einem Seed**. Vier Worker bedeuten bis zu vier gleichzeitige Läufe, nicht vier unterschiedliche Seeds. Die Gesamtzahl der Testfälle bleibt unverändert. |
-| **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. |
+| **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. Sobald erstmals ein bester Satz vorliegt oder eine Verbesserung gefunden wird, halbiert die Suche die aktuelle Schrittweite für die nächsten Varianten. |
 | **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
-| **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird nur die Schrittweite `h` wieder auf ihren Anfangswert gesetzt. **Der bisher beste Gewichtssatz bleibt unverändert.** Das Beispiel unter der Tabelle erklärt, was damit gemeint ist. |
+| **Breiter suchen nach N erfolglosen Runden** | `2` | Zählt Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung. Bei zwei solchen Runden wird `h` wieder auf seinen Anfangswert gesetzt, zum Beispiel von `0.1` auf `0.4`. **Der bisher beste Gewichtssatz bleibt unverändert.** Der gesonderte Zähler für den Abbruch läuft weiter. |
 | **Abbrechen nach N erfolglosen Runden** | `4` | Zählt, wie viele Runden hintereinander keinen besseren Gewichtssatz finden. Bei vier solchen Runden endet die Suche. Der beste bisher gefundene Satz bleibt das Ergebnis. Das Beispiel unten zeigt, wie dieser Zähler funktioniert. |
-| **Optimierungs-Seeds** | `1, 2` | Jeder Gewichtssatz wird einmal mit Seed `1` und einmal mit Seed `2` simuliert. Für die Auswahl zählt der Mittelwert seiner beiden Kostenwerte. Das Beispiel unter der Tabelle erklärt auch die Verwendung vor der Suche. |
-| **Such-Seed für zufällige Gewichtssätze** | `0` | Bestimmt, welche Zufallswerte für die zusätzlichen zufälligen Gewichtssätze entstehen. Bei derselben Suche mit demselben Such-Seed entstehen wieder dieselben zufälligen Sätze, wie im folgenden Beispiel. |
+| **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall in der Fabriksimulation. Bei `1, 2` wird jeder Gewichtssatz zweimal simuliert; der Mittelwert seiner beiden Kosten entscheidet. Vor der Suche entstehen mit denselben Seeds und der Standardheuristik die festen Zeitreferenzen. Die Fabrikkonfiguration bleibt dabei gleich. |
+| **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert für das zufällige Erzeugen zusätzlicher Gewichtssätze, nicht für den Fabrikzufall. Dieselbe Suche mit Such-Seed `0` erzeugt unter gleichen Bedingungen wieder dieselben zufälligen Sätze. `0` ist ein gültiger Startwert und schaltet den Zufall nicht aus. |
 
 ##### Zulässige Eingaben und Gewichtsgrenzen
 
@@ -5155,20 +5155,33 @@ Die folgenden Tabellen enthalten die **änderbaren Einstellungen** des Webtraini
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
-| Name des neuen Modells | z. B. `example_5_mc` | Name des neuen Netzes. Der tatsächliche Ordner erhält zusätzlich eine eindeutige Kennung. |
-| Trainingsepisoden | `1000` | Gesamtzahl der Fabrikläufe, aus denen gelernt werden soll. Referenz- und Prüfläufe zählen nicht dazu. |
-| Maximale Simulations-Worker | bis zu `2` | Höchstens so viele Fabriksimulationen gleichzeitig. Einstellbar bis zur erkannten logischen CPU-Anzahl. Tatsächlich laufen höchstens so viele Worker wie gleichzeitig zu sammelnde und noch fehlende Episoden. |
+| Name des neuen Modells | z. B. `example_5_mc` | Bezeichnung, unter der das neue Training und später das Netz wiedergefunden werden. Der Modellordner erhält zusätzlich eine eindeutige Kennung. Ein gleicher eingegebener Name überschreibt deshalb kein älteres Netz. |
+| Trainingsepisoden | `1000` | Gesamtzahl der Simulationsläufe, aus denen das Netz lernen soll, über alle Worker zusammen. Auch eine am Simulationszeitlimit beendete Episode zählt dazu. Heuristik-Referenzläufe und Entwicklungsprüfungen zählen nicht mit. |
+| Maximale Simulations-Worker | bis zu `2` | Obergrenze für gleichzeitig laufende Fabriksimulationen. Die nutzbare Zahl hängt zusätzlich von den Episoden pro Lernphase und den noch fehlenden Episoden ab. Beispiel: Bei vier eingestellten Workern und zwei Episoden pro Lernphase werden höchstens zwei Worker gleichzeitig benötigt. Die Rechnergrenze wird automatisch erkannt. |
 
 **Register „Lernen“**
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
-| Lernrate | `0.0001` | Bestimmt die Stärke der Gewichtsänderungen durch Adam. |
-| Minibatchgröße | `64` | Gewünschte Zahl gespeicherter Entscheidungseinträge je Gewichtsupdate, nicht die Zahl der Episoden. |
-| Episoden pro Lernphase | `2` | Höchstens so viele neue Episoden sammeln, bevor das Netz daraus lernt. Eine Lernphase kann mehrere Minibatches und Gewichtsupdates enthalten. |
-| Gamma | `1.0` | `1` wertet spätere Rewards nicht zeitlich ab. Kleinere Werte schwächen weiter entfernte Belohnungen pro Entscheidungsschritt. |
-| Entwicklungsprüfung alle N Episoden | `100` | Bei Erreichen dieses Abstands wird der aktuelle Netzstand mit den Entwicklungs-Seeds geprüft, an der nächsten vollständigen Lernphase und zusätzlich am Trainingsende. Aus diesen Prüfläufen wird nicht gelernt. |
-| Trainingsstand alle N Lernphasen sichern | `1` | Abstand zwischen vollständigen Trainingssicherungen, gemessen in Lernphasen, nicht Episoden. Entwicklungsprüfungen und Trainingsende können zusätzliche Sicherungen erzwingen. |
+| Lernrate | `0.0001` | Skaliert die Gewichtsänderungen, die Adam nach jedem Lern-Minibatch berechnet. Ein größerer Wert erlaubt stärkere Änderungen, garantiert aber kein besseres Ergebnis. Er ist weder eine Zahl von Episoden noch ein fester Betrag, der auf jedes Netzgewicht addiert wird. |
+| Minibatchgröße | `64` | Gewünschte Zahl gespeicherter Entscheidungen, aus denen gemeinsam ein Gewichtsupdate berechnet wird. Gemeint sind beispielsweise 64 Entscheidungen aus bereits gesammelten Episoden, **nicht 64 Episoden**. Ein letzter Rest kann mit dem vorherigen Minibatch zusammengeführt werden; die tatsächliche Größe kann deshalb abweichen. |
+| Episoden pro Lernphase | `2` | Zahl neuer Episoden, die vor dem Lernen gemeinsam gesammelt werden. Bei `2` werden zwei Episoden vollständig gesammelt und anschließend deren Entscheidungen in Minibatches verarbeitet; dabei können mehrere Gewichtsupdates erfolgen. Danach beginnt die nächste Lernphase. Fehlt am Trainingsende nur noch eine Episode, besteht die letzte Phase nur aus dieser einen. |
+| Gamma | `1.0` | Bestimmt, wie stark später erhaltene Belohnungen beim Return abgewertet werden. Bei `1` gibt es keine zeitliche Abwertung. Bei `0.5` zählt eine Belohnung pro zusätzlichem Entscheidungsschritt nur noch halb so stark. Gezählt werden Entscheidungsschritte, nicht Fabrikstunden. |
+| Entwicklungsprüfung alle N Episoden | `100` | Bestimmt, nach welchen Episodenmarken der aktuelle Netzstand mit den Entwicklungs-Seeds geprüft wird. Bei `100` sind dies die Marken 100, 200, 300 usw. Eine Prüfung beginnt erst nach einer vollständig gelernten Phase: Bei drei Episoden pro Phase liegen Prüfungen deshalb bei 102, 201 und 300 Episoden. Zusätzlich wird am Trainingsende geprüft. **Aus den Prüfläufen wird nicht gelernt.** |
+| Trainingsstand alle N Lernphasen sichern | `1` | Bestimmt, wie oft der Lernstand zum späteren Fortsetzen gespeichert wird. `1` bedeutet: nach jeder vollständig gelernten Phase sichern; `5` bedeutet: regulär nach jeder fünften Phase. Das betrifft nur das Speichern, nicht die Häufigkeit der Gewichtsupdates. |
+
+**Was bedeutet das Sicherungsintervall?**
+
+Bei der Vorgabe `1` wird nach jeder vollständig beendeten Lernphase gesichert. Beispiel mit zwei Episoden pro Lernphase:
+
+```text
+2 Episoden simulieren → daraus lernen → Lernstand speichern
+2 weitere Episoden   → daraus lernen → Lernstand speichern
+```
+
+Gesichert werden die Netzgewichte und die weiteren zum Fortsetzen benötigten Zustandsdaten, etwa der Zustand des Optimierers und die Zähler. Die laufende Fabriksimulation selbst wird nicht mitgespeichert. Nach einer Unterbrechung kann das Training beim letzten vollständig gespeicherten Stand weitergehen. Noch nicht gesicherte Arbeit muss gegebenenfalls erneut berechnet werden.
+
+**Diese Einstellung steuert nur das Speichern – nicht die Gewichtsänderungen.** Zusätzlich kann ein Anfangsstand vor der ersten Lernphase gespeichert werden; vor Entwicklungsprüfungen und am Trainingsende wird unabhängig vom regulären Intervall gesichert.
 
 **Sichern und Prüfen sind verschiedene Vorgänge:** Eine Sicherung bewahrt den Lernstand zum Fortsetzen. Eine Entwicklungsprüfung führt zusätzliche Simulationen aus, um die Leistung des aktuellen Netzes zu messen.
 
@@ -5176,8 +5189,8 @@ Die folgenden Tabellen enthalten die **änderbaren Einstellungen** des Webtraini
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
-| Zuschlag für den unfertigen Jobanteil | `20` | Trainingskosten-Zuschlag multipliziert mit `unfertige Jobs / alle Jobs`. |
-| Zuschlag bei Simulationszeitlimit | `30` | Zusätzliche Trainingskosten, wenn die Episode wegen ihrer Simulationszeitgrenze abgebrochen wird. |
+| Zuschlag für den unfertigen Jobanteil | `20` | Multipliziert den Anteil der am Episodenende unfertigen Jobs und addiert das Ergebnis zu den Trainingskosten. Beispiel: 10 von 20 Jobs sind unfertig → `20 × (10 / 20) = 10` zusätzliche Kostenpunkte. Bei vollständig beendeten Jobs ist dieser Zuschlag `0`. |
+| Zuschlag bei Simulationszeitlimit | `30` | Addiert den eingestellten Betrag einmal zu den Trainingskosten, wenn die Episode wegen ihrer Simulationszeitgrenze endet. Bei `30` sind dies 30 Kostenpunkte. Der Zuschlag für unfertige Jobs kommt gegebenenfalls noch dazu. Bei einem regulären Ende ohne Zeitlimit wird dieser zusätzliche Betrag nicht berechnet. |
 
 Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 3 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
 
@@ -5185,11 +5198,11 @@ Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die g
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
-| Trainings-Seed | `201` | Zufall des Lernprogramms: Anfangsgewichte, stochastische Aktionsauswahl und Mischen der Lerndaten. Kein Fabrik-Simulations-Seed. |
-| Trainings-Seeds | `1–30` | Fabrikzufall für die Episoden, aus denen gelernt wird. Die Seeds werden wiederholt verwendet. |
-| Heuristik-Seeds für Referenzen und Zeitgrenze | `31–40` | Standardheuristik-Läufe vor dem neuen Training. Daraus entstehen feste Zeitreferenzen und die Simulationszeitgrenze. Mindestens zwei unterschiedliche Seeds sind nötig. |
-| Entwicklungs-Seeds für Zwischenprüfungen | `41, 42` | Prüffälle während des Trainings. Diese Läufe liefern keine Lerndaten und ersetzen den abschließenden Testvergleich nicht. |
-| Zurückgehaltene Test-Seeds für den Endvergleich | `91–100` | Für den späteren Steuerungsvergleich gespeicherte Fälle. Sie werden nicht automatisch als Zwischenprüfungen während des Trainings ausgeführt. |
+| Trainings-Seed | `201` | Startwert für den Zufall im Lernprogramm: Anfangsgewichte des Netzes, gezogene Aktionen beim Lernen und Mischen der Lerndaten. Derselbe Startwert erleichtert die Wiederholung eines Versuchs. Er steuert nicht den Fabrikzufall und ist nicht die Zahl der Episoden. |
+| Trainings-Seeds | `1–30` | Startwerte für den Zufall in den Fabriksimulationen, aus denen das Netz lernt, beispielsweise für Defektprüfungen. `1-30` bezeichnet 30 verschiedene Startwerte. Sie werden während des Trainings wiederholt verwendet. |
+| Heuristik-Seeds für Referenzen und Zeitgrenze | `31–40` | Startwerte der Standardheuristik-Läufe vor dem Lernen. `31-40` erzeugt zehn Referenzläufe. Aus deren Ergebnissen entstehen die festen Zeitreferenzen und die Simulationszeitgrenze. Diese Läufe zählen nicht als Trainingsepisoden; mindestens zwei verschiedene Seeds sind nötig. |
+| Entwicklungs-Seeds für Zwischenprüfungen | `41, 42` | Fabrikfälle, auf denen der aktuelle Netzstand während des Trainings geprüft wird. `41, 42` bezeichnet die beiden Startwerte dieser Prüfgruppe. Ihre Ergebnisse werden angezeigt, aber nicht zum Lernen verwendet. Sie sind vom abschließenden Testvergleich getrennt. |
+| Zurückgehaltene Test-Seeds für den Endvergleich | `91–100` | Fabrikfälle für den später ausdrücklich gestarteten Steuerungsvergleich. `91-100` bezeichnet zehn Testfälle. Die teilnehmenden Steuerungen werden auf denselben gemeinsamen Fällen geprüft. Diese Seeds werden weder zum Lernen noch für die Entwicklungsprüfungen verwendet. |
 
 Die vier **Simulations-Seed-Gruppen** müssen nichtleer, intern ohne Dopplungen und voneinander getrennt sein. Diese Trennregel betrifft nicht den getrennten Trainings-Seed `201`. Die Eingaben erlauben Einzelwerte und Bereiche, zum Beispiel `1-30` oder `41, 42`. Weitere Beispiele stehen unter [Welche Seeds wofür verwendet werden](#welche-seeds-wofür-verwendet-werden).
 
@@ -5317,8 +5330,8 @@ Zur Auswahl stehen Zufallssteuerung, Standardheuristik, eine gespeicherte optimi
 
 | Eingabefeld | Bedeutung |
 | --- | --- |
-| **Steuerung für die Simulation** | Genau eine Steuerung für diesen Lauf. Eine optimierte Heuristik lädt den gewählten gespeicherten Gewichtssatz; ein Netz lädt seine gespeicherten Gewichte und wählt deterministisch. Es wird nichts neu trainiert oder optimiert. |
-| **Simulations-Seed** | Startwert für den Fabrikzufall dieses einzelnen Laufs; Vorgabe `91`. Er ist keine Anzahl von Wiederholungen. |
+| **Steuerung für die Simulation** | Genau eine Steuerung für diesen Lauf. Eine optimierte Heuristik lädt den gewählten gespeicherten Gewichtssatz. Ein Netz lädt seine gespeicherten Gewichte und wählt jeweils den erlaubten Kandidaten mit dem höchsten Auswahlwert, ohne zufällige Aktionsauswahl. Es wird nichts neu trainiert oder optimiert. |
+| **Simulations-Seed** | Startwert für die Zufallsfolge dieses Laufs, zum Beispiel bei Defektprüfungen; Vorgabe `91`. Bei Zufallssteuerung bestimmt er auch deren zufällige Aktionen. `91` bedeutet einen Lauf mit diesem Startwert, nicht 91 Wiederholungen. |
 | **Simulationsgeschwindigkeit** | Gewünschte **simulierte Fabrikstunden pro realer Sekunde**; Vorgabe `5`, einstellbar von `0.1` bis `100`. Bei `5` sollen in einer realen Sekunde fünf Fabrikstunden vergehen. Der tatsächliche Lauf kann bei hohem Rechenaufwand langsamer sein. Die Einstellung ändert nicht die im Modell hinterlegten Maschinen- oder Robotergeschwindigkeiten. |
 
 ##### Simulation starten und anhalten
@@ -5813,8 +5826,8 @@ Die wichtigsten Einstellungen:
 | --- | --- | --- |
 | `--episodes` | `100` | Trainingsepisoden insgesamt, nicht pro Worker. Auch Zeitlimit-Episoden zählen. |
 | `--workers` | höchstens `4`, begrenzt durch die CPU-Anzahl | Angeforderte parallele Simulationsprozesse. |
-| `--episodes-per-update` | kleinere Zahl aus Workern und Episodenziel | Neue Episoden vor einer Lernphase. |
-| `--batch-size` | `64` | Gewünschte Eintragszahl pro Lern-Minibatch. |
+| `--episodes-per-update` | kleinere Zahl aus Workern und Episodenziel | Neue Episoden je Lernphase, insgesamt über alle Worker. Erst werden diese Episoden gesammelt, danach ihre Entscheidungen in Minibatches gelernt. Nur die letzte Phase kann kürzer sein. |
+| `--batch-size` | `64` | Gewünschte Zahl gespeicherter Entscheidungen je Lern-Minibatch und Gewichtsupdate, nicht die Zahl der Episoden. Ein zusammengeführter Rest kann zu einer anderen tatsächlichen Größe führen. |
 | `--learning-rate` | `0.0001` | Schrittgröße für die Gewichtsänderungen durch Adam. |
 | `--gamma` | `1.0` | Bei `1` werden spätere Belohnungen nicht abgewertet. |
 | `--baseline-mode` | `none` | Keine Lernbaseline. `past-episode-mean` benötigt Gamma `1`; `past-total-return` unterstützt auch kleinere Gamma-Werte. |
@@ -5826,12 +5839,12 @@ Die wichtigsten Einstellungen:
 | `--train-seeds` | `1–10` | Simulations-Seeds für die Lernerfahrungen. |
 | `--baseline-seeds` | `31–40` | Heuristikläufe für Zeitreferenzen und Zeitgrenze. |
 | `--development-seeds` | `41, 42` | Seeds für Zwischenprüfungen, getrennt von den anderen Gruppen. Sie allein starten noch keine Prüfungen. |
-| `--development-every` | nicht gesetzt | Aktiviert Lernprotokolle und echte Entwicklungsprüfungen. `100` prüft an der nächsten vollständigen Lernphase nach jeweils 100 Episoden und am Trainingsende. |
+| `--development-every` | nicht gesetzt | Aktiviert Lernprotokolle und Entwicklungsprüfungen. Bei `100` wird nach jeder 100-Episoden-Marke an der ersten vollständig gelernten Phasengrenze geprüft, zusätzlich am Trainingsende. Ohne diesen Parameter finden im internen Trainingsbefehl keine Entwicklungsprüfungen statt. |
 | `--evaluation-seeds` | `101–105` aus `TEST_SEEDS` der Webanwendung | Beim Training für den späteren Endvergleich gespeichert. Ausgeführt werden sie erst durch den Evaluator oder den Start des Webvergleichs. |
-| `--max-simulation-time` | automatisch | Eine manuell gesetzte positive Grenze ersetzt die automatische Zeitgrenze, nicht die Zeitreferenzen. |
-| `--limit-safety-factor` | `2.0` | Reservefaktor für die automatische Zeitgrenze. |
+| `--max-simulation-time` | automatisch | Höchstens erlaubte simulierte Fabrikzeit je Episode, nicht reale PC-Sekunden. Ein manuell gesetzter positiver Wert ersetzt die automatisch bestimmte Zeitgrenze; die festen Zeitreferenzen für die Kostenberechnung bleiben davon unberührt. |
+| `--limit-safety-factor` | `2.0` | Faktor für die automatische Simulationszeitgrenze. Bei `2` erhält die RL-Steuerung das Doppelte der simulierten Endzeit des längsten vollständig beendeten Heuristik-Referenzlaufs, auf volle Stunden aufgerundet. |
 | `--device` | `cuda` | Netzberechnungen auf der NVIDIA-GPU. |
-| `--checkpoint-every` | `1` | Nach so vielen vollständig gelernten Sammlungen sichern. |
+| `--checkpoint-every` | `1` | Anzahl vollständig gelernter Phasen zwischen regulären Trainingssicherungen. `1` sichert nach jeder Phase, `5` nach jeder fünften; gezählt werden weder einzelne Episoden noch Minibatches. Zusätzliche Sicherungen bei Start, Entwicklungsprüfungen und Trainingsende bleiben möglich. |
 
 Die tatsächliche Workerzahl ist höchstens `min(workers, episodes, episodes_per_update)`. Im Beispiel laufen daher höchstens vier Simulationen parallel. Ohne `--development-every` führt der interne Trainingsbefehl keine Entwicklungsprüfungen aus; der Webstarter setzt dieses Intervall dagegen ausdrücklich.
 

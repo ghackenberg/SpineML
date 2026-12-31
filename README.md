@@ -5254,7 +5254,25 @@ Abgeschlossene Trainings zeigen keinen Fortsetzen-Knopf. Bei einer inkompatiblen
 
 1. **Teilnehmer auswählen:** Unter **„Steuerungen“** sind Zufallssteuerung und Standardheuristik einzeln auswählbar. **„Optimierte Heuristiken“** enthält die gespeicherten passenden Gewichtssuchen; mehrere Ergebnisse können gleichzeitig gewählt werden. Unter **„Gespeicherte Netze für den Steuerungsvergleich“** können ebenfalls mehrere fertige Netze ausgewählt werden. Mindestens zwei Varianten sind erforderlich.
 
-2. **Bewertungsbedingungen prüfen:** Die ausgewählten Netze müssen dieselbe Fabrik, globale Bewertungsgewichte, Zeitreferenzen und Simulationszeitgrenze verwenden. Unterschiedliche Lernraten, Netzgrößen oder Trainingszuschläge sind erlaubt. Unvereinbare Bedingungen werden vor dem Start gemeldet.
+2. **Bewertungsbedingungen prüfen:** **Die Netze dürfen unterschiedlich trainiert worden sein. Im Vergleich müssen sie aber dieselbe Aufgabe unter denselben Bedingungen lösen.**
+
+   Beispiel:
+
+   ```text
+   Netz A wurde mit Lernrate 0.0001 trainiert.
+   Netz B wurde mit Lernrate 0.0002 trainiert.
+
+   Beim Vergleich bekommen beide:
+   → dieselbe Fabrik und dieselben Test-Seeds
+   → dieselbe Kostenberechnung
+   → dieselbe erlaubte Simulationszeit
+   ```
+
+   **Gleiche Kostenberechnung** bedeutet: Dieselben Produktionskennzahlen werden mit denselben Gewichten und Zeitreferenzen bewertet.
+
+   Die Einstellungen des vorherigen Trainings dürfen dagegen unterschiedlich sein. Auch unterschiedliche Trainingszuschläge sind erlaubt – **beim Vergleich gilt trotzdem für beide dieselbe Bewertungsformel**.
+
+   Das Werkzeug prüft diese Übereinstimmung automatisch anhand der gespeicherten Modelldaten.
 
 3. **Testfälle prüfen:** Bei mehreren Netzen wird die gemeinsame Schnittmenge ihrer gespeicherten `evaluation_seeds` verwendet. Die Oberfläche zeigt die Seeds und die Zahl der geplanten Läufe. Ohne gemeinsame Test-Seeds oder bei Überschneidungen mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds bleibt der Start gesperrt. Das wird auch für jedes ausgewählte Heuristik-Ergebnis geprüft.
 

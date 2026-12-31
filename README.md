@@ -4913,6 +4913,8 @@ Zum Nachschlagen: [Gespeicherte Dateien](#abschluss-und-gespeicherte-dateien) ·
 
 Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisierung steht auf Seite 1. Auf den Folgeseiten werden nur die Stoppknöpfe und notwendigen Hinweise zu aktiven oder ungeklärten Aufträgen eingeblendet. Die Hintergrundprüfung der Startsperren bleibt auf allen Seiten aktiv. Fortschritt und Ergebnisse laufender Berechnungen aktualisieren sich automatisch.
 
+Fabrikauswahl, Einstellungen und Ergebnisse stehen in klar umrahmten Bereichen. Jeder Arbeitsschritt hat einen eigenen Bereich; gespeicherte Ergebnisse sind von den Start- und Einstellmöglichkeiten getrennt. Auf der Visualisierungsseite sind außerdem die Fabrikansicht und die Ergebnistabelle separat eingerahmt.
+
 - **Berechnungen starten nur über die Startknöpfe.** Fabrikauswahl, Eingaben, Seitenwechsel, Ergebnisauswahl und automatische Anzeigeaktualisierungen starten nichts.
 - **Es läuft nur eine rechenintensive Aufgabe gleichzeitig:** Gewichtssuche, Netztraining, Vergleich oder visualisierte Simulation. Währenddessen sind Einstellungen, die Fabrikauswahl sowie weitere Starts und Fortsetzungen gesperrt. Stoppen, Seitenwechsel und das Ansehen gespeicherter Ergebnisse bleiben möglich. Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden.
 - **Stoppen ist auf jeder Seite möglich.** Bei einer laufenden Berechnung erscheint der passende Knopf: **„Heuristik stoppen“**, **„Training stoppen“**, **„Vergleich stoppen“** oder **„Simulation stoppen“**. Eine neue Berechnung ist erst möglich, wenn die vorherigen Prozesse nachweislich beendet sind.

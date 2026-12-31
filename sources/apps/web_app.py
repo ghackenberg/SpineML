@@ -1032,6 +1032,7 @@ def _streamlit_app():
     # Dauerhafte Auswahl getrennt vom Widget speichern, das nur auf Seite 1 steht.
     selected_model_path = st.session_state["selected_factory"]
     st.session_state["selected_factory"] = selected_model_path
+    factory_section = st.container(border=True) if page == 1 else None
     if page == 1:
         def select_factory():
             selected = st.session_state.get("factory_picker")
@@ -1039,12 +1040,14 @@ def _streamlit_app():
                 st.session_state["selected_factory"] = selected
 
         st.session_state["factory_picker"] = selected_model_path
-        st.selectbox(
-            "Fabrikkonfiguration auswählen", options=example_paths, index=None,
-            format_func=lambda path: example_by_path[path]["label"], key="factory_picker",
-            on_change=select_factory,
-            disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy,
-        )
+        with factory_section:
+            st.subheader("Fabrikauswahl und Übersicht")
+            st.selectbox(
+                "Fabrikkonfiguration auswählen", options=example_paths, index=None,
+                format_func=lambda path: example_by_path[path]["label"], key="factory_picker",
+                on_change=select_factory,
+                disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy,
+            )
     from SpineML.SimulationExecution.FactoryIdentity import model_file_hashes
 
     identity = str(selected_model_path) + ":" + sorted(model_file_hashes(selected_model_path))[0]
@@ -1062,7 +1065,7 @@ def _streamlit_app():
         optimization_view = dict(state, running=True)
     description = example_by_path[selected_model_path].get("description")
     if page == 1 and description:
-        st.caption(description)
+        factory_section.caption(description)
 
     rendered_busy = (bool(state.get("running") or optimization_busy), training_busy, comparison_busy, visualization_busy)
 
@@ -1181,36 +1184,38 @@ def _streamlit_app():
             next_step = "Auf Seite 3 die gewünschten Steuerungen für den Vergleich auswählen."
         st.caption("Nächster Schritt: " + next_step)
 
-    workflow_status()
+    if factory_section is not None:
+        with factory_section:
+            workflow_status()
+    else:
+        workflow_status()
     cpu_workers = (state.get("settings") or default_optimization_settings())["max_workers"]
     if page == 4:
         from apps._internal.visualization.visual_simulation_page import render_visualization_page
-        st.header("6 · Simulation mit Visualisierung")
         render_visualization_page(st, selected_model_path, project_root=root, global_weights=global_weights,
                                   blocked=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy)
         render_page_navigation(st, page)
         return
     if page == 2:
-        st.header("3 · Passendes neuronales Netz")
         render_training_stage(selected_model_path, optimization_state=optimization_view,
                               cpu_workers=int(cpu_workers), global_weights=global_weights)
         render_page_navigation(st, page)
         return
     if page == 3:
-        st.header("5 · Steuerungsvergleich")
         report = os.environ.get("SPINEML_COMPARISON_REPORT")
         render_control_comparison(Path(report) if report else None,
                                   model_file=selected_model_path, optimization_state=optimization_view,
                                   cpu_workers=int(cpu_workers), global_weights=global_weights)
         render_page_navigation(st, page)
         return
-    st.header("1 · Heuristische Optimierung")
+    optimization_section = st.container(border=True)
     optimization_settings = default_optimization_settings()
     optimization_blocked = state["running"] or optimization_busy or training_busy or comparison_busy or visualization_busy
     input_prefix = "optimization_input_" + hashlib.sha256(str(selected_model_path).encode("utf-8")).hexdigest()[:16] + "_"
     def input_default(name, default):
         return None if input_prefix + name in st.session_state else default
-    with st.container():
+    with optimization_section:
+        st.header("1 · Heuristische Optimierung")
         basic, search, randomness = st.tabs(["Grundeinstellungen", "Suchverfahren", "Seeds"])
         with basic:
             first, second = st.columns(2)
@@ -1232,11 +1237,9 @@ def _streamlit_app():
             optimization_settings["seeds"] = _seed_values(optimization_seed_text)
             _start_optimization(state, str(selected_model_path), settings=optimization_settings, persist_results=True)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.error(f"Gewichtssuche nicht gestartet: {error}")
+            optimization_section.error(f"Gewichtssuche nicht gestartet: {error}")
         else:
             st.rerun()
-    elapsed_display = st.empty()
-
     if state["running"]:
         # Refresh only this progress block; do not block access to the NN controls below.
         @st.fragment(run_every=1)
@@ -1287,18 +1290,20 @@ def _streamlit_app():
             else:
                 st.caption("Noch kein Gewichtssatz vollständig geprüft.")
 
-        optimization_progress()
+        with optimization_section:
+            optimization_progress()
 
-    st.header("2 · Optimierungsergebnisse")
-    if state.get("elapsed_seconds") is not None and not state["running"]:
-        elapsed_display.caption(
-            f"Laufzeit des letzten Suchlaufs dieser Sitzung: {state['elapsed_seconds']:.1f} Sekunden "
-            "(einschließlich Beenden der Worker)"
-        )
-    if state["error"]:
-        st.error(state["error"])
-    _render_saved_optimization_results(selected_model_path, project_root=root, global_weights=global_weights,
-                                       optimization_state=state, blocked=optimization_blocked)
+    with st.container(border=True):
+        st.header("2 · Optimierungsergebnisse")
+        if state.get("elapsed_seconds") is not None and not state["running"]:
+            st.caption(
+                f"Laufzeit des letzten Suchlaufs dieser Sitzung: {state['elapsed_seconds']:.1f} Sekunden "
+                "(einschließlich Beenden der Worker)"
+            )
+        if state["error"]:
+            st.error(state["error"])
+        _render_saved_optimization_results(selected_model_path, project_root=root, global_weights=global_weights,
+                                           optimization_state=state, blocked=optimization_blocked)
 
     render_page_navigation(st, page)
 

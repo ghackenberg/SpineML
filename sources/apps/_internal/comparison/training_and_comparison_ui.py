@@ -493,111 +493,114 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
     from apps._internal.training import training_jobs as training_controller
     from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
-    root = SOURCES_DIRECTORY.parent
-    try:
-        models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
-        jobs = training_controller.training_jobs(project_root=root)
-        comparison_busy = any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
-        visualization_busy = _visualization_busy(root)
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        st.error(f"Die Trainingsbedingungen konnten nicht geprüft werden: {error}")
-        return None
-    matching = []
-    for job in jobs:
-        if job.get("model_file") and Path(job["model_file"]).resolve() == Path(model_file).resolve():
-            if not job.get("model_sha256") or model_file_matches(model_file, job["model_sha256"]):
-                matching.append(job)
-    busy = any(job.get("blocks_start") for job in jobs)
-    optimization_running = bool(optimization_state and optimization_state.get("running"))
-    blocked = busy or comparison_busy or optimization_running or visualization_busy
-    if blocked:
-        st.info("Eine Berechnung läuft oder ihr Prozessstatus ist unklar. Neue Trainingsstarts sind gesperrt.")
-    if models:
-        st.success(f"{len(models)} passendes fertiges Netz vorhanden." if len(models) == 1 else f"{len(models)} passende fertige Netze vorhanden.")
-    factory = str(Path(model_file).resolve())
-    choice_prefix = "training_choice_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16] + "_"
-    task_index = None if choice_prefix + "task" in st.session_state else 0
-    action = st.radio("Trainingsaufgabe", ["Neues Netz trainieren", "Training fortsetzen"],
-                      index=task_index, key=choice_prefix + "task", horizontal=True, disabled=blocked)
-    if action == "Neues Netz trainieren":
-        defaults = training_controller.default_training_settings()
-        request = _new_training_form(model_file, st, defaults, blocked)
-        if request is not None:
-            name, settings = request
-            try:
-                launched = training_controller.start_training(model_file, project_root=root, settings=settings,
-                    workers=settings["workers"], model_name=name, global_weights=global_weights,
-                    allow_retraining=True)
-            except (OSError, ValueError, TypeError, RuntimeError) as error:
-                st.error(f"Training nicht gestartet: {error}")
-            else:
-                st.session_state["training_stage_job_directory"] = launched["directory"]
-                st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
-                st.rerun()
-    else:
-        resumable = [job for job in matching if job.get("resumable")]
-        if resumable:
-            by_directory = {job["directory"]: job for job in resumable}
-            directory_key = choice_prefix + "rundirectory"
-            if directory_key in st.session_state and st.session_state[directory_key] not in by_directory:
-                del st.session_state[directory_key]
-            def resume_label(directory):
-                job = by_directory[directory]
-                return f"{Path(job['output_dir']).name} · {job['episodes']} / {job['total_episodes']} Episoden"
-            directory = st.selectbox("Unterbrochenes Training", list(by_directory),
-                                     index=None if directory_key in st.session_state else 0,
-                                     key=directory_key, format_func=resume_label, disabled=blocked)
-            st.caption("Fortsetzen übernimmt Gewichte, Optimierer, Lernbaseline, Einstellungen und gesicherten Episodenstand.")
-            if st.button("Training fortsetzen", key="training_resume", type="primary", disabled=blocked):
+    with st.container(border=True):
+        st.header("3 · Passendes neuronales Netz")
+        root = SOURCES_DIRECTORY.parent
+        try:
+            models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
+            jobs = training_controller.training_jobs(project_root=root)
+            comparison_busy = any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
+            visualization_busy = _visualization_busy(root)
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            st.error(f"Die Trainingsbedingungen konnten nicht geprüft werden: {error}")
+            return None
+        matching = []
+        for job in jobs:
+            if job.get("model_file") and Path(job["model_file"]).resolve() == Path(model_file).resolve():
+                if not job.get("model_sha256") or model_file_matches(model_file, job["model_sha256"]):
+                    matching.append(job)
+        busy = any(job.get("blocks_start") for job in jobs)
+        optimization_running = bool(optimization_state and optimization_state.get("running"))
+        blocked = busy or comparison_busy or optimization_running or visualization_busy
+        if blocked:
+            st.info("Eine Berechnung läuft oder ihr Prozessstatus ist unklar. Neue Trainingsstarts sind gesperrt.")
+        if models:
+            st.success(f"{len(models)} passendes fertiges Netz vorhanden." if len(models) == 1 else f"{len(models)} passende fertige Netze vorhanden.")
+        factory = str(Path(model_file).resolve())
+        choice_prefix = "training_choice_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16] + "_"
+        task_index = None if choice_prefix + "task" in st.session_state else 0
+        action = st.radio("Trainingsaufgabe", ["Neues Netz trainieren", "Training fortsetzen"],
+                          index=task_index, key=choice_prefix + "task", horizontal=True, disabled=blocked)
+        if action == "Neues Netz trainieren":
+            defaults = training_controller.default_training_settings()
+            request = _new_training_form(model_file, st, defaults, blocked)
+            if request is not None:
+                name, settings = request
                 try:
-                    launched = training_controller.resume_training(directory, project_root=root)
+                    launched = training_controller.start_training(model_file, project_root=root, settings=settings,
+                        workers=settings["workers"], model_name=name, global_weights=global_weights,
+                        allow_retraining=True)
                 except (OSError, ValueError, TypeError, RuntimeError) as error:
-                    st.error(f"Training nicht fortgesetzt: {error}")
+                    st.error(f"Training nicht gestartet: {error}")
                 else:
                     st.session_state["training_stage_job_directory"] = launched["directory"]
                     st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
                     st.rerun()
         else:
-            st.info("Für diese Fabrik ist derzeit kein Training fortsetzbar. Vorhandene Zwischenstände und ihre Sperrgründe stehen unter „Trainingsergebnisse“.")
-    st.header("4 · Trainingsergebnisse")
+            resumable = [job for job in matching if job.get("resumable")]
+            if resumable:
+                by_directory = {job["directory"]: job for job in resumable}
+                directory_key = choice_prefix + "rundirectory"
+                if directory_key in st.session_state and st.session_state[directory_key] not in by_directory:
+                    del st.session_state[directory_key]
+                def resume_label(directory):
+                    job = by_directory[directory]
+                    return f"{Path(job['output_dir']).name} · {job['episodes']} / {job['total_episodes']} Episoden"
+                directory = st.selectbox("Unterbrochenes Training", list(by_directory),
+                                         index=None if directory_key in st.session_state else 0,
+                                         key=directory_key, format_func=resume_label, disabled=blocked)
+                st.caption("Fortsetzen übernimmt Gewichte, Optimierer, Lernbaseline, Einstellungen und gesicherten Episodenstand.")
+                if st.button("Training fortsetzen", key="training_resume", type="primary", disabled=blocked):
+                    try:
+                        launched = training_controller.resume_training(directory, project_root=root)
+                    except (OSError, ValueError, TypeError, RuntimeError) as error:
+                        st.error(f"Training nicht fortgesetzt: {error}")
+                    else:
+                        st.session_state["training_stage_job_directory"] = launched["directory"]
+                        st.session_state["training_results_selection_" + str(Path(model_file).resolve())] = launched["output_dir"]
+                        st.rerun()
+            else:
+                st.info("Für diese Fabrik ist derzeit kein Training fortsetzbar. Vorhandene Zwischenstände und ihre Sperrgründe stehen unter „Trainingsergebnisse“.")
     @st.fragment(run_every=5)
     def training_results():
-        try:
-            current_jobs = training_controller.training_jobs(project_root=root)
-            current_models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
-            current_blocked = any(job.get("blocks_start") for job in current_jobs)
-            current_blocked = current_blocked or bool(optimization_state and optimization_state.get("running"))
-            current_blocked = current_blocked or any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
-            current_blocked = current_blocked or _visualization_busy(root)
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            st.error(f"Die Trainingsergebnisse sind nicht lesbar: {error}")
-            return
-        if current_blocked != blocked:
-            st.rerun()
-        history = {}
-        for job in current_jobs:
-            if (job.get("output_dir") and job.get("model_file")
-                    and Path(job["model_file"]).resolve() == Path(model_file).resolve()
-                    and (not job.get("model_sha256") or model_file_matches(model_file, job["model_sha256"]))):
-                history[job["output_dir"]] = job
-        for path in current_models:
-            history.setdefault(str(path), None)
-        selected = _training_result_selection(st, model_file, history)
-        if selected is not None:
-            _training_resume_controls(st, selected, model_file, blocked=current_blocked, job=history[selected])
-        if selected is None:
-            return
-        job = history[selected]
-        if job is not None:
-            _render_training_progress(job["directory"], st)
-        else:
+        with st.container(border=True):
+            st.header("4 · Trainingsergebnisse")
             try:
-                report = json.loads((Path(selected) / "training_report.json").read_text(encoding="utf-8-sig"))
-                completed = report.get("episodes", 0)
-            except (OSError, ValueError, TypeError):
-                completed = 0
-            st.caption(f"Gespeichertes Training: {completed} gelernte Episoden.")
-            _render_training_charts(selected, st, completed)
+                current_jobs = training_controller.training_jobs(project_root=root)
+                current_models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
+                current_blocked = any(job.get("blocks_start") for job in current_jobs)
+                current_blocked = current_blocked or bool(optimization_state and optimization_state.get("running"))
+                current_blocked = current_blocked or any(job.get("blocks_start") for job in comparison_controller.running_evaluations(project_root=root))
+                current_blocked = current_blocked or _visualization_busy(root)
+            except (OSError, ValueError, TypeError, RuntimeError) as error:
+                st.error(f"Die Trainingsergebnisse sind nicht lesbar: {error}")
+                return
+            if current_blocked != blocked:
+                st.rerun()
+            history = {}
+            for job in current_jobs:
+                if (job.get("output_dir") and job.get("model_file")
+                        and Path(job["model_file"]).resolve() == Path(model_file).resolve()
+                        and (not job.get("model_sha256") or model_file_matches(model_file, job["model_sha256"]))):
+                    history[job["output_dir"]] = job
+            for path in current_models:
+                history.setdefault(str(path), None)
+            selected = _training_result_selection(st, model_file, history)
+            if selected is not None:
+                _training_resume_controls(st, selected, model_file, blocked=current_blocked, job=history[selected])
+            if selected is None:
+                return
+            job = history[selected]
+            if job is not None:
+                _render_training_progress(job["directory"], st)
+            else:
+                try:
+                    report = json.loads((Path(selected) / "training_report.json").read_text(encoding="utf-8-sig"))
+                    completed = report.get("episodes", 0)
+                except (OSError, ValueError, TypeError):
+                    completed = 0
+                st.caption(f"Gespeichertes Training: {completed} gelernte Episoden.")
+                _render_training_charts(selected, st, completed)
     training_results()
     if models:
         return models[0]
@@ -1226,34 +1229,37 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
 
     @st.fragment(run_every=5)
     def results():
-        selection = None
-        if model_file is not None:
-            try:
-                selection = _comparison_selection(st, model_file, optimization_state, global_weights)
-            except (OSError, ValueError, TypeError, RuntimeError) as error:
-                st.error(f"Die gespeicherten Steuerungen konnten nicht zugeordnet werden: {error}")
-        if selection is None:
-            st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
-        else:
-            _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
-                                   cpu_workers=cpu_workers, selection=selection)
-        selected_path = _saved_comparison_selection(model_file, st, pd, initial_report=report_path)
-        if selected_path is None:
-            automatic = st.session_state.get("control_comparison_auto_view_report")
-            automatic_factory = st.session_state.get("control_comparison_auto_view_factory")
-            if automatic and model_file is not None and automatic_factory == str(Path(model_file).resolve()):
-                candidate = Path(automatic)
-                if not candidate.exists():
-                    st.info("Für die gestartete Auswertung liegt noch keine Berichtsdatei vor.")
-        if selected_path is None:
-            return
-        if not selected_path.exists():
-            st.info("Die ausgewählte Auswertung ist nicht mehr vorhanden. Bitte erneut auswählen.")
-            return
-        if not _comparison_matches_factory(selected_path, model_file):
-            st.warning("Dieser Bericht gehört nicht zur ausgewählten Fabrikkonfiguration und wird hier nicht angezeigt.")
-            return
-        st.caption(f"Angezeigte Auswertung: {selected_path.parent.name}.")
-        _render_report(selected_path, st, pd)
+        with st.container(border=True):
+            st.header("5 · Steuerungsvergleich")
+            selection = None
+            if model_file is not None:
+                try:
+                    selection = _comparison_selection(st, model_file, optimization_state, global_weights)
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    st.error(f"Die gespeicherten Steuerungen konnten nicht zugeordnet werden: {error}")
+            if selection is None:
+                st.button("Vergleich starten", key="control_comparison_start", type="primary", disabled=True)
+            else:
+                _render_start_controls(st, model_file=model_file, optimization_state=optimization_state,
+                                       cpu_workers=cpu_workers, selection=selection)
+        with st.container(border=True):
+            selected_path = _saved_comparison_selection(model_file, st, pd, initial_report=report_path)
+            if selected_path is None:
+                automatic = st.session_state.get("control_comparison_auto_view_report")
+                automatic_factory = st.session_state.get("control_comparison_auto_view_factory")
+                if automatic and model_file is not None and automatic_factory == str(Path(model_file).resolve()):
+                    candidate = Path(automatic)
+                    if not candidate.exists():
+                        st.info("Für die gestartete Auswertung liegt noch keine Berichtsdatei vor.")
+            if selected_path is None:
+                return
+            if not selected_path.exists():
+                st.info("Die ausgewählte Auswertung ist nicht mehr vorhanden. Bitte erneut auswählen.")
+                return
+            if not _comparison_matches_factory(selected_path, model_file):
+                st.warning("Dieser Bericht gehört nicht zur ausgewählten Fabrikkonfiguration und wird hier nicht angezeigt.")
+                return
+            st.caption(f"Angezeigte Auswertung: {selected_path.parent.name}.")
+            _render_report(selected_path, st, pd)
 
     results()

@@ -4983,17 +4983,29 @@ Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisie
 - Die Workerzahl wird passend zum jeweiligen Rechner begrenzt, nicht pauschal auf `20`. Maßgeblich sind die logische CPU-Anzahl und gegebenenfalls die [technische Prozesspoolgrenze](#parallele-optimierung-mit-mehreren-cpu-prozessen). Mehr Worker benötigen mehr Arbeitsspeicher und garantieren keine entsprechende Beschleunigung.
 - Die Zahl zufälliger Gewichtssätze ist eine ganze Zahl ab `0`. Seeds sind ganze Zahlen von `0` bis `4294967295`. Die Liste der Optimierungs-Seeds darf nicht leer sein und keine doppelten Einträge enthalten. Die späteren Test-Seeds müssen davon getrennt bleiben.
 
-**Bei Schrittweite und Gewichten sind zwei verschiedene Grenzen gemeint:**
+Hier sind **zwei unterschiedliche Werte** gemeint:
 
-1. **Die Anfangsschrittweite `h`:** Das ist der Betrag, um den ein Gewicht bei einer Nachbarvariante geändert wird. Im Formular darf der Startwert von `h` zwischen `0.000001` und `1` liegen. Beim späteren Halbieren kann `h` auch kleiner als `0.000001` werden; die Eingabegrenze gilt nur für den Anfangswert.
-2. **Der Wert eines geänderten Gewichts:** Die Suche begrenzt jedes durch eine Nachbarvariante geänderte Gewicht auf `0.000001` bis `1`. Würde die Rechnung einen Wert außerhalb dieses Bereichs ergeben, wird stattdessen die entsprechende Grenze verwendet:
+- **Gewicht `w`:** bestimmt, wie wichtig ein Kriterium ist. Das geänderte Gewicht bleibt zwischen `0.000001` und `1`.
+- **Schrittweite `h`:** bestimmt nur, **um welchen Betrag** dieses Gewicht verändert wird.
 
-   ```text
-   Gewicht 0.9 + Schrittweite 0.4 =  1.3 → verwendet wird 1
-   Gewicht 0.1 − Schrittweite 0.4 = −0.3 → verwendet wird 0.000001
-   ```
+Beispiel:
 
-**Die Schrittweite und das Gewicht sind also nicht dasselbe:** Die Schrittweite bestimmt die Größe der Änderung. Die Gewichtsgrenzen bestimmen, welche Werte die so erzeugten Nachbargewichte annehmen dürfen. Diese Regeln ändern weder die Fabrikkonfiguration noch die Zahl der Worker.
+```text
+Gewicht:     w = 0.2
+Schrittweite h = 0.000001
+
+Nach Halbieren:
+h = 0.0000005
+
+Neues Gewicht:
+w + h = 0.2000005
+```
+
+Die **Schrittweite** ist jetzt kleiner als `0.000001`. Das **Gewicht** liegt trotzdem im erlaubten Bereich.
+
+Für die Eingabe der **Anfangsschrittweite** gilt ebenfalls mindestens `0.000001`. Erst während der Suche darf sie durch Halbieren kleiner werden.
+
+Kurz: **Das Gewicht bleibt begrenzt. Die Änderungen daran dürfen immer feiner werden.**
 
 ##### Beispiele zu Optimierungs-Seeds und Such-Seed
 

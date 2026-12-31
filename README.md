@@ -4988,7 +4988,21 @@ Beispiel mit Abbruchgrenze `4`, nachdem ein bester Satz gefunden wurde:
 
 Erst wenn tatsächlich ein besserer Gewichtssatz gefunden wird, beginnt dieser Zähler wieder bei `0`.
 
-**Schrittweite bei einem besseren Ergebnis:** Sobald erstmals ein bester Satz vorliegt oder ein kleinerer Kostenmittelwert gefunden wird, übernimmt die Suche diesen Satz und halbiert `h`. Der Zähler für das breitere Weitersuchen beginnt ebenfalls wieder bei `0`. Ein Gleichstand zählt nicht als Verbesserung. Bei der Formularvorgabe von nur **zwei maximalen Suchrunden** endet die Suche schon am Rundenziel, bevor die Grenze von vier erfolglosen Runden erreicht werden kann.
+**Wann wird die Schrittweite kleiner?**
+
+1. **Nach der ersten Suchrunde:** Der Gewichtssatz mit dem kleinsten Kostenmittelwert wird als bisher bester Satz gespeichert. Die Schrittweite wird halbiert, zum Beispiel von `0.4` auf `0.2`. Mit dieser kleineren Schrittweite werden die Nachbarvarianten der nächsten Runde erzeugt, falls noch eine Runde folgt.
+2. **Bei einer späteren Verbesserung:** Findet eine Runde einen Satz mit niedrigeren mittleren Kosten als der bisher beste Satz, wird dieser neue Satz übernommen. Die aktuelle Schrittweite wird erneut halbiert, zum Beispiel von `0.2` auf `0.1`.
+3. **In beiden Fällen beginnen die zwei Zähler wieder bei `0`:** der Zähler für das breitere Weitersuchen und der Zähler für den Abbruch. Beide zählen danach neue Runden ohne Verbesserung. Gleiche Kosten wie bisher zählen nicht als Verbesserung.
+
+**Was passiert bei der Vorgabe „Maximale Suchrunden = 2“?**
+
+```text
+Runde 1: Kandidaten prüfen, besten Satz speichern, h von 0.4 auf 0.2 halbieren.
+Runde 2: Nachbarvarianten mit h = 0.2 und zusätzliche Zufallssätze prüfen; gegebenenfalls den besten Satz ersetzen.
+Danach:  Suche beenden, weil die zwei erlaubten Runden durchgeführt wurden.
+```
+
+Nach der ersten Runde bleibt hier nur eine weitere Runde. Deshalb können weder zwei erfolglose Runden für die Schrittweitenrücksetzung noch vier erfolglose Runden für den vorzeitigen Abbruch zusammenkommen. **Diese Regeln können erst bei einem größeren Rundenziel greifen.** Die Einstellungen `2` für das breitere Weitersuchen und `4` für den Abbruch bedeuten also nicht, dass die Suche trotz des Rundenziels von zwei Runden weiterläuft.
 
 **Zulässige Eingaben:**
 

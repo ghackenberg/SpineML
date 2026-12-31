@@ -5274,22 +5274,51 @@ Abgeschlossene Trainings zeigen keinen Fortsetzen-Knopf. Bei einer inkompatiblen
 
    Das Werkzeug prüft diese Übereinstimmung automatisch anhand der gespeicherten Modelldaten.
 
-3. **Testfälle prüfen:** Bei mehreren Netzen wird die gemeinsame Schnittmenge ihrer gespeicherten `evaluation_seeds` verwendet. Die Oberfläche zeigt die Seeds und die Zahl der geplanten Läufe. Ohne gemeinsame Test-Seeds oder bei Überschneidungen mit Lern-, Referenz-, Such- oder Entwicklungs-Seeds bleibt der Start gesperrt. Das wird auch für jedes ausgewählte Heuristik-Ergebnis geprüft.
+3. **Gemeinsame Test-Seeds prüfen:** Jede ausgewählte Steuerung wird auf denselben Simulations-Seeds geprüft. Die Fabrikkonfiguration bleibt gleich; die Seeds bestimmen die Startwerte ihres Zufalls.
 
-   Beispiel mit zehn gemeinsamen Test-Seeds:
+   Bei einem Netz werden die Test-Seeds beim Training gespeichert. Sind mehrere Netze ausgewählt, verwendet die Oberfläche nur die Seeds, die **bei allen ausgewählten Netzen als Test-Seeds gespeichert sind**.
+
+   Beispiel:
 
    ```text
-   2 optimierte Heuristiken + 2 Netze → 10 × 4 = 40 Simulationen
-   Zusätzlich Standardheuristik      → 10 × 5 = 50 Simulationen
+   Gespeicherte Test-Seeds von Netz A: 91, 92, 93, 94
+   Gespeicherte Test-Seeds von Netz B:         93, 94, 95, 96
+
+   Gemeinsame Test-Seeds für den Vergleich: 93, 94
    ```
 
-4. **CPU-Worker einstellen:** Die ausgewählte Zufallssteuerung und die Heuristiken werden in einem CPU-Prozesspool ausgeführt. Die Workerzahl ist unabhängig von der Gewichtssuche einstellbar und wird passend zum Rechner begrenzt. Ein CUDA-Worker führt die teilnehmenden Netzläufe nacheinander aus.
+   Sind Standardheuristik, eine optimierte Heuristik und diese beiden Netze ausgewählt, entsteht folgender Vergleich:
 
-5. **„Vergleich starten“ anklicken:** Erst jetzt beginnen die neuen Salabim-Testläufe. Nicht ausgewählte Varianten werden nicht ausgeführt. Trainings- oder Suchergebnisse werden nicht als neue Testergebnisse übernommen. Fortschritt und Ergebnisse aktualisieren sich automatisch; ein Lauf zählt erst als erfasst, wenn sein Ergebnis vorliegt.
+   ```text
+   Standardheuristik:     ein Lauf mit Seed 93 und ein Lauf mit Seed 94
+   Optimierte Heuristik:  ein Lauf mit Seed 93 und ein Lauf mit Seed 94
+   Netz A:               ein Lauf mit Seed 93 und ein Lauf mit Seed 94
+   Netz B:               ein Lauf mit Seed 93 und ein Lauf mit Seed 94
 
-**Wie das Netz auswählt:** Es nimmt den erlaubten Kandidaten mit dem höchsten Logit und behält seine gespeicherte Wartemaske. Bei eingeschalteter Maske wird **Netz und Wartemaske zusammen** beurteilt. Bei einem ohne Maske trainierten Netz wird sie nicht nachträglich aktiviert. Stochastische Netzergebnisse gehören in einen eigenen Versuch.
+   4 Steuerungen × 2 gemeinsame Test-Seeds = 8 Simulationen
+   ```
 
-**Wenn kein Netz als Teilnehmer ausgewählt ist:** Ein passendes fertiges Netz kann trotzdem die gespeicherten Bewertungsbedingungen, Test-Seeds und Zeitgrenze für den Vergleich bereitstellen. Es wird dann nicht ausgeführt und es wird kein GPU-Worker gestartet. Fehlt ein solcher gespeicherter Kontext, bleibt der Start gesperrt. Beim Auswählen wird keine neue Kalibrierung gestartet.
+   **Die Testfälle bleiben von der Vorbereitung getrennt.** Keiner dieser Seeds darf bei einem teilnehmenden Netz bereits zum Lernen, für die Heuristikreferenzen oder für Entwicklungsprüfungen verwendet worden sein. Bei einer optimierten Heuristik dürfen ihre Such- und Referenz-Seeds nicht als Testfälle verwendet werden. Das Werkzeug prüft dies automatisch. Fehlen gemeinsame Test-Seeds oder gibt es eine solche Überschneidung, wird der Grund angezeigt und der Vergleich nicht gestartet.
+
+   Vor dem Start zeigt die Oberfläche die tatsächlich verwendeten Test-Seeds und die Gesamtzahl der Simulationen an.
+
+4. **Parallele CPU-Läufe einstellen:** Ein Worker ist ein eigener Prozess, der jeweils eine Simulation bearbeitet. Das Feld **„CPU-Worker im Steuerungsvergleich“** bestimmt, wie viele Läufe der Zufallssteuerung und der Heuristiken höchstens gleichzeitig ausgeführt werden.
+
+   Beispiel: Bei `4` CPU-Workern können bis zu vier dieser Läufe gleichzeitig laufen. Weitere Testfälle warten, bis ein Worker frei wird. Die Zahl der Testfälle bleibt unverändert. Die zulässige Workerzahl richtet sich nach dem Rechner; diese Einstellung ist unabhängig von der Workerzahl der Gewichtssuche.
+
+   **Die Netzläufe werden getrennt ausgeführt:** Ein zusätzlicher Prozess bearbeitet sie nacheinander. Die Fabrik wird auch dort mit Salabim auf der **CPU** simuliert; nur die Berechnungen des neuronalen Netzes laufen auf der **GPU**. Die eingestellte CPU-Workerzahl erhöht nicht die Zahl gleichzeitig ausgeführter Netzläufe.
+
+5. **Vergleich starten:** Erst der Knopf **„Vergleich starten“** beginnt die neuen Simulationsläufe. Auswählen und Einstellen allein starten keine Berechnung.
+
+   Ausgeführt werden nur die ausgewählten Steuerungen mit den angezeigten Test-Seeds. Dafür werden neue Simulationsergebnisse erzeugt. Die Ergebnisse aus dem vorherigen Training oder der Gewichtssuche ersetzen diese Testläufe nicht. Fortschritt und Ergebnistabellen aktualisieren sich automatisch; ein Lauf wird als erfasst gezählt, sobald sein Ergebnis gespeichert ist.
+
+**Wie entscheidet das fertige Netz im Vergleich?**
+
+Der Vergleich verwendet die gespeicherten Netzgewichte und die zugehörigen Regeln zur Aktionsauswahl. Er zieht keine zufällige Aktion aus den berechneten Wahrscheinlichkeiten. Diese Auswahl heißt **deterministisch**. Die Netzgewichte werden beim Vergleich nicht verändert.
+
+Für die Webnetze mit Wartemaske gilt: Unter den erlaubten Aktionen wird diejenige mit der **höchsten Wahrscheinlichkeit** gewählt. Ist eine andere gültige Aktion möglich, ist Warten nicht auswählbar. Ist nur Warten möglich, bleibt es erlaubt. Bei einem älteren Netz ohne diese Maske wird sie nicht nachträglich eingeschaltet; seine gespeicherten Auswahlregeln bleiben erhalten.
+
+**Wenn nur Zufallssteuerung und Heuristiken teilnehmen:** Ein passendes gespeichertes Netz kann die gemeinsamen Bewertungswerte, Test-Seeds und die Zeitgrenze liefern, ohne selbst mitzulaufen. Seine Steuerung wird dann nicht verwendet und es wird kein GPU-Worker gestartet. Fehlen passende gespeicherte Bewertungsdaten, bleibt der Start gesperrt. Die Oberfläche lädt diese Werte nur; sie startet dafür keine zusätzlichen Referenzläufe.
 
 ##### Gespeicherte Vergleichsergebnisse ansehen
 

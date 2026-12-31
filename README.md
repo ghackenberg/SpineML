@@ -210,8 +210,9 @@ und verteilt die bestehenden Bereiche auf vier Seiten:
 - **Seite 4:** **„6 · Simulation mit Visualisierung“** zum Beobachten einer ausgewählten Steuerung.
 
 Unten wechseln die Zurück-/Weiter-Pfeile die Seite; ein Zähler zeigt die aktuelle
-Seite. Von Seite 4 führt Weiter wieder zu Seite 1. Fabrikauswahl und Status bleiben
-auf allen Seiten sichtbar. Eingaben und laufende Rechenaufträge bleiben beim
+Seite. Von Seite 4 führt Weiter wieder zu Seite 1. Fabrikauswahl, Einleitung und
+Gesamtübersicht stehen nur auf Seite 1. Die ausgewählte Fabrik gilt auf allen
+vier Seiten. Eingaben und laufende Rechenaufträge bleiben beim
 Seitenwechsel erhalten; das Blättern startet keinen Auftrag.
 
 **Laufende Berechnungen stoppen:** Oben erscheint beim aktiven Auftrag ein roter
@@ -4876,6 +4877,8 @@ Nach dem [Start der Weboberfläche](#optimierung-mit-webinterface) wird zuerst d
 
 Die Oberfläche ist wie ein Buch auf **vier Seiten** aufgeteilt. Die Pfeile am unteren Seitenrand führen zur vorherigen oder nächsten Seite; von Seite 4 führt der Weiter-Pfeil wieder zu Seite 1. Die ausgewählte Fabrik, die Einstellungen und laufende Berechnungen bleiben beim Seitenwechsel erhalten.
 
+**Die Fabrik wird nur auf Seite 1 ausgewählt oder gewechselt.** Auch Einleitung, Fabrikbeschreibung und Gesamtübersicht werden nur dort gezeigt. Die Seiten 2 bis 4 verwenden dieselbe Auswahl, ohne diesen Block zu wiederholen. Für einen Fabrikwechsel führt die Navigation zurück zu Seite 1; während einer laufenden Berechnung bleibt der Wechsel gesperrt.
+
 #### Seite 1: Heuristik optimieren und Ergebnisse ansehen
 
 Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neuen Gewichtssuche festgelegt. Sie sind auf die Register **„Grundeinstellungen“**, **„Suchverfahren“** und **„Seeds“** verteilt.
@@ -4952,11 +4955,11 @@ Am Ende erscheinen die gemessenen Kennzahlen dieses Laufs. Unter **„Gespeicher
 
 #### Starten, stoppen und gespeicherte Ergebnisse aufrufen
 
-Die gemeinsame Statuszeile bleibt auf allen vier Seiten sichtbar. Fortschritt und Ergebnisse laufender Berechnungen aktualisieren sich automatisch.
+Die Gesamtübersicht zum Zustand von Heuristik, Netzen, Vergleich und Visualisierung steht auf Seite 1. Auf den Folgeseiten werden nur die Stoppknöpfe und notwendigen Hinweise zu aktiven oder ungeklärten Aufträgen eingeblendet. Die Hintergrundprüfung der Startsperren bleibt auf allen Seiten aktiv. Fortschritt und Ergebnisse laufender Berechnungen aktualisieren sich automatisch.
 
 - **Berechnungen starten nur über die Startknöpfe.** Fabrikauswahl, Eingaben, Seitenwechsel, Ergebnisauswahl und automatische Anzeigeaktualisierungen starten nichts.
 - **Es läuft nur eine rechenintensive Aufgabe gleichzeitig:** Gewichtssuche, Netztraining, Vergleich oder visualisierte Simulation. Währenddessen sind konkurrierende Starts und die Fabrikauswahl gesperrt. Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden.
-- **Stoppen ist auf jeder Seite möglich.** Die gemeinsame Statuszeile zeigt den passenden Knopf: **„Heuristik stoppen“**, **„Training stoppen“**, **„Vergleich stoppen“** oder **„Simulation stoppen“**. Eine neue Berechnung ist erst möglich, wenn die vorherigen Prozesse nachweislich beendet sind.
+- **Stoppen ist auf jeder Seite möglich.** Bei einer laufenden Berechnung erscheint der passende Knopf: **„Heuristik stoppen“**, **„Training stoppen“**, **„Vergleich stoppen“** oder **„Simulation stoppen“**. Eine neue Berechnung ist erst möglich, wenn die vorherigen Prozesse nachweislich beendet sind.
 - **Fortsetzen ist nur für geeignete Zwischenstände vorgesehen.** Abgeschlossene Ergebnisse benötigen keinen Fortsetzen-Knopf. Die Bezeichnung „Zwischenstand“ allein garantiert keine Fortsetzung: Fehlt eine Sicherung oder wurden Fabrik, Simulation oder Bewertung unvereinbar geändert, nennt die Oberfläche den Grund.
 - **Ergebnisse bleiben gespeichert.** Nach einem erneuten Webstart stehen die gespeicherten Läufe der ausgewählten Fabrik wieder in den Ergebnistabellen. Ein Häkchen zeigt die zugehörigen Daten; das Entfernen des Häkchens blendet sie nur aus und löscht keine Dateien.
 - **Das Schließen der verwalteten Websitzung beendet laufende Berechnungen.** Nach dem Schließen des letzten zugehörigen Browser-Tabs stoppt der Webstarter nach etwa acht Sekunden den Server und seine Aufträge. Auch `Strg+C` im Starter-Terminal beendet die Sitzung. Vollständig gespeicherte Ergebnisse und Sicherungen bleiben erhalten.
@@ -4999,7 +5002,7 @@ Die gemeinsame Statuszeile bleibt auf allen vier Seiten sichtbar. Fortschritt un
 
    Die Test-Seeds werden während des Trainings noch nicht geprüft. Ihre Läufe starten später mit **„Vergleich starten“**. Eine Entwicklungsprüfung ersetzt diesen Endvergleich nicht.
 
-5. **Stoppen oder fortsetzen:** Oben in der gemeinsamen Statuszeile steht **„Training stoppen“**. Der Knopf beendet den eigenen Trainingsprozess mit seinen Workern. Die letzte vollständig gespeicherte Lernphase bleibt erhalten; noch nicht gesicherte Arbeit wird beim Fortsetzen wiederholt. Direkt bei der per Häkchen ausgewählten Tabellenzeile eines unvollständigen, fortsetzbaren Trainings steht **„Training fortsetzen“**; bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Fortsetzen übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand.
+5. **Stoppen oder fortsetzen:** Bei einem laufenden Training ist **„Training stoppen“** auf jeder Seite erreichbar. Der Knopf beendet den eigenen Trainingsprozess mit seinen Workern. Die letzte vollständig gespeicherte Lernphase bleibt erhalten; noch nicht gesicherte Arbeit wird beim Fortsetzen wiederholt. Direkt bei der per Häkchen ausgewählten Tabellenzeile eines unvollständigen, fortsetzbaren Trainings steht **„Training fortsetzen“**; bei einem abgeschlossenen Training wird dieser Knopf nicht angezeigt. Fortsetzen übernimmt gespeicherte Gewichte, Optimierer, Lernbaseline, Einstellungen und Episodenstand.
 
    **Noch keine Sicherung vorhanden:** Ein vor der ersten Lernphase gescheiterter Lauf mit `0` gesicherten Episoden kann nicht an einem Lernstand weiterlernen. Dafür gibt es **„Training erneut starten“**: Die gespeicherten Lernparameter werden für einen neuen unabhängigen Lauf mit der aktuellen Produktionsbewertung übernommen. Der alte Ordner bleibt erhalten. Das ist kein Fortsetzen bereits gelernter Episoden.
 

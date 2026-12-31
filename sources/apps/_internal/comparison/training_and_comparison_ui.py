@@ -932,7 +932,7 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
 
     root = SOURCES_DIRECTORY.parent
     if model_file is None:
-        st.info("Zuerst oben eine Fabrikkonfiguration auswählen.")
+        st.info("Zuerst auf Seite 1 eine Fabrikkonfiguration auswählen.")
         return None
     try:
         jobs = comparison_controller.running_evaluations(project_root=root)

@@ -112,7 +112,7 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
             st.session_state[view_key] = job["directory"]
             st.rerun()
     if locked:
-        st.info("Der Start ist gesperrt, solange oben in der Statuszeile ein Auftrag als aktiv oder ungeklärt angezeigt wird.")
+        st.info("Der Start ist gesperrt, solange ein Auftrag läuft oder sein Prozessstatus ungeklärt ist.")
     if view_key not in st.session_state:
         st.session_state[view_key] = _last_visualization(model_file, root)
         for job in active:

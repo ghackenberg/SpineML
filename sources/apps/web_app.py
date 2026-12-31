@@ -918,13 +918,14 @@ def _streamlit_app():
     from apps._internal.visualization import visual_simulation_jobs as visualization_controller
 
     st.set_page_config(page_title="SpineML · Werkzeug für Fabriksteuerungen", layout="wide")
-    st.title("SpineML · Werkzeug für Fabriksteuerungen")
-    st.caption("Steuerungen entwickeln · Heuristiken optimieren · Netze trainieren · Ergebnisse vergleichen")
     page = current_book_page(st)
     restore_page_inputs(st, page)
+    if page == 1:
+        st.title("SpineML · Werkzeug für Fabriksteuerungen")
+        st.caption("Steuerungen entwickeln · Heuristiken optimieren · Netze trainieren · Ergebnisse vergleichen")
     page_titles = {1: "Heuristikoptimierung", 2: "Neuronale Netze", 3: "Steuerungsvergleich", 4: "Simulation mit Visualisierung"}
     st.caption(f"Seite {page} von 4 · {page_titles[page]}")
-    if os.environ.get("SPINEML_WEB_SESSION_ID"):
+    if page == 1 and os.environ.get("SPINEML_WEB_SESSION_ID"):
         st.caption("Verwaltete Sitzung: Schließen des letzten SpineML-Tabs beendet nach etwa 8 Sekunden "
                    "auch laufende Optimierungen, Trainings, Vergleiche und Visualisierungen. Gespeicherte Dateien bleiben erhalten.")
     root = SOURCES_DIRECTORY.parent
@@ -983,14 +984,22 @@ def _streamlit_app():
                 default_factory = path
                 break
         st.session_state["selected_factory"] = default_factory
-    def example_label(path):
-        return example_by_path[path]["label"]
+    # Dauerhafte Auswahl getrennt vom Widget speichern, das nur auf Seite 1 steht.
+    selected_model_path = st.session_state["selected_factory"]
+    st.session_state["selected_factory"] = selected_model_path
+    if page == 1:
+        def select_factory():
+            selected = st.session_state.get("factory_picker")
+            if selected in example_by_path:
+                st.session_state["selected_factory"] = selected
 
-    selected_model_path = st.selectbox(
-        "Fabrikkonfiguration auswählen", options=example_paths, index=None,
-        format_func=example_label, key="selected_factory",
-        disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy,
-    )
+        st.session_state["factory_picker"] = selected_model_path
+        st.selectbox(
+            "Fabrikkonfiguration auswählen", options=example_paths, index=None,
+            format_func=lambda path: example_by_path[path]["label"], key="factory_picker",
+            on_change=select_factory,
+            disabled=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy,
+        )
     from SpineML.SimulationExecution.FactoryIdentity import model_file_hashes
 
     identity = str(selected_model_path) + ":" + sorted(model_file_hashes(selected_model_path))[0]
@@ -1007,7 +1016,7 @@ def _streamlit_app():
     if optimization_busy and not state.get("running"):
         optimization_view = dict(state, running=True)
     description = example_by_path[selected_model_path].get("description")
-    if description:
+    if page == 1 and description:
         st.caption(description)
 
     rendered_busy = (bool(state.get("running") or optimization_busy), training_busy, comparison_busy, visualization_busy)
@@ -1032,22 +1041,26 @@ def _streamlit_app():
         current_busy = (optimizing, bool(active_training), bool(active_comparison), bool(active_visualization))
         if current_busy != rendered_busy or (previous_status is not None and previous_status != snapshot):
             st.rerun()
-        first, second, third, fourth = st.columns(4)
-        heuristic_status = "Bereit" if heuristic_ready else "Noch offen"
-        if optimizing:
-            heuristic_status = "Läuft"
-        first.metric("Heuristikoptimierung", heuristic_status)
-        network_status = f"{len(nets)} fertig" if nets else "Noch offen"
-        if active_training:
-            network_status = "Training aktiv / Status prüfen"
-        second.metric("Neuronale Netze", network_status)
-        comparison_status = "Auswahl möglich" if nets else "Bewertungskontext fehlt"
-        if optimizing or active_training or active_visualization:
-            comparison_status = "Gesperrt"
-        if active_comparison:
-            comparison_status = "Aktiv / Status prüfen"
-        third.metric("Steuerungsvergleich", comparison_status)
-        fourth.metric("Visualisierung", "Aktiv / Status prüfen" if active_visualization else "Auswahl möglich")
+        if page == 1:
+            first, second, third, fourth = st.columns(4)
+            heuristic_status = "Bereit" if heuristic_ready else "Noch offen"
+            if optimizing:
+                heuristic_status = "Läuft"
+            first.metric("Heuristikoptimierung", heuristic_status)
+            network_status = f"{len(nets)} fertig" if nets else "Noch offen"
+            if active_training:
+                network_status = "Training aktiv / Status prüfen"
+            second.metric("Neuronale Netze", network_status)
+            comparison_status = "Auswahl möglich" if nets else "Bewertungskontext fehlt"
+            if optimizing or active_training or active_visualization:
+                comparison_status = "Gesperrt"
+            if active_comparison:
+                comparison_status = "Aktiv / Status prüfen"
+            third.metric("Steuerungsvergleich", comparison_status)
+            fourth.metric("Visualisierung", "Aktiv / Status prüfen" if active_visualization else "Auswahl möglich")
+        else:
+            # Auf den Folgeseiten nur laufende Aufträge und ihre Stoppknöpfe zeigen.
+            first = second = third = fourth = st
         if active_optimization:
             job = active_optimization[0]
             if first.button("Heuristik stoppen", type="primary", key="stop_active_optimization",
@@ -1105,6 +1118,8 @@ def _streamlit_app():
                 fourth.caption("Simulation wird gestoppt.")
             elif not job.get("can_stop"):
                 fourth.warning("Prozessstatus ungeklärt. Weitere Starts bleiben gesperrt.")
+        if page != 1:
+            return
         if optimizing:
             next_step = "Gewichtssuche auf Seite 1 verfolgen. Die übrigen Starts bleiben gesperrt."
         elif active_training:

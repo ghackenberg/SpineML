@@ -5278,12 +5278,6 @@ Netzläufe                      → ein zusätzlicher Prozess, nacheinander
 
 Die Workerzahl ändert die Parallelität, nicht die Zahl der Testfälle. Trainings- und Suchergebnisse ersetzen keine neuen Vergleichsläufe.
 
-**Netzauswahl:** Der Vergleich übernimmt die gespeicherten Auswahlregeln ohne zufälliges Ziehen einer Aktion. Bei Webnetzen mit Wartemaske wird die erlaubte Aktion mit der höchsten Wahrscheinlichkeit gewählt. Warten ist nur erlaubt, wenn keine andere gültige Aktion möglich ist. Ältere Netze behalten ihre gespeicherten Regeln.
-
-**Derzeitige Einschränkung ohne teilnehmendes Netz:** Das Werkzeug benötigt gemeinsame Bewertungswerte und eine Zeitgrenze. Diese Angaben werden momentan aus den Begleitdaten eines passenden gespeicherten Netzes geladen – auch wenn nur Heuristiken oder Zufallssteuerung verglichen werden. Das Netz läuft dabei nicht mit; ein GPU-Worker wird dafür nicht gestartet. Ohne passende Daten bleibt der Start gesperrt.
-
-Fachlich ist dafür kein Netz notwendig. Eine unabhängig vom Netz gespeicherte Vergleichsgrundlage wäre eine mögliche Weiterentwicklung; sie ist bislang nicht umgesetzt.
-
 ##### Gespeicherte Vergleichsergebnisse ansehen
 
 - **Häkchen setzen:** Bericht, Tabellen und Graphen anzeigen; keine Simulation starten.

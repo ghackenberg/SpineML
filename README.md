@@ -5172,13 +5172,12 @@ Die folgenden Tabellen enthalten die **änderbaren Einstellungen** des Webtraini
 
 **Sichern und Prüfen sind verschiedene Vorgänge:** Eine Sicherung bewahrt den Lernstand zum Fortsetzen. Eine Entwicklungsprüfung führt zusätzliche Simulationen aus, um die Leistung des aktuellen Netzes zu messen.
 
-**Register „Belohnung und Grenzen“**
+**Register „Belohnung“**
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
 | Zuschlag für den unfertigen Jobanteil | `20` | Trainingskosten-Zuschlag multipliziert mit `unfertige Jobs / alle Jobs`. |
 | Zuschlag bei Simulationszeitlimit | `30` | Zusätzliche Trainingskosten, wenn die Episode wegen ihrer Simulationszeitgrenze abgebrochen wird. |
-| Zeitreserve gegenüber der Heuristik | `2` | Der längste vollständige Heuristik-Referenzlauf wird mit diesem Faktor multipliziert, um die Simulationszeitgrenze zu bestimmen. Gemeint sind Fabrikstunden, nicht reale PC-Sekunden. |
 
 Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 3 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
 

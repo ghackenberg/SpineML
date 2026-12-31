@@ -155,7 +155,7 @@ def _new_training_form(model_file, st, defaults, blocked):
     # Unlike a form, ordinary inputs send edits before navigation can hide them.
     # The explicit start button below remains the only training trigger.
     with st.container():
-        basic, learning, reward, seeds = st.tabs(["Grundeinstellungen", "Lernen", "Belohnung und Grenzen", "Seeds"])
+        basic, learning, reward, seeds = st.tabs(["Grundeinstellungen", "Lernen", "Belohnung", "Seeds"])
         with basic:
             name = st.text_input("Name des neuen Modells", value=initial_value("name", Path(model_file).stem + "_mc"), key=prefix + "name", disabled=blocked)
             first, second = st.columns(2)
@@ -176,7 +176,6 @@ def _new_training_form(model_file, st, defaults, blocked):
             settings["unfinished_job_weight"] = first.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=initial_value("unfinished_job_weight", float(defaults["unfinished_job_weight"])), step=1.0, key=prefix + "unfinished_job_weight", disabled=blocked)
             settings["time_limit_penalty"] = second.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=initial_value("time_limit_penalty", float(defaults["time_limit_penalty"])), step=1.0, key=prefix + "time_limit_penalty", disabled=blocked)
             st.caption("Trainingskosten = Produktionskosten + Zuschlag × unfertiger Jobanteil + Zeitlimit-Zuschlag (nur bei Abbruch). Reward = 1 / (1 + Trainingskosten).")
-            settings["limit_safety_factor"] = st.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=initial_value("limit_safety_factor", float(defaults["limit_safety_factor"])), step=0.25, help="Die längste vollständige Referenzsimulation wird mit diesem Faktor multipliziert.", key=prefix + "limit_safety_factor", disabled=blocked)
         with seeds:
             settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=initial_value("seed", int(defaults["seed"])), key=prefix + "seed", disabled=blocked)
             seed_text = {}

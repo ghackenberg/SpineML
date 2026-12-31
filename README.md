@@ -5222,7 +5222,7 @@ Noch zu lernen:        962 Episoden
 
 Es werden also nicht weitere 1.000 Episoden angehängt. Eine beim Abbruch noch nicht vollständig gelernte und gesicherte Sammlung wird erneut gesammelt; die laufende Fabriksimulation selbst wird nicht eingefroren.
 
-**Noch keine gültige Sicherung vorhanden:** Ein vor der ersten gesicherten Lernphase gescheiterter Lauf kann nicht fortgesetzt werden. **„Training erneut starten“** legt stattdessen einen neuen unabhängigen Lauf mit den gespeicherten Lernparametern und der aktuellen Produktionsbewertung an. Der alte Ordner bleibt erhalten.
+**Noch keine gültige Sicherung vorhanden:** Wurde noch keine Episode gelernt und keine Netzsicherung angelegt, beginnt **„Training erneut starten“** die Vorbereitung mit den gespeicherten Lernparametern und der aktuellen Produktionsbewertung erneut. Dabei bleiben derselbe Auftrag, derselbe Modellordner und dieselbe Tabellenzeile erhalten; nur die Versuchsnummer steigt. Das ist keine Fortsetzung eines gesicherten Lernstands: Die noch nicht abgeschlossene Vorbereitung wird neu berechnet. Vorhandene Vorbereitungsdateien bleiben im Auftragsordner unter `preparation_attempts` archiviert. Bereits gelernte Netze werden nicht überschrieben; sie benötigen eine passende Trainingssicherung zum Fortsetzen.
 
 Abgeschlossene Trainings zeigen keinen Fortsetzen-Knopf. Bei einer inkompatiblen Sicherung oder einem ungeklärten Prozessstatus nennt die Oberfläche den Grund der Sperre. Netzdateien und ihre Aufgaben werden unter [Gespeicherte Dateien](#abschluss-und-gespeicherte-dateien) erklärt.
 

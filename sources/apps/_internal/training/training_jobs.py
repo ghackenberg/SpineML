@@ -490,6 +490,7 @@ def read_training_job(directory):
     result = {**metadata, "directory": str(directory), "output_dir": str(output),
               "model_file": plan["model_file"], "total_episodes": target, "episodes": episodes,
               "episodes_safe": episodes, "settings": _plan_settings(plan),
+              "global_weights": plan.get("global_weights"),
               "model_name": plan.get("model_name") or output.name,
               "episodes_logged": episode.get("episode", 0),
               "collections": saved["collections"],
@@ -767,6 +768,9 @@ def _restart_settings(plan, job):
     if job.get("status") == "finished" or job.get("episodes", 0) != 0:
         raise ValueError("Ein vorhandener Lernstand wird nicht durch einen Neustart ersetzt.")
     output = Path(plan["output_dir"])
+    if output.exists() and (not output.is_dir() or output.is_symlink()
+                            or getattr(output.lstat(), "st_file_attributes", 0) & 0x400):
+        raise ValueError("Der Modellordner muss ein unverlinkter Ordner dieses Trainings sein.")
     # A killed atomic writer can leave a hidden temporary .pt file. It is not a
     # committed checkpoint and must not turn a never-started run into a resume.
     if output.is_dir() and any(path.stat().st_size for path in output.glob("*.pt")
@@ -805,22 +809,46 @@ def training_resume_status(value, *, project_root=None):
         else:
             result.update(can_restart=True,
                 reason="Es wurde noch keine Episode gelernt und keine Netzsicherung angelegt.",
-                restart_reason="Die Vorbereitung kann mit den gespeicherten Lernparametern und der aktuellen Bewertung in einem neuen Lauf erneut gestartet werden. Der alte Lauf bleibt erhalten.")
+                restart_reason="Die Vorbereitung wird mit den gespeicherten Lernparametern im selben Auftrag erneut gestartet. Es entsteht keine zusätzliche Tabellenzeile; ein Lernstand wird dabei nicht vorgetäuscht.")
     except (OSError, ValueError, TypeError, RuntimeError, KeyError) as error:
         result["reason"] = str(error)
     return result
 
 
 def restart_training(value, *, project_root=None):
-    """Startet eine fehlgeschlagene Vorbereitung neu, ohne alte Dateien zu ändern."""
+    """Wiederholt eine unvollständige Vorbereitung im selben Trainingsauftrag."""
     root = Path(project_root or PROJECT_ROOT).resolve()
     directory, plan, _ = _selected_training_job(value, root)
-    job = read_training_job(directory)
-    settings = _restart_settings(plan, job)
-    name = str(plan.get("model_name") or Path(plan["output_dir"]).name)
-    return start_training(plan["model_file"], project_root=root, settings=settings,
-                          model_name=(name[:73] + "_erneut"),
-                          allow_retraining=True)
+    with _helpers()._start_lock(root):
+        job = read_training_job(directory)
+        settings = _restart_settings(plan, job)
+        _assert_no_active_jobs(root)
+        current = build_training_plan(plan["model_file"], project_root=root,
+                                     python_executable=plan.get("python_executable"), settings=settings)
+        current.update(output_dir=plan["output_dir"], model_name=plan.get("model_name") or Path(plan["output_dir"]).name)
+        _archive_training_preparation(directory, plan, job)
+        return _launch_training_attempt(directory, current, job)
+
+
+def _archive_training_preparation(directory, plan, job):
+    """Bewahrt ungesicherte Vorbereitungsdateien auf, statt sie zu überschreiben."""
+    from apps._internal.training.training_checkpoints import training_run_lock
+
+    output = Path(plan["output_dir"])
+    with training_run_lock(output):
+        _restart_settings(plan, job)
+        files = [path for path in output.iterdir() if path.name != ".training.lock"]
+        if not files:
+            return
+        if any(path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 0x400 for path in files):
+            raise ValueError("Vorbereitungsdateien dürfen keine Verknüpfungen enthalten.")
+        archives = directory / "preparation_attempts"
+        if archives.exists() and (archives.is_symlink() or getattr(archives.lstat(), "st_file_attributes", 0) & 0x400):
+            raise ValueError("Der Sicherungsordner darf keine Verknüpfung sein.")
+        archive = archives / (str(job.get("attempt", 1)) + "_" + uuid4().hex[:8])
+        archive.mkdir(parents=True, exist_ok=False)
+        for path in files:
+            path.rename(archive / path.name)
 
 
 def resume_training(directory, *, project_root=None):
@@ -836,24 +864,30 @@ def resume_training(directory, *, project_root=None):
         _assert_no_active_jobs(root)
         _check_inputs(plan)
         _resume_manifest(plan)
-        stop_file = directory / "stop_requested.json"
-        if stop_file.is_file():
-            stop_file.unlink()
-        plan.update(resume=True, stop_request_file=str(stop_file))
-        metadata = _read_json(directory / "execution.json")
-        for name in ("error", "cleanup_error", "stop_mode", "stop_requested_at_utc", "stopped_at_utc",
-                     "stopped_by_user", "restartable", "can_restart", "resume_error"):
-            metadata.pop(name, None)
-        metadata.update(status="starting", finished_at_utc=None, returncode=None,
-                        cleanup_confirmed=False, stop_protocol_version=1,
-                        supervisor_pid=None, supervisor_created_at_utc=None,
-                        trainer_pid=None, trainer_created_at_utc=None,
-                        attempt=metadata.get("attempt", 1) + 1,
-                        attempt_started_at_utc=datetime.now(timezone.utc).isoformat(),
-                        elapsed_seconds_before_attempt=job.get("elapsed_seconds", 0.0),
-                        web_session_id=os.environ.get("SPINEML_WEB_SESSION_ID"),
-                        episodes=job["episodes"], command=_command(plan))
-        return _launch_owner(plan, directory, metadata)
+        plan["resume"] = True
+        return _launch_training_attempt(directory, plan, job)
+
+
+def _launch_training_attempt(directory, plan, job):
+    """Aktualisiert den letzten Stand, ohne Auftrag oder Modellordner zu wechseln."""
+    stop_file = directory / "stop_requested.json"
+    if stop_file.is_file():
+        stop_file.unlink()
+    plan["stop_request_file"] = str(stop_file)
+    metadata = _read_json(directory / "execution.json")
+    for name in ("error", "cleanup_error", "stop_mode", "stop_requested_at_utc", "stopped_at_utc",
+                 "stopped_by_user", "restartable", "can_restart", "resume_error", "inputs_unchanged"):
+        metadata.pop(name, None)
+    metadata.update(status="starting", finished_at_utc=None, returncode=None,
+                    cleanup_confirmed=False, stop_protocol_version=1,
+                    supervisor_pid=None, supervisor_created_at_utc=None,
+                    trainer_pid=None, trainer_created_at_utc=None,
+                    attempt=metadata.get("attempt", 1) + 1,
+                    attempt_started_at_utc=datetime.now(timezone.utc).isoformat(),
+                    elapsed_seconds_before_attempt=job.get("elapsed_seconds", 0.0),
+                    web_session_id=os.environ.get("SPINEML_WEB_SESSION_ID"),
+                    episodes=job["episodes"], command=_command(plan))
+    return _launch_owner(plan, directory, metadata)
 
 
 def _record_training_stopped(metadata, plan, directory):
@@ -872,7 +906,8 @@ def _record_training_stopped(metadata, plan, directory):
 
 
 def _supervise(directory):
-    """Own the trainer; a viewer window may close without terminating this owner."""
+    """Verwaltet den unsichtbaren Trainer und bestätigt sein Prozessende."""
+    from apps._internal.training.training_checkpoints import has_run_data
     helper = _helpers()
     directory = Path(directory).resolve()
     metadata = _read_json(directory / "execution.json")
@@ -893,7 +928,7 @@ def _supervise(directory):
         output = Path(plan["output_dir"])
         if plan.get("resume"):
             _resume_manifest(plan)
-        elif output.exists() and (not output.is_dir() or any(output.iterdir())):
+        elif output.exists() and (not output.is_dir() or has_run_data(output)):
             raise ValueError("Der neue Trainingsordner muss fehlen oder leer sein.")
         elif plan.get("global_weights") is not None and _current_global_weights(root) != plan["global_weights"]:
             raise ValueError("Die globalen Bewertungsgewichte wurden seit dem Trainingsstart verändert.")

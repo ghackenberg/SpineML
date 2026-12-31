@@ -385,17 +385,81 @@ def _training_result_row(output_dir, job):
             "Laufzeit (min)": minutes}
 
 
+def _training_result_history(history):
+    """Fasst nur ausdrücklich verknüpfte, ungelernte Alt-Versuche zusammen."""
+    def absolute_path(value):
+        if not isinstance(value, (str, Path)) or not str(value):
+            return None
+        try:
+            path = Path(value)
+            return path.resolve() if path.is_absolute() else None
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    by_directory = {}
+    for output, job in history.items():
+        if not isinstance(job, dict):
+            continue
+        directory = absolute_path(job.get("directory"))
+        if directory is not None:
+            by_directory.setdefault(directory, []).append((output, job))
+
+    successors = {}
+    for output, job in history.items():
+        if not isinstance(job, dict):
+            continue
+        predecessor = absolute_path(job.get("restarted_from"))
+        matches = by_directory.get(predecessor, [])
+        if len(matches) != 1:
+            continue
+        previous_output, previous = matches[0]
+        episodes = previous.get("episodes_safe", previous.get("episodes"))
+        digest = job.get("model_sha256")
+        settings, weights = job.get("settings"), job.get("global_weights")
+        if (previous_output == output or type(episodes) is not int or episodes != 0
+                or previous.get("blocks_start")
+                or previous.get("status") not in ("failed", "paused", "interrupted")
+                or previous.get("execution_status") == "finished"
+                or previous.get("resumable") or previous.get("checkpoint_file")
+                or not isinstance(digest, str) or not digest
+                or previous.get("model_sha256") != digest
+                or absolute_path(job.get("model_file")) is None
+                or absolute_path(job.get("model_file")) != absolute_path(previous.get("model_file"))
+                or not isinstance(settings, dict) or not settings or previous.get("settings") != settings
+                or not isinstance(weights, dict) or not weights or previous.get("global_weights") != weights):
+            continue
+        successors.setdefault(previous_output, []).append(output)
+
+    # Mehrdeutige oder zyklische Verknüpfungen bleiben vollständig sichtbar.
+    redirects = {path: values[0] for path, values in successors.items() if len(values) == 1}
+    aliases = {}
+    for original in redirects:
+        current, visited = original, set()
+        while current in redirects:
+            if current in visited:
+                break
+            visited.add(current)
+            current = redirects[current]
+        else:
+            aliases[original] = current
+    return {path: job for path, job in history.items() if path not in aliases}, aliases
+
+
 def _training_result_selection(st, model_file, history):
     """Nur eine angehakte Tabellenzeile öffnet die Trainingsdetails."""
     import pandas as pd
 
+    history, aliases = _training_result_history(history)
     factory = str(Path(model_file).resolve())
     view_key = "training_results_view_" + hashlib.sha256(factory.encode("utf-8")).hexdigest()[:16]
     view = dict(st.session_state.get(view_key) or {})
     pending_key = "training_results_selection_" + factory
     if pending_key in st.session_state:
         pending = st.session_state.pop(pending_key)
+        pending = aliases.get(pending, pending)
         view = {"path": pending if pending in history else None, "generation": view.get("generation", 0) + 1}
+    elif view.get("path") in aliases:
+        view = {"path": aliases[view["path"]], "generation": view.get("generation", 0) + 1}
     paths = list(history)
     if not paths:
         view["path"] = None

@@ -155,7 +155,7 @@ def _new_training_form(model_file, st, defaults, blocked):
     # Unlike a form, ordinary inputs send edits before navigation can hide them.
     # The explicit start button below remains the only training trigger.
     with st.container():
-        basic, learning, reward, seeds = st.tabs(["Grundeinstellungen", "Lernen und Netz", "Belohnung und Grenzen", "Seeds"])
+        basic, learning, reward, seeds = st.tabs(["Grundeinstellungen", "Lernen", "Belohnung und Grenzen", "Seeds"])
         with basic:
             name = st.text_input("Name des neuen Modells", value=initial_value("name", Path(model_file).stem + "_mc"), key=prefix + "name", disabled=blocked)
             first, second = st.columns(2)
@@ -168,12 +168,7 @@ def _new_training_form(model_file, st, defaults, blocked):
             settings["batch_size"] = second.number_input("Minibatchgröße", min_value=1, value=initial_value("batch_size", int(defaults["batch_size"])), help="Entscheidungseinträge pro Gewichtsupdate, nicht Episoden.", key=prefix + "batch_size", disabled=blocked)
             settings["episodes_per_update"] = first.number_input("Episoden pro Lernphase", min_value=1, value=initial_value("episodes_per_update", int(defaults["episodes_per_update"])), key=prefix + "episodes_per_update", disabled=blocked)
             settings["gamma"] = second.number_input("Gamma", min_value=0.0, max_value=1.0, value=initial_value("gamma", float(defaults["gamma"])), step=0.01, help="1 wertet spätere Belohnungen nicht ab; kleinere Werte schwächen ihren Einfluss pro Entscheidungsschritt.", key=prefix + "gamma", disabled=blocked)
-            baseline_modes = ["past-total-return", "none", "past-episode-mean"]
-            baseline_index = None if prefix + "baseline_mode" in st.session_state else baseline_modes.index(defaults["baseline_mode"])
-            settings["baseline_mode"] = st.selectbox("Lernbaseline", baseline_modes, index=baseline_index, help="Vergleichswert für das Lernsignal. past-total-return verwendet frühere Episodenreturns; none schaltet die Baseline aus.", key=prefix + "baseline_mode", disabled=blocked)
             first, second = st.columns(2)
-            settings["embedding_dim"] = first.number_input("Merkmale je Tabellenzeile", min_value=1, value=initial_value("embedding_dim", int(defaults["embedding_dim"])), key=prefix + "embedding_dim", disabled=blocked)
-            settings["hidden_dim"] = second.number_input("Größe des Bewertungsnetzes", min_value=1, value=initial_value("hidden_dim", int(defaults["hidden_dim"])), key=prefix + "hidden_dim", disabled=blocked)
             settings["development_every"] = first.number_input("Entwicklungsprüfung alle N Episoden", min_value=1, value=initial_value("development_every", int(defaults["development_every"])), key=prefix + "development_every", disabled=blocked)
             settings["checkpoint_every"] = second.number_input("Trainingsstand alle N Lernphasen sichern", min_value=1, value=initial_value("checkpoint_every", int(defaults["checkpoint_every"])), key=prefix + "checkpoint_every", disabled=blocked)
         with reward:
@@ -181,7 +176,6 @@ def _new_training_form(model_file, st, defaults, blocked):
             settings["unfinished_job_weight"] = first.number_input("Zuschlag für den unfertigen Jobanteil", min_value=0.0, value=initial_value("unfinished_job_weight", float(defaults["unfinished_job_weight"])), step=1.0, key=prefix + "unfinished_job_weight", disabled=blocked)
             settings["time_limit_penalty"] = second.number_input("Zuschlag bei Simulationszeitlimit", min_value=0.0, value=initial_value("time_limit_penalty", float(defaults["time_limit_penalty"])), step=1.0, key=prefix + "time_limit_penalty", disabled=blocked)
             st.caption("Trainingskosten = Produktionskosten + Zuschlag × unfertiger Jobanteil + Zeitlimit-Zuschlag (nur bei Abbruch). Reward = 1 / (1 + Trainingskosten).")
-            settings["mask_wait"] = st.checkbox("Warten sperren, wenn eine andere gültige Aktion möglich ist", value=initial_value("mask_wait", bool(defaults["mask_wait"])), key=prefix + "mask_wait", disabled=blocked)
             settings["limit_safety_factor"] = st.number_input("Zeitreserve gegenüber der Heuristik", min_value=1.01, value=initial_value("limit_safety_factor", float(defaults["limit_safety_factor"])), step=0.25, help="Die längste vollständige Referenzsimulation wird mit diesem Faktor multipliziert.", key=prefix + "limit_safety_factor", disabled=blocked)
         with seeds:
             settings["seed"] = st.number_input("Trainings-Seed", min_value=0, max_value=2**32 - 1, value=initial_value("seed", int(defaults["seed"])), key=prefix + "seed", disabled=blocked)

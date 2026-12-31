@@ -4700,7 +4700,7 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
    **Was bedeutet Lernbaseline?**
 
-   Das Webtraining verwendet voreingestellt `past-total-return` als **Lernbaseline**.
+   Das Webtraining verwendet den Mittelwert früherer Episodenreturns als **Lernbaseline**.
    Damit fragen wir: **War diese Episode besser oder schlechter als die
    bisherigen Trainingsepisoden im Durchschnitt?**
 
@@ -5149,7 +5149,7 @@ Jedes bewusst neu gestartete Training erhält einen eigenen Modellordner. Bereit
 
 ##### Einstellungen des Trainings
 
-Alle folgenden Werte sind **änderbare Vorgaben**, keine Pflichtwerte für jede Fabrik. Sie werden mit dem Netz gespeichert. Die Bedeutung von Return, Lernbaseline und Minibatch wird im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung) erklärt.
+Die folgenden Tabellen enthalten die **änderbaren Einstellungen** des Webtrainings. Sie werden mit dem Netz gespeichert. Die Bedeutung von Return, Lernbaseline und Minibatch wird im [Trainingsablauf](#zusammenspiel-von-trainer-netz-und-rl-umgebung) erklärt.
 
 **Register „Grundeinstellungen“**
 
@@ -5159,7 +5159,7 @@ Alle folgenden Werte sind **änderbare Vorgaben**, keine Pflichtwerte für jede 
 | Trainingsepisoden | `1000` | Gesamtzahl der Fabrikläufe, aus denen gelernt werden soll. Referenz- und Prüfläufe zählen nicht dazu. |
 | Maximale Simulations-Worker | bis zu `2` | Höchstens so viele Fabriksimulationen gleichzeitig. Einstellbar bis zur erkannten logischen CPU-Anzahl. Tatsächlich laufen höchstens so viele Worker wie gleichzeitig zu sammelnde und noch fehlende Episoden. |
 
-**Register „Lernen und Netz“**
+**Register „Lernen“**
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
@@ -5167,9 +5167,6 @@ Alle folgenden Werte sind **änderbare Vorgaben**, keine Pflichtwerte für jede 
 | Minibatchgröße | `64` | Gewünschte Zahl gespeicherter Entscheidungseinträge je Gewichtsupdate, nicht die Zahl der Episoden. |
 | Episoden pro Lernphase | `2` | Höchstens so viele neue Episoden sammeln, bevor das Netz daraus lernt. Eine Lernphase kann mehrere Minibatches und Gewichtsupdates enthalten. |
 | Gamma | `1.0` | `1` wertet spätere Rewards nicht zeitlich ab. Kleinere Werte schwächen weiter entfernte Belohnungen pro Entscheidungsschritt. |
-| Lernbaseline | `past-total-return` | Vergleichswert, der vom Return für das Lernsignal abgezogen wird. `none` schaltet ihn aus. `past-episode-mean` ist ebenfalls auswählbar, benötigt aber Gamma `1`. Reward und Produktionskosten ändern sich dadurch nicht. |
-| Merkmale je Tabellenzeile | `32` | Länge des vom Netz gelernten Merkmalsvektors je Eingabezeile, nicht die Zahl der ursprünglichen Eingangsspalten. |
-| Größe des Bewertungsnetzes | `64` | Größe der verdeckten Schicht des Netzes, das die angebotenen Aktionskandidaten bewertet. |
 | Entwicklungsprüfung alle N Episoden | `100` | Bei Erreichen dieses Abstands wird der aktuelle Netzstand mit den Entwicklungs-Seeds geprüft, an der nächsten vollständigen Lernphase und zusätzlich am Trainingsende. Aus diesen Prüfläufen wird nicht gelernt. |
 | Trainingsstand alle N Lernphasen sichern | `1` | Abstand zwischen vollständigen Trainingssicherungen, gemessen in Lernphasen, nicht Episoden. Entwicklungsprüfungen und Trainingsende können zusätzliche Sicherungen erzwingen. |
 
@@ -5181,7 +5178,6 @@ Alle folgenden Werte sind **änderbare Vorgaben**, keine Pflichtwerte für jede 
 | --- | --- | --- |
 | Zuschlag für den unfertigen Jobanteil | `20` | Trainingskosten-Zuschlag multipliziert mit `unfertige Jobs / alle Jobs`. |
 | Zuschlag bei Simulationszeitlimit | `30` | Zusätzliche Trainingskosten, wenn die Episode wegen ihrer Simulationszeitgrenze abgebrochen wird. |
-| Warten sperren, wenn eine andere gültige Aktion möglich ist | eingeschaltet | Sperrt Warten direkt bei der Auswahl, wenn eine andere gültige Aktion angeboten wird. Das ist eine Aktionsmaske, keine Reward-Strafe. |
 | Zeitreserve gegenüber der Heuristik | `2` | Der längste vollständige Heuristik-Referenzlauf wird mit diesem Faktor multipliziert, um die Simulationszeitgrenze zu bestimmen. Gemeint sind Fabrikstunden, nicht reale PC-Sekunden. |
 
 Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 3 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
@@ -5614,7 +5610,7 @@ Dieses Dictionary fasst die Einstellungen für die Wiederaufnahme zusammen:
 
 Die Werte werden für das Fortsetzen übernommen. Sie sind keine Aufforderung, vor jedem Start manuell dieselben Parameter erneut einzugeben.
 
-Neue Läufe speichern außerdem die gewählten Netzgrößen (`embedding_dim`, `hidden_dim`), Entwicklungs-Seeds (`development_seeds`) und Reward-Zuschläge (`unfinished_job_weight`, `time_limit_penalty`). Die Zuschläge werden zusätzlich als `training_cost_parameters` im Manifest dokumentiert. Diese neuen Angaben sind nicht alle im älteren Example-5-Manifest enthalten; dessen oben beschriebene Werte bleiben unverändert.
+Neue Läufe speichern außerdem die verwendeten Netzgrößen (`embedding_dim`, `hidden_dim`), Entwicklungs-Seeds (`development_seeds`) und Reward-Zuschläge (`unfinished_job_weight`, `time_limit_penalty`). Die Zuschläge werden zusätzlich als `training_cost_parameters` im Manifest dokumentiert. Diese neuen Angaben sind nicht alle im älteren Example-5-Manifest enthalten; dessen oben beschriebene Werte bleiben unverändert.
 
 **Ältere Wartefelder:** Im gespeicherten Manifest stehen außerdem `voluntary_wait_penalty=0`, `voluntary_wait_penalty_mode="constant"` und `voluntary_wait_penalty_cap=10`. Diese älteren Metadaten kommen in mehreren Gruppen vor. Der Abzugswert ist `0`; Modus und Obergrenze aktivieren deshalb keinen Warteabzug. Der aktuelle Loader entfernt diese alten Null-Einstellungen aus seiner Arbeitskopie, ohne das gespeicherte Manifest umzuschreiben.
 

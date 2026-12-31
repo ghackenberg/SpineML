@@ -4889,7 +4889,7 @@ Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neu
 
 | Eingabefeld | Vorgabe | Bedeutung und Beispiel |
 | --- | --- | --- |
-| **Maximale Suchrunden** | `2` | Höchstens so viele Suchrunden werden durchgeführt, nicht nur so viele Simulationen. Jede Runde prüft mehrere Gewichtssätze. Die Erfolglosigkeitsgrenze kann die Suche früher beenden. |
+| **Maximale Suchrunden** | `2` | Höchstzahl der Suchrunden, nicht der einzelnen Simulationen. Jede Runde prüft mehrere Gewichtssätze. Die Suche kann schon vor dieser Höchstzahl enden, wie unter den beiden Grenzen erklärt. |
 | **Parallele CPU-Worker für die Gewichtssuche** | `4`, bei weniger verfügbaren CPUs entsprechend weniger | Höchstens so viele Simulationen laufen gleichzeitig. Ein Worker simuliert jeweils **einen Gewichtssatz mit einem Seed**. Vier Worker bedeuten bis zu vier gleichzeitige Läufe, nicht vier unterschiedliche Seeds. Die Gesamtzahl der Testfälle bleibt unverändert. |
 | **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. |
 | **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
@@ -4898,7 +4898,14 @@ Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neu
 | **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall der Fabrik, etwa bei der Defektprüfung. Für die Standardheuristik-Referenzen und jeden Kandidatensatz wird mit jedem angegebenen Seed ein Lauf ausgeführt. Bei `1, 2` sind das **zwei Simulationen je Satz**; ihre globalen Kosten werden gemittelt. Eingaben wie `1, 2` oder `1-5` sind möglich. |
 | **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert nur für die Erzeugung der zufälligen Gewichtssätze. Er macht diese Zufallsfolge unter gleichen Bedingungen wiederholbar. **Er bestimmt weder Fabrikdefekte noch das Netztraining.** |
 
-**Schrittweite und Grenzen hängen zusammen:** Sobald erstmals ein bester Satz vorliegt oder ein kleinerer Kostenmittelwert gefunden wird, übernimmt die Suche diesen Satz und halbiert `h`. Der Zähler für das breitere Weitersuchen und der Zähler für den Abbruch beginnen wieder bei `0`. Ein Gleichstand zählt nicht als Verbesserung. Nach zwei erfolglosen Runden wird mit den Vorgaben breiter gesucht, nach insgesamt vier erfolglosen Runden seit der letzten Verbesserung abgebrochen. Bei nur **zwei maximalen Suchrunden** endet die Suche jedoch schon am Rundenziel, bevor diese Abbruchgrenze erreicht werden kann.
+**Es gibt keine feste, sondern eine maximale Anzahl an Suchrunden.** Es gibt zwei Grenzen:
+
+1. **Maximale Suchrunden**, z. B. `10`: Spätestens nach zehn Runden endet die Suche.
+2. **Maximale aufeinanderfolgende erfolglose Runden**, z. B. `4`: Vier Runden ohne Verbesserung beenden die Suche schon früher.
+
+**Sobald eine der beiden Grenzen erreicht ist, wird beendet und der beste gefundene Gewichtssatz gespeichert.**
+
+**Schrittweite und Zähler während der Suche:** Sobald erstmals ein bester Satz vorliegt oder ein kleinerer Kostenmittelwert gefunden wird, übernimmt die Suche diesen Satz und halbiert `h`. Der Zähler für das breitere Weitersuchen und der Zähler für den Abbruch beginnen wieder bei `0`. Ein Gleichstand zählt nicht als Verbesserung. Nach zwei erfolglosen Runden wird mit den Vorgaben breiter gesucht; der Abbruchzähler wird dabei nicht zurückgesetzt. Bei der Formularvorgabe von nur **zwei maximalen Suchrunden** endet die Suche schon am Rundenziel, bevor die Grenze von vier erfolglosen Runden erreicht werden kann.
 
 **Zulässige Eingaben:**
 

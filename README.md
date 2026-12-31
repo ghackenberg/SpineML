@@ -4893,10 +4893,31 @@ Unter **„1 · Heuristische Optimierung“** werden die Einstellungen einer neu
 | **Parallele CPU-Worker für die Gewichtssuche** | `4`, bei weniger verfügbaren CPUs entsprechend weniger | Höchstens so viele Simulationen laufen gleichzeitig. Ein Worker simuliert jeweils **einen Gewichtssatz mit einem Seed**. Vier Worker bedeuten bis zu vier gleichzeitige Läufe, nicht vier unterschiedliche Seeds. Die Gesamtzahl der Testfälle bleibt unverändert. |
 | **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. |
 | **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
-| **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird `h` wieder auf die Anfangsschrittweite gesetzt. Der beste Gewichtssatz bleibt Ausgangspunkt. **Es wird kein zufälliger neuer Startpunkt gewählt.** |
+| **Breiter suchen nach N erfolglosen Runden** | `2` | Nach zwei Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung wird nur die Schrittweite `h` wieder auf ihren Anfangswert gesetzt. **Der bisher beste Gewichtssatz bleibt unverändert.** Das Beispiel unter der Tabelle erklärt, was damit gemeint ist. |
 | **Abbrechen nach N erfolglosen Runden** | `4` | Nach vier Runden ohne Verbesserung seit dem letzten besseren Ergebnis wird die Suche beendet. Eine Schrittweitenrücksetzung setzt diesen Abbruchzähler **nicht** zurück. Der bisher beste Satz bleibt das Ergebnis. |
 | **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall der Fabrik, etwa bei der Defektprüfung. Für die Standardheuristik-Referenzen und jeden Kandidatensatz wird mit jedem angegebenen Seed ein Lauf ausgeführt. Bei `1, 2` sind das **zwei Simulationen je Satz**; ihre globalen Kosten werden gemittelt. Eingaben wie `1, 2` oder `1-5` sind möglich. |
 | **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert nur für die Erzeugung der zufälligen Gewichtssätze. Er macht diese Zufallsfolge unter gleichen Bedingungen wiederholbar. **Er bestimmt weder Fabrikdefekte noch das Netztraining.** |
+
+**Was bedeutet „Ausgangspunkt“ beim breiteren Weitersuchen?**
+
+**Bei dieser Rücksetzung bleibt der bisher beste Gewichtssatz gleich. Nur die Schrittweite wird zurückgesetzt.**
+
+Mit **„Ausgangspunkt“** ist der Gewichtssatz gemeint, aus dem die nächsten Varianten erzeugt werden.
+
+Beispiel:
+
+```text
+Bisher bester Gewichtssatz: A
+Aktuelle Schrittweite:     0.1
+
+Zwei Runden ohne Verbesserung:
+Gewichtssatz bleibt:       A
+Schrittweite wird wieder:  0.4
+```
+
+Im Beispiel suchen wir also **weiter um denselben besten Satz herum**, aber mit größeren Gewichtsänderungen.
+
+Wird in einer Runde ein besserer Satz B gefunden, wird **B zum neuen Ausgangspunkt**. Entscheidend ist der beste Satz aus **allen bisherigen Runden**, nicht nur aus der letzten Runde.
 
 **Es gibt keine feste, sondern eine maximale Anzahl an Suchrunden.** Es gibt zwei Grenzen:
 

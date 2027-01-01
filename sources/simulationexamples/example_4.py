@@ -5,7 +5,7 @@ EXAMPLE_DESCRIPTION = "Acht Korridore, 64 Maschinen und 20 Jobs; Layout 1 mit Sc
 MAIN_SOURCE_REVISION = "ec3dda19bb68c26b53d06b78a275f3ecde7af1a9"
 
 # Main stores these operation parameters but does not apply them in its simulation.
-# Retain the source values as metadata; the migrated machines have no defects.
+# Retain the source values as metadata; active defect probabilities are set on each Machine.
 MAIN_OPERATION_DEFECT_PROBABILITIES = {
     'Operation 1': 0.15,
     'Operation 2': 0.20,
@@ -66,9 +66,9 @@ for i in range(NUM_CORRIDORS):
 
 for i in range(NUM_CORRIDORS):
     for j in range(NUM_MACHINES_LEFT):
-        Machine(f'Machine 1.{i + 1}.{j + 1}.left', mt1, l1.corridors[i], True, float('inf'), float('inf'), defect_probability=0.0)
+        Machine(f'Machine 1.{i + 1}.{j + 1}.left', mt1, l1.corridors[i], True, float('inf'), float('inf'), defect_probability=(0.05, 0.10, 0.15, 0.20)[(i + j) % 4])
     for j in range(NUM_MACHINES_RIGHT):
-        Machine(f'Machine 1.{i + 1}.{j + 1}.right', mt1, l1.corridors[i], False, float('inf'), float('inf'), defect_probability=0.0)
+        Machine(f'Machine 1.{i + 1}.{j + 1}.right', mt1, l1.corridors[i], False, float('inf'), float('inf'), defect_probability=(0.05, 0.10, 0.15, 0.20)[(i + j + 1) % 4])
 
 # The active pair matches the simulate(...) call in the original main example.
 layout = l1

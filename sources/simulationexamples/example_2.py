@@ -5,7 +5,7 @@ EXAMPLE_DESCRIPTION = "Drei Korridore, acht Maschinen und zwei Jobs; Layout 2 mi
 MAIN_SOURCE_REVISION = "ec3dda19bb68c26b53d06b78a275f3ecde7af1a9"
 
 # Main stores these operation parameters but does not apply them in its simulation.
-# Retain the source values as metadata; the migrated machines have no defects.
+# Retain the source values as metadata; active defect probabilities are set on each Machine.
 MAIN_OPERATION_DEFECT_PROBABILITIES = {
     'Operation 1': 0.15,
     'Operation 2': 0.20,
@@ -87,36 +87,36 @@ c3_3 = Corridor("Corridor 3.3", 130, 2, 3, l3)
 # Create machines (name, machine type, corridor, left, input capacity, output capacity)
 
 # ... layout 1 / corridor 1
-Machine('Machine 1.1.1', mt4, c1_1, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 1.1.2', mt3, c1_1, False, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 1.1.1', mt4, c1_1, True, float('inf'), float('inf'), defect_probability=0.05)
+Machine('Machine 1.1.2', mt3, c1_1, False, float('inf'), float('inf'), defect_probability=0.10)
 # ... layout 1 / corridor 2
-Machine('Machine 1.2.1', mt1, c1_2, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 1.2.2', mt2, c1_2, False, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 1.2.1', mt1, c1_2, True, float('inf'), float('inf'), defect_probability=0.15)
+Machine('Machine 1.2.2', mt2, c1_2, False, float('inf'), float('inf'), defect_probability=0.20)
 
 # ... layout 2 / corridor 1
-Machine('Machine 2.1.1', mt3, c2_1, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 2.1.2', mt1, c2_2, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 2.1.3', mt2, c2_1, False, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 2.1.1', mt3, c2_1, True, float('inf'), float('inf'), defect_probability=0.05)
+Machine('Machine 2.1.2', mt1, c2_2, True, float('inf'), float('inf'), defect_probability=0.10)
+Machine('Machine 2.1.3', mt2, c2_1, False, float('inf'), float('inf'), defect_probability=0.15)
 # ... layout 2 / corridor 2
-Machine('Machine 2.2.1', mt4, c2_2, False, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 2.2.2', mt1, c2_2, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 2.2.3', mt2, c2_2, False, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 2.2.1', mt4, c2_2, False, float('inf'), float('inf'), defect_probability=0.20)
+Machine('Machine 2.2.2', mt1, c2_2, True, float('inf'), float('inf'), defect_probability=0.05)
+Machine('Machine 2.2.3', mt2, c2_2, False, float('inf'), float('inf'), defect_probability=0.10)
 # ... layout 2 / corridor 3
-Machine('Machine 2.3.1', mt4, c2_3, False, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 2.3.2', mt3, c2_3, True, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 2.3.1', mt4, c2_3, False, float('inf'), float('inf'), defect_probability=0.15)
+Machine('Machine 2.3.2', mt3, c2_3, True, float('inf'), float('inf'), defect_probability=0.20)
 
 # ... layout 3 / corridor 1
-Machine('Machine 3.1.1', mt3, c3_1, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 3.1.2', mt3, c3_1, False, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 3.1.3', mt4, c3_1, False, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 3.1.1', mt3, c3_1, True, float('inf'), float('inf'), defect_probability=0.05)
+Machine('Machine 3.1.2', mt3, c3_1, False, float('inf'), float('inf'), defect_probability=0.10)
+Machine('Machine 3.1.3', mt4, c3_1, False, float('inf'), float('inf'), defect_probability=0.15)
 # ... layout 3 / corridor 2
-Machine('Machine 3.2.1', mt1, c3_2, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 3.2.2', mt3, c3_2, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 3.2.3', mt2, c3_2, False, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 3.2.4', mt4, c3_2, False, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 3.2.1', mt1, c3_2, True, float('inf'), float('inf'), defect_probability=0.20)
+Machine('Machine 3.2.2', mt3, c3_2, True, float('inf'), float('inf'), defect_probability=0.05)
+Machine('Machine 3.2.3', mt2, c3_2, False, float('inf'), float('inf'), defect_probability=0.10)
+Machine('Machine 3.2.4', mt4, c3_2, False, float('inf'), float('inf'), defect_probability=0.15)
 # ... layout 3 / corridor 3
-Machine('Machine 3.3.1', mt1, c3_3, True, float('inf'), float('inf'), defect_probability=0.0)
-Machine('Machine 3.3.2', mt2, c3_3, True, float('inf'), float('inf'), defect_probability=0.0)
+Machine('Machine 3.3.1', mt1, c3_3, True, float('inf'), float('inf'), defect_probability=0.20)
+Machine('Machine 3.3.2', mt2, c3_3, True, float('inf'), float('inf'), defect_probability=0.05)
 
 # The active pair matches the simulate(...) call in the original main example.
 layout = l2

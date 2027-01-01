@@ -271,9 +271,14 @@ Paar, nicht sämtliche in einer Datei definierten Varianten:
 
 Die Beispiele behalten ihre Produktnamen, Bearbeitungen und Materialflussgraphen.
 Start-/Endlager und Maschinenpuffer sind unbegrenzt; die Korridorpuffer verwenden
-die im jeweiligen Beispiel festgelegten Kapazitäten. In diesen Beispielen ist
-die Defektwahrscheinlichkeit der Maschinen `0`. Das Operationsfeld `p` bleibt
-als Konfigurationsangabe erhalten, löst aber keine Maschinendefekte aus.
+die im jeweiligen Beispiel festgelegten Kapazitäten. In `example_0.py` bis
+`example_4.py` verwenden die Maschinen unterschiedliche Defektwahrscheinlichkeiten:
+`0.05`, `0.10`, `0.15` oder `0.20`, also fünf, zehn, fünfzehn oder zwanzig Prozent
+je Bearbeitung. Diese Beispielwerte sind frei gewählt, nicht gemessen oder
+kalibriert. Das Operationsfeld `p` bleibt als Konfigurationsangabe unverändert
+und wird für diese Defektprüfung nicht angewendet. Nacharbeit setzt einen
+geeigneten Defektzustand und eine entsprechende Steuerungsentscheidung voraus;
+sie ist nicht garantiert.
 
 ### `Layout.py`
 

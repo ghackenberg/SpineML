@@ -4,9 +4,9 @@ SpineML modelliert und simuliert Fabriken mit einem zentralen Transportkorridor
 und Seitenkorridoren. Roboter transportieren Jobs zwischen Lagern, Puffern und
 Maschinen. Diese README beschreibt den Zweig `Foroogh`.
 
-Die Architektur-, Ablauf- und Messdiagramme sowie die ausführlichen Erklärungen
-bleiben Teil der Dokumentation. Startbefehle und Dateiverweise sind an die
-aufgeräumte Projektstruktur angepasst; historische Versuche sind als solche gekennzeichnet.
+Die Dokumentation erklärt die Fabriksimulation, die austauschbaren
+Steuerungen und deren Bedienung im Webwerkzeug. Ablaufdiagramme und
+Rechenbeispiele ergänzen die Beschreibungen des Codes.
 
 Ziel dieses Projekts ist eine **austauschbare Steuerung für SpineML-Fabriken**:
 Die Salabim-Simulation führt die Fertigung aus, eine getrennte Policy trifft
@@ -34,9 +34,10 @@ Ein Fabrikwechsel allein startet kein Training.
   werden anhand derselben Produktionskennzahlen verglichen. Optional lässt
   sich eine neuronale Kandidatenauswahl mit Monte Carlo trainieren und auf
   getrennten Test-Seeds mit diesen Steuerungen vergleichen.
-- **Heuristik verbessern:** Die Gewichtssuche prüft verschiedene lokale
-  Gewichtssätze in vollständigen Simulationsläufen. Unabhängige Läufe können
-  in einem CPU-Prozesspool parallel ausgeführt werden.
+- **Heuristik verbessern:** Eine (1+1)-Evolutionsstrategie sucht die lokalen
+  Gewichte für die ausgewählte Fabrik. Jeder Kandidat wird mit denselben
+  Optimierungs-Seeds simuliert; vollständig abgeschlossene Läufe liefern
+  seinen Kostenmittelwert. Gesucht werden niedrige globale Produktionskosten.
 
 ## Inhalt
 
@@ -226,10 +227,7 @@ Stoppknopf. Dafür muss keine Ergebniszeile ausgewählt werden.
 Erst nach bestätigtem Worker-Ende werden neue Starts freigegeben. Unterbrochene
 Läufe können in ihrer Ergebnistabelle ausgewählt und fortgesetzt werden;
 ungesicherte Arbeit wird wiederholt. Ohne Trainingssicherung ist stattdessen
-ein erneuter Start nötig. Vor dieser Erweiterung gestartete Prozesse unterstützen
-den neuen Stopp teilweise noch nicht; ein älterer Trainer kann nur nach einer
-gesicherten Lernphase pausieren. Nach einem Neustart der Weboberfläche verwenden
-neue und fortgesetzte Aufträge die neuen Stoppfunktionen.
+ein erneuter Start nötig.
 
 Heuristikoptimierung
 und Netztraining können in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
@@ -244,9 +242,10 @@ auch die eigenen Hintergrundprozesse. Details stehen unter
 [Starten und sicher beenden](#starten-und-sicher-beenden).
 Für den normalen Betrieb werden nur diese beiden Startprogramme benötigt.
 
-### Rechenzeit und Parallelisierung vergleichen
+### Rechenaufwand planen
 
-Messbefehle und Ergebnisse stehen unter
+Kandidatenbudget, Seedzahl und Workerzahl bestimmen den Umfang und die
+Parallelität der Gewichtssuche. Die Zusammenhänge stehen unter
 [Parallele Optimierung mit mehreren CPU-Prozessen](#parallele-optimierung-mit-mehreren-cpu-prozessen).
 
 ## Fabrikkonfiguration
@@ -642,7 +641,11 @@ stateDiagram-v2
 - **Seitlich zurückfahren:** Nach der Ablage im Hauptpuffer fährt der Roboter zuerst hoch und danach automatisch auf seine seitliche Warteposition (`x=+1` links, `x=-1` rechts). Dafür ist keine zusätzliche Policy-Auswahl nötig. Die echte Rückfahrzeit zählt zur Transportzeit; alle Steuerungen verwenden denselben Ablauf.
 - **Bridge benachrichtigen:** Nach der Ablage `notify_state_change()` aufrufen.
 
-Damit wartet ein leerer Korridorroboter nach dieser Übergabe nicht mehr in der Mitte. Eine vollständige Kollisionsprüfung oder gegenseitige Sperrung der Übergabezone ist damit noch nicht eingebaut. Da die Rückfahrt Zeit benötigt, müssen neue Ergebnisse getrennt von älteren Läufen ohne Rückfahrt bewertet werden; alte Such- und Trainingssicherungen passen nicht unverändert zu diesem geänderten Simulationsablauf.
+Der leere Korridorroboter wartet nach dieser Übergabe seitlich. Die Rückfahrt
+benötigt simulierte Zeit und fließt dadurch in Produktionsablauf und
+Transportkennzahlen ein. Vergleichsläufe müssen denselben Bewegungsablauf
+und dieselbe Bewertungsgrundlage verwenden. Die Simulation modelliert dabei
+keine vollständige Kollisionsprüfung oder gegenseitige Sperrung der Übergabezone.
 
 ### `SimMachine.py`
 
@@ -1440,22 +1443,76 @@ Policy-Auswahl und globaler Simulationszufall bleiben unabhängig.
 
 ## HeuristicPolicy
 
-[HeuristicPolicy.py](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py)
-verbindet standardmäßig
-`SpineActionGenerator`, `LocalHeuristicActionEvaluator(HeuristicWeights())`
-und `HeuristicActionSelector`. Alle drei Bausteine sind austauschbar.
-Der Evaluator bewertet die vollständigen Generatorkandidaten.
+Die heuristische Steuerung entscheidet für die Jobs, Roboter und Maschinen,
+die gerade eine Aktion benötigen. Sie verwendet **fest beschriebene Regeln**,
+etwa „dringende Jobs bevorzugen“ und „kurze Fahrten bevorzugen“. Ein lokaler
+Gewichtssatz legt fest, wie stark die jeweils verwendeten Regeln zählen.
+
+Dabei sind **Aktionsauswahl und Gewichtssuche zwei verschiedene Aufgaben**:
+
+- **Während eines Fabriklaufs:** Die Gewichte bleiben fest. Die Policy
+  bewertet die angebotenen Aktionen anhand des aktuellen Fabrikzustands.
+- **Bei der Optimierung:** Die (1+1)-Evolutionsstrategie prüft unterschiedliche
+  Gewichtssätze in vollständigen Fabrikläufen. Sie sucht niedrige globale
+  Produktionskosten, ohne die Regeln oder das Layout umzuschreiben.
+
+Die [HeuristicPolicy](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py)
+verbindet dafür drei austauschbare Bausteine:
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `SpineActionGenerator` | Erzeugt die technisch möglichen Aktionen mit ihren Payloads. Bei Picks trägt er bereits die EDD-/Queue-Priorität ein. |
+| `LocalHeuristicActionEvaluator` | Ermittelt die für die Aktion geltenden Teilwerte, kombiniert sie mit den lokalen Gewichten und berechnet den Score. |
+| `HeuristicActionSelector` | Wählt anhand dieser Scores einen angebotenen Kandidaten. Er erzeugt keine zusätzliche Aktion. |
+
+Standardmäßig verwendet der Evaluator `HeuristicWeights()`. Ein optimierter
+Satz ändert die Gewichtung derselben Regeln; es handelt sich nicht um eine
+andere Art von Fabriksimulation.
+
+### Warum eine gewichtete lokale Heuristik?
+
+Eine einzelne Regel kann nicht alle Zielkonflikte abbilden: Der dringendste
+Job kann weiter entfernt liegen; eine nahe Maschine kann eine lange
+Warteschlange oder ein unpassendes Werkzeug haben. Die Heuristik macht diese
+Aspekte als Teilwerte vergleichbar und lässt ihre relative Bedeutung über
+Gewichte einstellen.
+
+Die Entscheidung bleibt dadurch nachvollziehbar: Jeder Score lässt sich
+aus Zustand, Teilwerten und Gewichten nachrechnen. Die Policy benötigt
+keinen vollständig vorausberechneten Produktionsplan. Sie entscheidet bei
+der nächsten Anfrage erneut mit den dann verfügbaren Daten.
+
+**Ein hoher lokaler Score ist dennoch keine Garantie für niedrige globale
+Kosten.** Die Auswirkungen vieler aufeinanderfolgender Entscheidungen werden
+deshalb durch vollständige Simulationsläufe bewertet. Dies verbindet die
+lokalen Regeln mit der [Gewichtsoptimierung](#optimierungsvorgang).
 
 ### Ablauf von `make_decision()`
 
-1. Snapshot-Objekte in Einfügereihenfolge durchlaufen; nur
-   `is_waiting_for_action=True` berücksichtigen.
-2. Je Objekt eine `PolicyObservation` mit seiner `current_object_id` und
-   demselben Snapshot erstellen.
-3. Kandidaten erzeugen, durch den Evaluator bewerten und vom Selector auswählen lassen.
-4. Ausgewählte `SelectedObjectAction`-Objekte sammeln. Bei doppelten Picks
-   desselben Jobs nur den ersten behalten, ohne Ersatzaktion für die übrigen.
-5. Alle verbleibenden Aktionen als `PolicyDecision` an die Bridge geben.
+1. **Eine Arbeitskopie der Zustandsdaten anlegen.** Die Auswahl verändert
+   nicht unmittelbar die echte Fabrik.
+2. **Wartende Objekte nacheinander betrachten.** Die Reihenfolge entspricht
+   den Einträgen in `simulation_object_states_by_id`. Berücksichtigt werden
+   nur Objekte mit `is_waiting_for_action=True`.
+3. **Für das aktuelle Objekt auswählen.** Seine `current_object_id` und die
+   Arbeitskopie bilden die `PolicyObservation`. Generator, Evaluator und
+   Selector erzeugen, bewerten und wählen die Aktion.
+4. **Zielkapazität vormerken.** Bei einer Ablage- oder Verarbeitungsaktion
+   bucht `reserve_destination_in_snapshot()` einen freien Zielplatz in der
+   Arbeitskopie. Der Generator berücksichtigt diesen Platz bei den folgenden
+   Objekten als bereits vergeben.
+5. **Konkurrierende Picks bereinigen.** Wurde derselbe Job für mehrere
+   Objekte ausgewählt, bleibt nur der erste Pick erhalten. Die späteren
+   doppelten Picks entfallen, ohne Ersatzaktion.
+6. **Die gesamte Auswahl übergeben.** `PolicyDecision` enthält die
+   verbleibenden `SelectedObjectAction`-Einträge. Die Bridge stellt diese
+   den Simulationsobjekten zu; dort werden sie ausgeführt.
+
+Beispiel: Ein Zielpuffer hat noch einen freien Platz. Sobald Roboter A für
+diesen Platz eine Ablageaktion gewählt hat, wird die freie Kapazität in der
+Arbeitskopie auf `0` gesetzt. Für den danach betrachteten Roboter B erzeugt
+der Generator keine zweite Ablageaktion auf denselben Platz. Diese Prüfung
+ist eine Kapazitätsregel, kein zusätzlicher Heuristikscore.
 
 <a id="ablauf-der-generalcontrol"></a>
 
@@ -1463,13 +1520,17 @@ Der Evaluator bewertet die vollständigen Generatorkandidaten.
 
 ```mermaid
 flowchart TD
-    A[PolicyObservation] --> B[Für jedes wartende Objekt:<br/>vollständige Kandidaten erzeugen<br/>Pick-Payload inklusive queue_priority]
-    B --> C[Evaluator berechnet direkt Aktionsscores]
-    C --> D[HeuristicActionSelector<br/>wählt einen Kandidaten]
-    D --> E[Auswahl aller Objekte sammeln]
-    E --> F[Spätere doppelte Picks<br/>desselben Jobs verwerfen]
-    F --> G[PolicyDecision an die Bridge]
-    G --> H[Bridge löst IDs auf<br/>und stellt Aktionen zu]
+    A[Zustandsdaten der Fabrik] --> B[Arbeitskopie anlegen]
+    B --> C[Nächstes wartendes Objekt betrachten]
+    C --> D[Generator erzeugt mögliche Aktionen]
+    D --> E[Evaluator berechnet Teilwerte und Scores]
+    E --> F[Selector wählt eine angebotene Aktion]
+    F --> G[Auswahl sammeln und Zielplatz<br/>in der Arbeitskopie vormerken]
+    G --> H{Weitere wartende Objekte?}
+    H -->|Ja| C
+    H -->|Nein| I[Doppelte Picks desselben Jobs entfernen]
+    I --> J[PolicyDecision an die Bridge]
+    J --> K[Simulation führt die ausgewählten Aktionen aus]
 ```
 
 Die Gewichtssuche verändert die `HeuristicWeights` der
@@ -1490,7 +1551,7 @@ Der Standard-Selector arbeitet so:
    `LocalHeuristicActionEvaluator.evaluate_action()` bewerten, ohne zusätzliche
    Payload-Vorbereitung.
 3. Alle Aktionen mit dem höchsten Score als beste Aktionen sammeln.
-4. Aktionen bis `0.05` darunter als fast gleich gut sammeln, beispielsweise
+4. Aktionen bis `0.05` **Scorepunkte** darunter als fast gleich gut sammeln, beispielsweise
    ab `0.75` bei einem Höchstscore von `0.80`.
 5. **Exploration:** Mit `EXPLORATION_EPSILON = 0.10` eine fast gleich gute,
    aber nicht exakt beste Alternative ausprobieren. Dabei Nicht-Warteaktionen
@@ -1498,10 +1559,17 @@ Der Standard-Selector arbeitet so:
 6. **Sonst:** Zufällig eine exakt beste Aktion wählen, also nur Gleichstände auflösen.
 
 Die gewählte Aktion geht als `PolicyDecision` an die `HeuristicPolicy`.
-Exploration erprobt nahe Alternativen, verändert aber weder Scores noch
-Gewichtssätze. Auch Defektstrategien werden weiterhin regulär bewertet.
-Andere Entscheidungen können globale Kennzahlen ändern; gemeinsame Seeds
-und Mittelwerte mehrerer Läufe berücksichtigen diesen Einfluss.
+Die kleine Zufallskomponente verhindert, dass ausschließlich die exakt
+bestbewerteten Aktionen ausprobiert werden. Sie bleibt auf die genannten
+nahezu gleich bewerteten Kandidaten beschränkt. Gibt es unter diesen echten
+Alternativen nur Warteaktionen, kann auch eine davon gewählt werden.
+Die Heuristik hat also **kein allgemeines Warteverbot**.
+
+Diese Exploration verändert weder Scores noch Gewichte. Sie ist außerdem
+nicht die Mutation der ES: Der Selector zieht eine Aktion **innerhalb eines
+Fabriklaufs**; die ES erzeugt einen Gewichtssatz **zwischen Fabrikläufen**.
+Gemeinsame Simulations-Seeds und Kostenmittelwerte machen die Gewichtssätze
+unter den festgelegten Zufallsbedingungen vergleichbar.
 
 `HeuristicPolicyFactory(weights)(seed)` erzeugt je Lauf einen frischen Selector
 mit eigenem `random.Random(seed)`. Ohne `rng` nutzt ein direkt erzeugter
@@ -1515,32 +1583,25 @@ Selector dagegen das gemeinsame Python-`random`-Modul.
 
 #### Ziel und Grundidee
 
-Die Heuristik vergleicht **die technisch möglichen Aktionen jedes wartenden
-Objekts**. Der Evaluator berechnet Scores; der
-[HeuristicActionSelector](#actionselector) wählt daraus eine Aktion.
-Höher ist vorteilhafter.
-
-- **Lokale Regeln:** Kurze Wege, dringende Jobs und passende Werkzeuge
-  erhalten hohe Teilwerte. Der Gewichtssatz bestimmt ihre Bedeutung im Score.
-- **Kein Gesamtplan:** Die Policy berechnet nicht alle zukünftigen Folgen.
-  Sie entscheidet bei jeder Beobachtung neu, meist für eine beste Aktion,
-  gelegentlich für eine fast gleich gute Alternative.
-- **Lokale und globale Bewertung:** Hohe Aktionsscores garantieren kein
-  besseres Produktionsergebnis. Die [Gewichtssuche](#optimierungsvorgang)
-  vergleicht deshalb globale Bewertungszahlen vollständiger Läufe.
+Der Evaluator berechnet für jede angebotene Aktion eine **lokale
+Bewertungszahl**, den Score. Höher bedeutet, dass die Aktion nach den
+eingestellten Regeln vorteilhafter ist. Ein Score ist weder eine
+Auswahlwahrscheinlichkeit noch die globale Kostenbewertung des Fabriklaufs.
 
 #### Ablauf der Bewertung
 
 Umgesetzt in
 [LocalHeuristicActionEvaluator.py](sources/SpineML/Control/HeuristicPolicy/LocalHeuristicActionEvaluator.py):
 
-1. **Kandidaten übernehmen:** Vollständige Payloads einschließlich
-   `queue_priority` direkt verwenden, ohne erneute Vorbereitung.
+1. **Kandidaten übernehmen:** Vollständige Payloads direkt verwenden.
+   `queue_priority` übernimmt der Evaluator als bereits vom Generator
+   berechneten Teilwert. Andere Teilwerte, etwa den Vorteil einer kurzen
+   Fahrt oder einer freien Zielkapazität, berechnet er selbst.
 2. **Rohwerte lesen:** `evaluate_action()` ruft nach `action_type` die passende
    Methode auf, etwa `evaluate_machine_pick_action()`. Sie liest Kriterien
    aus Zustand, Konfiguration und Payload.
-3. **Teilwerte bilden:** Heuristische Regeln bilden gültige Rohwerte auf
-   `[0, 1]` ab, etwa `inverse_scale(4) = 0.2`.
+3. **Teilwerte bilden:** Heuristische Regeln bilden die unten beschriebenen
+   gültigen Rohwerte auf `[0, 1]` ab, etwa `inverse_scale(4) = 0.2`.
 4. **Score berechnen:** `calculate_action_score()` bildet den gewichteten
    Durchschnitt. Bei bestimmten Defektaktionen folgt ein Deadline-Strafabzug.
    Der Endscore darf negativ sein und wird nicht begrenzt.
@@ -1558,6 +1619,10 @@ Umgesetzt in
 
 ##### 1. Termindruck: dringendere Jobs bevorzugen
 
+- **Begründung:** Jobs mit wenig verbleibender Zeit sollen bei der Auswahl
+  gegenüber weniger dringenden Jobs bevorzugt werden. Der Teilwert steigt
+  auch nach Überschreiten der Deadline weiter an, statt alle verspäteten
+  Jobs gleich zu bewerten.
 - **Bewertungsgröße:** Restzeit `t = latest_end_time − aktuelle Zeit`.
   `latest_end_time` ist die Auftragsdeadline.
 - **Regel:** Mit näherer oder stärker überschrittener Deadline steigt die
@@ -1591,6 +1656,9 @@ xychart-beta
 
 ##### 2. Verarbeitungs-, Transport- und Lagerzeiten: kürzere Zeiten bevorzugen
 
+- **Begründung:** Kürzere Tätigkeiten binden Maschine oder Roboter weniger
+  lange. Die umgekehrte Skalierung macht daraus einen Vorteil, ohne eine
+  fabrikabhängige maximale Dauer festlegen zu müssen.
 - **Bewertungsgröße:** Eine nichtnegative Zeit `x`.
 - **Regel:** Kürzere Zeiten erhalten höhere Teilwerte.
 - **Abbildung:** `inverse_scale(x) = 1 / (1 + x)`.
@@ -1614,6 +1682,9 @@ xychart-beta
 
 ##### 3. Maschinenwarteschlange: weniger wartende Jobs bevorzugen
 
+- **Begründung:** Der Job soll nicht allein zur nächsten Maschine gelangen,
+  sondern auch deren bereits wartende Arbeit berücksichtigen. Die Anzahl
+  ist ein einfacher Auslastungsindikator, keine berechnete Fertigstellungszeit.
 - **Bewertungsgröße:** Anzahl `n` der Jobs im Eingangspuffer der Maschine.
 - **Regel:** Kürzere Warteschlangen erhalten höhere Teilwerte.
 - **Abbildung:** `inverse_scale(n) = 1 / (1 + n)`.
@@ -1624,6 +1695,9 @@ xychart-beta
 
 ##### 4. Werkzeugpassung: ein bereits montiertes passendes Werkzeug bevorzugen
 
+- **Begründung:** Ein bereits passendes Werkzeug kann einen Werkzeugwechsel
+  vermeiden. Dieses Kriterium ergänzt die Operationsdauer, in der die
+  konkrete Werkzeugwechselsituation nicht enthalten ist.
 - **Bewertungsgröße:** Benötigter und montierter Werkzeugtyp.
 - **Regel und Abbildung:** Passender Typ ergibt `1`, anderer oder fehlender
   Typ `0`. Das Kriterium zählt bei Maschinen-Pick und Nacharbeit immer.
@@ -1634,6 +1708,11 @@ xychart-beta
 
 ##### 5. Werkzeugreserve: mehr Lebensdauer im Verhältnis zum Verbrauch bevorzugen
 
+- **Begründung:** Dieses Kriterium bevorzugt eine größere verbleibende
+  Reserve gegenüber dem Verbrauch der geplanten Operation. Es bewertet
+  damit nicht nur die Werkzeugpassung, sondern auch dessen Nutzungsreserve.
+  Das Verhältnis berücksichtigt den unterschiedlichen Lebensdauerverbrauch
+  verschiedener Operationen.
 - **Bewertungsgröße:** Verhältnis
   `r = verbleibende Werkzeuglebensdauer / Verbrauch der geplanten Operation`.
 - **Regel:** Größere relative Reserve erhält einen höheren Teilwert.
@@ -1658,6 +1737,10 @@ xychart-beta
 
 ##### 6. Freie Pufferkapazität: einen größeren freien Anteil bevorzugen
 
+- **Begründung:** Ein weniger belegter Zielpuffer bietet mehr verbleibenden
+  Spielraum. Die Bewertung ergänzt die technische Prüfung: Der Generator
+  schließt volle Ziele aus; der Evaluator unterscheidet die noch erlaubten
+  Ziele anhand ihres freien Anteils.
 - **Bewertungsgröße:** Freie Plätze und Gesamtkapazität des Ziel-Stores.
 - **Regel:** Ein größerer freier Anteil ist vorteilhafter.
 - **Abbildung mit `normalize_ratio()`:**
@@ -1668,6 +1751,10 @@ xychart-beta
 
 ##### 7. Defektschwere: bei stärkerem Defekt die Herabstufung höher bewerten
 
+- **Begründung:** Die gewählte Recovery-Regel macht Herabstufung bei stärkerer
+  Beschädigung attraktiver als bei geringer Beschädigung. Das ist eine
+  festgelegte Steuerungspräferenz, keine berechnete Wahrscheinlichkeit einer
+  erfolgreichen Nacharbeit.
 - **Bewertungsgröße:** `defect_severity` des Jobs.
 - **Regel:** Höhere Defektschwere spricht stärker für Herabstufung.
 - **Abbildung in `evaluate_defect_action()`:**
@@ -1677,6 +1764,9 @@ xychart-beta
 
 ##### 8. Warten: je höher der Termindruck, desto niedriger der Teilwert
 
+- **Begründung:** Aufschieben soll für wenig dringende Jobs eher möglich sein
+  als für dringende Jobs. Warten wird deshalb mit dem Gegenwert der
+  Termindruck-Priorität bewertet und nicht pauschal ausgeschlossen.
 - **Bewertungsgröße:** EDD-Priorität des Jobs.
 - **Regel:** Höhere Dringlichkeit macht Warten weniger vorteilhaft.
 - **Abbildung:** Bei bekannter Deadline verwenden `evaluate_wait_action()`
@@ -1835,7 +1925,9 @@ bewertet sie; Nacharbeit delegiert sie an `evaluate_defect_recovery_action()`.
 Der [Selector](#actionselector) wählt anhand der Scores.
 
 Beide Nacharbeitsarten verwenden dieselben Kriterien und Gewichte.
-Ihre Deadline-Strafen sind getrennt einstellbar, standardmäßig beide `0.5`.
+Ihre Deadline-Strafen besitzen je einen eigenen Gewichtsparameter,
+standardmäßig beide `0.5`. Auch diese beiden Parameter gehören zur
+[Gewichtssuche](#optimierungsvorgang).
 
 **Welche Rolle spielt die Deadline?**
 
@@ -1897,12 +1989,10 @@ wiederholt. Bewertet werden deren Warteschlange, Werkzeug und Werkzeuglebensdaue
 
 **Bewertungsgrößen und Teilwerte:**
 
-| Bewertungsgröße                                                                             | Berechnung des Teilwerts                                                | Gewichtsparameter (Standard)                              |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
-| [Maschinenwarteschlange](#3-maschinenwarteschlange-weniger-wartende-jobs-bevorzugen)           | `inverse_scale(Anzahl Jobs im Eingangspuffer)`                        | `defect_recovery_machine_queue_length_weight` (`0.3`) |
-| [Transportzeit](#2-verarbeitungs--transport--und-lagerzeiten-kürzere-zeiten-bevorzugen)       | `inverse_scale(geschätzte Transportzeit zur ausgewählten Maschine)` | `defect_recovery_transport_time_weight` (`0.2`)       |
-| [Werkzeugpassung](#4-werkzeugpassung-ein-bereits-montiertes-passendes-werkzeug-bevorzugen)     | Benötigter Werkzeugtyp montiert: `1`, sonst `0`                    | `defect_recovery_tool_match_weight` (`0.2`)           |
-| [Werkzeugreserve](#5-werkzeugreserve-mehr-lebensdauer-im-verhältnis-zum-verbrauch-bevorzugen) | `direct_scale(verbleibende Lebensdauer / Verbrauch der Operation)`    | `defect_recovery_tool_reserve_weight` (`0.2`)         |
+Es gelten dieselben vier Kriterien und Gewichte wie in der
+[Nacharbeitsbewertung oben](#nacharbeit-auf-der-defektmaschine-job_rework_on_defect_machine).
+Die Werte stammen hier von der **alternativen Zielmaschine**; die
+Transportzeit bezieht sich auf den Weg zu deren Eingangspuffer.
 
 - **Optional:** Transportzeit nur bei möglicher Schätzung, Werkzeugreserve
   nur bei positivem Verbrauch; sonst entfällt auch das jeweilige Gewicht.
@@ -2004,9 +2094,14 @@ leitet daraus die Parameter ab:
 
 - **Bonus:** `0.5 × (1 − Defektschwere)`. Bei positiver Defektschwere liegt
   Herabstufung ab der Deadline über dem maximalen Nacharbeits- und Warte-Score.
-- **Grenzen:** Sie gelten nur für den Standardgewichtssatz. Andere
-  Gewichtssätze können sie verändern. Es sind gewählte Steuerungsziele,
-  keine nachgewiesenen Optimalwerte.
+- **Einordnung:** Diese Grenzen formulieren die Präferenz des
+  Standardgewichtssatzes: Nach Ablauf der Deadline wird zusätzliche
+  Nacharbeit zurückhaltender bewertet. Die technische Möglichkeit einer
+  Aktion bestimmt weiterhin der Generator.
+- **Optimierung:** Die ES darf die beteiligten Gewichte verändern. Dann
+  gelten die genannten Standardgrenzen nicht zwangsläufig. Entscheidend für
+  die Suche sind die daraus entstehenden globalen Produktionskosten,
+  nicht die Einhaltung einer vorgegebenen Score-Reihenfolge.
 
 ##### Abschluss: `complete_job`
 
@@ -2058,6 +2153,9 @@ Die Abbildung gibt allen Teilwerten dieselbe Vorteilsrichtung:
 
 Beide dimensionslosen Teilwerte liegen in `[0, 1]`, und höher ist besser.
 Ihre Gewichte legen fest, wie stark kurze Fahrten gegenüber freier Kapazität zählen.
+Die Skalierungen machen die Kriterien rechnerisch kombinierbar. Sie ersetzen
+keine Produktionsbewertung: Ob diese Kombination gute Gesamtergebnisse
+liefert, wird anhand der vollständigen Fabrikläufe geprüft.
 
 ##### Warum durch die Gewichtssumme geteilt wird
 
@@ -2113,8 +2211,8 @@ insbesondere `0` für lauter Nullen und `1` für lauter Einsen:
 `Score(x) = Summe(x × Gewicht) / Summe(Gewichte) = x`
 
 Bei nur einem Teilwert gilt `(Teilwert × Gewicht) / Gewicht = Teilwert`.
-Deshalb verändert das einzige Gewicht von `complete_job` oder normalen
-Warteaktionen deren Score nicht.
+Dieses Ergebnis erklärt unmittelbar, welche Einzelterm-Gewichte während
+der Gewichtssuche fest bleiben.
 
 ##### HeuristicWeights
 
@@ -2122,9 +2220,26 @@ Warteaktionen deren Score nicht.
 enthält die lokalen Parameter und prüft sie beim Erzeugen auf `(0, 1]`.
 `calculate_action_score()` prüft oder begrenzt sie nicht selbst.
 
-[WeightOptimization](sources/SpineML/Control/HeuristicPolicy/WeightOptimization)
-verändert diese lokalen Parameter. Die
-[globalen Gewichte](#globale-gewichte-in-optimizationpy) bewerten dagegen ganze Produktionsläufe.
+Der gespeicherte Satz enthält **25 Felder**. Davon verändert die
+[Gewichtssuche](#optimierungsvorgang) **22 Felder**. Die folgenden drei
+bleiben auf ihren Startwerten:
+
+| Festes Feld | Warum es nicht gesucht wird |
+| --- | --- |
+| `complete_job_weight` | Der Score besteht nur aus Teilwert `1`; das Gewicht kürzt sich heraus. |
+| `wait_action_weight` | Normales Warten hat nur einen Teilwert, `1 − EDD` beziehungsweise den Ersatzwert `0.01`. |
+| `wait_defect_job_weight` | Auch Defektwarten hat nur einen Teilwert. Der zusätzliche Deadline-Abzug ist ein eigener, suchbarer Parameter. |
+
+Für die **22 mutierten Felder** verwendet die ES den Bereich
+`[0.000001, 1]`. Die positive Untergrenze verhindert Nullgewichte, die
+Obergrenze begrenzt den Suchraum. Diese Grenzen normieren die Gewichtssumme
+nicht auf `1`; die Division durch die jeweils verwendete Gewichtssumme
+erfolgt erst in der Aktionsbewertung.
+
+Die [globalen Gewichte](#globale-gewichte-in-optimizationpy) haben eine andere
+Aufgabe: Sie bewerten Produktionsdauer, Verspätung, Transport,
+Werkzeugwechsel und Qualität des **gesamten Fabriklaufs**. Sie sind nicht
+Teil des von der ES veränderten lokalen Gewichtssatzes.
 
 #### Rechenbeispiel: zwei Ablageziele
 
@@ -2190,72 +2305,65 @@ Die gewichteten Beiträge erklären den Vorteil von B:
 
 #### Ziel und Suchproblem
 
-Gesucht werden **lokale Heuristikgewichte**, mit denen die Fabrik niedrigere
-mittlere globale Produktionskosten erreicht. Die Bewertungsregeln der
-einzelnen Aktionen bleiben gleich; verändert wird ihre Gewichtung.
-**Lokaler Aktionsscore: höher ist besser. Globale Produktionskosten: kleiner ist besser.**
-Die globalen Bewertungsgewichte werden nicht mitoptimiert.
-
-Das ist ein **kontinuierlich parametrisiertes Blackbox-Problem**: Ein Gewichtssatz
-wird erst durch vollständige Simulationsläufe bewertet. Eine Gewichtsänderung
-kann andere Aktionen auslösen und damit viele spätere Entscheidungen verändern.
-Wir setzen deshalb weder einen glatten Kostenverlauf noch verfügbare Ableitungen voraus.
-
-Die Suche verwendet eine **(1+1)-Evolutionsstrategie mit angepasster
-Normalverteilungsstreuung und zufälligen Neustarts**. Dabei stehen
-`1 + 1` für einen aktuellen Ausgangssatz (**Parent**) und einen neu erzeugten
-Satz (**Mutation**), nicht für zwei Simulationsläufe.
-
-#### Ein Ausschnitt der Gewichtslandschaft
-
-Für diesen Ausschnitt werden zwei **lokale** Gewichte variiert:
-
-- **X:** Transportzeitgewicht beim Ablegen (`place_short_transport_time_weight`).
-- **Y:** Gewicht der freien Zielkapazität (`target_store_free_capacity_weight`).
-- **Z:** mittlere globale Kosten der vollständigen Simulationsläufe.
-
-Alle übrigen 23 gespeicherten Gewichte, die Fabrikdatei, die Seeds und die
-globale Bewertungsgrundlage bleiben fest. Die Messung verwendet `example_5.py`,
-fünf Werte je Achse und die Seeds `1` und `2`: 25 Gewichtskombinationen
-mit je zwei Läufen sowie zwei Standardläufe für die Zeitreferenzen.
-
-[![Gemessene globale Kosten für 25 Gewichtskombinationen in Example 5; links als 3D-Fläche, rechts als Kostenkarte](docs/diagrams/heuristic-weight-landscape.svg)](docs/diagrams/heuristic-weight-landscape.svg)
-
-[Grafik in Originalgröße öffnen](docs/diagrams/heuristic-weight-landscape.svg)
-· [Messdaten und Einstellungen](docs/measurements/heuristic-weight-landscape.json)
-
-Alle 50 bewerteten Läufe beendeten sämtliche Jobs. Die mittleren Kosten liegen
-zwischen `11.8424` und `12.7984`. Bei festem Kapazitätsgewicht `0.05` gilt:
+Die Heuristik trifft einzelne Entscheidungen anhand ihrer lokalen Scores.
+Die Gewichtssuche beurteilt dagegen das **Ergebnis des gesamten Fabriklaufs**.
+Gesucht wird ein lokaler Gewichtssatz, mit dem die Fabrik unter den gewählten
+Optimierungs-Seeds möglichst niedrige mittlere globale Kosten erreicht.
+Die Aktionsregeln, das Fabriklayout und die globalen Bewertungsgewichte bleiben fest.
 
 ```text
-Transportzeitgewicht 0.25 → Kosten 12.1395
-Transportzeitgewicht 0.50 → Kosten 12.3406
-Transportzeitgewicht 0.75 → Kosten 12.1142
-
-12.3406 > (12.1395 + 12.1142) / 2 ≈ 12.1269
+Lokale Entscheidung: größere Aktionsscores werden bevorzugt;
+                     der Selector kann eine fast gleich gute Alternative wählen.
+Gewichtssuche:       kleinere mittlere globale Kosten sind besser.
 ```
 
-Dieser gemessene Ausschnitt verletzt die Konvexitätsbedingung. Er beschreibt
-die Kostenfunktion an diesen Punkten, nicht den Verlauf einer ES-Suche.
-Aus 25 Punkten folgt weder eine vollständige Beschreibung des Gewichtsraums
-noch eine bestimmte Anzahl lokaler Minima.
+Die **22 suchbaren Gewichte sind kontinuierliche Parameter**. Ihre Wirkung
+entsteht aber durch die diskrete Aktionsauswahl: Eine Gewichtsänderung kann
+die gewählte Aktion unverändert lassen oder eine andere Aktion an die erste
+Stelle setzen. Dann kann sich auch der spätere Produktionsablauf ändern.
+Die Kosten werden deshalb mit der Simulation ermittelt, nicht direkt aus den
+Gewichten ausgerechnet. Eine Ableitung der Simulationskosten nach den Gewichten
+wird nicht bereitgestellt. Die Suche setzt keine Glattheit oder Konvexität voraus.
+
+Mit Gewichtssatz `w`, Simulations-Seed `s` und globalen Kosten `C(w, s)` lautet
+das Suchziel:
+
+```text
+J(w) = Summe(C(w, s) für alle Optimierungs-Seeds s) / Anzahl der Seeds
+
+Gesucht: möglichst kleines J(w).
+Zulässig: Jeder Seed-Lauf hat alle Jobs abgeschlossen.
+Suchbereich: jedes suchbare Gewicht liegt in [0.000001, 1].
+```
+
+Damit ist die Aufgabe eine **simulationsbasierte Blackbox-Optimierung**:
+Die Suche übergibt einen Gewichtssatz und erhält dessen Bewertung aus
+Fabrikläufen. Sie verwendet keine internen Ableitungen der Simulation.
 
 <a id="warum-diese-suchstrategie"></a>
 
 #### Warum eine (1+1)-Evolutionsstrategie?
 
-Das Verfahren ist eine nachvollziehbare Wahl für dieses Simulationsproblem:
+Die implementierte Suche ist eine **(1+1)-Evolutionsstrategie mit adaptiver
+Streuung und zufälligen Neustarts**. `1 + 1` bedeutet: Ein aktueller
+Ausgangssatz (**Parent**) wird mit genau einem neu erzeugten Satz (**Mutation**)
+verglichen. Die Bewertung beider Sätze kann jeweils mehrere Seed-Läufe umfassen.
 
-- Es benötigt nur Kostenbewertungen, keine Ableitungen.
-- Eine Mutation verändert alle 22 suchbaren Gewichte gemeinsam und kann
-  dadurch zusammenwirkende Kriterien untersuchen.
-- Eine gemeinsame Streuung `σ` steuert die Größe der Änderungen.
-- Zufällige Neustarts erschließen andere Ausgangspunkte.
-- Ein Kandidatenbudget begrenzt den Aufwand; der beste gefundene Satz bleibt erhalten.
+Die Eigenschaften des Problems führen zu folgenden Entwurfsentscheidungen:
 
-Das begründet die Wahl, **beweist aber keine Überlegenheit gegenüber anderen
-Suchverfahren und garantiert kein globales Optimum**. Wie gut ein gefundener
-Satz neue Fabrikfälle steuert, zeigt erst der getrennte Steuerungsvergleich.
+| Eigenschaft der Aufgabe | Umsetzung im Suchverfahren |
+| --- | --- |
+| Die Bewertung entsteht erst durch Fabriksimulationen; eine verwendbare Ableitung liegt nicht vor. | Die ES benötigt nur die gemessenen Kosten eines Kandidaten. |
+| Mehrere Gewichtungen wirken bei einer Entscheidung zusammen. | Eine Mutation verändert alle 22 suchbaren Gewichte gemeinsam. |
+| Eine passende Änderungsgröße ist vor der Suche nicht bekannt. | Die Streuung `σ` wird anhand erfolgreicher und erfolgloser Mutationen angepasst. |
+| Von einem Ausgangspunkt aus kann die Suche ohne weitere Verbesserung bleiben. | Nach einer einstellbaren Zahl erfolgloser Mutationen wird ein neuer zufälliger Ausgangssatz bewertet. |
+| Jede Bewertung kostet mehrere Simulationsläufe. | Es wird ein Kandidat nach dem anderen bewertet; ein Gesamtbudget begrenzt die Anzahl. Bereits bewertete Parentkosten werden weiterverwendet. |
+
+So werden eine lokale Verbesserungssuche und das Erkunden anderer
+Ausgangspunkte verbunden. **Das Ergebnis ist der beste tatsächlich geprüfte
+gültige Satz dieses Suchlaufs, keine Garantie für das globale Optimum.**
+Seine Leistung auf neuen Fabrikzufällen wird anschließend mit getrennten
+Test-Seeds im Steuerungsvergleich geprüft.
 
 <a id="gesamter-optimierungsablauf"></a>
 
@@ -2291,10 +2399,12 @@ ersten Parent und den ersten globalen Bestwert.
 <a id="baseline-technik"></a>
 
 Die **Optimierungs-Seeds** steuern den Fabrikzufall, etwa Defektprüfungen.
-Jeder Lauf erhält eine frische Policy und Simulation. Gleiche Seeds verbessern
-die Vergleichbarkeit; andere Steuerungsentscheidungen können trotzdem zu
-anderen Abläufen führen. Der getrennte **Such-Seed** steuert die
-Normalverteilungsziehungen und die zufälligen Neustarts.
+`HeuristicPolicyFactory` startet mit demselben Seed außerdem den eigenen
+Zufallsgenerator des Selectors. Jeder Lauf erhält eine frische Policy und
+Simulation. Gleiche Seeds verbessern die Vergleichbarkeit; andere
+Steuerungsentscheidungen können trotzdem zu anderen Abläufen führen.
+Der getrennte **Such-Seed** steuert ausschließlich die Normalverteilungsziehungen
+für Mutationen und die zufälligen Neustarts der Gewichtssuche.
 
 <a id="2-varianten-der-lokalen-gewichte-erstellen"></a>
 <a id="2-varianten-des-lokalen-gewichtssatzes-erstellen"></a>
@@ -2304,6 +2414,9 @@ Normalverteilungsziehungen und die zufälligen Neustarts.
 `HeuristicWeights` enthält **25 gespeicherte Felder**. Davon werden **22 gesucht**.
 `complete_job_weight`, `wait_action_weight` und `wait_defect_job_weight`
 bleiben während der gesamten Suche auf ihren Startwerten, auch bei Neustarts.
+Sie stehen jeweils als einziges Gewicht in einem gewichteten Durchschnitt:
+`(Teilwert × Gewicht) / Gewicht = Teilwert`. Eine Änderung dieser Gewichte
+ändert daher den zugehörigen Score nicht.
 
 Für jedes der 22 suchbaren Gewichte wird unabhängig ein normalverteilter
 Zufallswert gezogen:
@@ -2329,8 +2442,10 @@ Zeitgrenze. Die lokalen Gewichte bleiben innerhalb eines Laufs unverändert.
 
 **Gültigkeit:** Bleibt bei irgendeinem Seed ein Job unfertig, ist der
 gesamte Kandidat ungültig (`valid=False`, Kosten `None`).
-Er kann weder Parent noch global bester Satz werden. Ein solcher
-Zeitlimit-Fall ist von einem technischen Simulationsfehler zu unterscheiden.
+Er kann keinen gültigen Parent für weitere Mutationen und keinen Bestwert
+liefern. Die tatsächlich beobachteten Kennzahlen bleiben im Bericht erhalten.
+Ein technischer Simulationsfehler wird als Fehler gemeldet und nicht als
+schlechter Kandidatenkostenwert behandelt.
 Sind bereits die Standardreferenzen unvollständig, beginnt keine Suche.
 
 <a id="globale-bewertungszahl"></a>
@@ -2349,11 +2464,9 @@ Die ausführliche Rechnung steht unter
 
 <a id="mittelwert-über-die-seeds"></a>
 
-Für einen gültigen Kandidaten zählt der Mittelwert seiner Seed-Kosten:
-
-```text
-mean_global_cost = Summe(Kosten je Seed) / Anzahl der Seeds
-```
+Der Kostenmittelwert `J(w)` wird als `mean_global_cost` gespeichert.
+Er entscheidet über die Annahme der Mutation, nicht das Ergebnis eines
+einzelnen Seeds.
 
 Ein erfundenes Rechenbeispiel, keine Messung:
 
@@ -2384,8 +2497,9 @@ Erfolge vergrößern die Streuung, Misserfolge verkleinern sie.
 **Die Bewertung des ersten Startsatzes und der Neustarts zählt nicht als
 Mutationserfolg oder -misserfolg dieser Regel.**
 
-Unabhängig vom Parent wird der **global beste Satz aller bisherigen
-gültigen Bewertungen** gespeichert. Nur eine strenge Verbesserung ersetzt ihn.
+Unabhängig vom Parent wird der **beste Satz des gesamten Suchlaufs** gespeichert.
+Dieser globale Bestwert umfasst alle gültigen Bewertungen über sämtliche
+Neustarts hinweg. Nur eine strenge Verbesserung ersetzt ihn.
 
 <a id="weitere-iterationen-neustart-vorzeitiges-ende-und-rückgabewerte-im-code"></a>
 <a id="5-weitere-iteration-ausführen"></a>
@@ -2394,8 +2508,9 @@ gültigen Bewertungen** gespeichert. Nur eine strenge Verbesserung ersetzt ihn.
 
 Nach voreingestellt **20 aufeinanderfolgenden erfolglosen Mutationen**
 wird ein **neuer zufälliger Parentkandidat** erzeugt. Seine 22 suchbaren
-Gewichte werden im zulässigen Bereich zufällig gewählt; die drei festen
-Felder bleiben erhalten. Die Streuung wird auf den Anfangswert zurückgesetzt.
+Gewichte werden unabhängig und gleichverteilt aus `[0.000001, 1]` gezogen;
+die drei festen Felder bleiben erhalten. Die Streuung wird auf den Anfangswert
+zurückgesetzt, der Erfolglos-Zähler beginnt wieder bei `0`.
 
 Ein Neustart darf schlechter als der globale Bestwert sein:
 Er soll einen anderen Bereich erschließen. Beispiel:
@@ -2426,8 +2541,8 @@ Mit den Vorgaben beträgt der maximale Simulationsumfang:
 = höchstens 102 Simulationen
 ```
 
-Es sind **nicht 50 Runden mit mehreren Nachbarn**. Der anschließende
-Steuerungsvergleich auf getrennten Test-Seeds ist darin nicht enthalten.
+Der anschließende Steuerungsvergleich auf getrennten Test-Seeds ist darin
+nicht enthalten.
 
 #### Gewichte speichern und Steuerungen vergleichen
 
@@ -2435,7 +2550,6 @@ Eine erfolgreiche Suche liefert den global besten Satz als `best_weights`
 und seine Kosten als `best_mean_global_cost`. Die Weboberfläche speichert
 `heuristic_weights.json` und `optimization_report.json` im Suchlaufordner.
 Eine Tabellenwahl zeigt den gespeicherten Bericht, ohne erneut zu rechnen.
-Auch bereits vorhandene abgeschlossene Berichte bleiben ansehbar.
 
 Für den getrennten [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen)
 werden die gewünschten Ergebnisse unter **„Optimierte Heuristiken“** gewählt.
@@ -2507,8 +2621,8 @@ zusätzlich global bewertet.
 ##### Globale Gewichte und Rechenbeispiel
 
 Die Tabelle verwendet die globalen Gewichte aus `web_app.py`.
-Laufdaten und Referenzen sind erfundene Beispieldaten, keine Messungen
-der Gewichtslandschaft. Sie ergeben den Kostenwert `8.65` für A im
+Laufdaten und Referenzen sind erfundene Rechenbeispiele. Sie ergeben
+den Kostenwert `8.65` für A im
 Seed-Beispiel oben. Zeiten stehen in Stunden.
 
 | Kennzahl                        | Umrechnung im Beispiel | Globales Gewicht | Beitrag zur Bewertungszahl |
@@ -2558,8 +2672,10 @@ Weitere [Zuständigkeiten](#projektstruktur-und-zuständigkeiten) stehen oben.
   der gültigen Kandidaten. Schlechtere Versuche dürfen vorkommen; sie
   verdrängen den global besten Satz nicht. Ungültige Ergebnisse erhalten
   keine künstlichen Kosten von `0`.
-- **Bedeutung:** Die Kurve zeigt die zeitliche Suchreihenfolge, keinen
-  zweidimensionalen Schnitt durch den Gewichtsraum wie die 3D-Messung.
+- **Bester Kostenwert:** Die zusätzliche Bestwertkurve zeigt das kleinste
+  gültige Kostenmittel aller bis dahin bewerteten Kandidaten. Sie kann nur
+  gleich bleiben oder sinken, auch wenn ein Neustart einen schlechteren Parent setzt.
+- **Bedeutung:** Beide Kurven folgen der Reihenfolge der Kandidatenbewertungen.
 
 ###### Einzelne Produktionskennzahlen
 
@@ -2630,13 +2746,17 @@ läuft ohne 3D-Anzeige:
 
 `SimulationRunner(layout, scenario, till=...)` begrenzt die **Simulationszeit**.
 Ohne Grenze läuft die Simulation bis zum regulären Abschluss.
-Der Abschlussstatus unterscheidet regulär beendete und unvollständige Läufe.
-Für die Gewichtssuche ist ein Lauf mit unfertigen Jobs kein gültiges Ergebnis.
+Standardmäßig meldet `run_policy()` einen Fehler, wenn Jobs unfertig bleiben.
+Mit `allow_incomplete=True` liefert er auch dann die tatsächlich erfassten
+Kennzahlen; `unfinished_jobs` zeigt die offenen Jobs an.
+Die Gewichtssuche verwendet diese Möglichkeit, um begrenzte Suchläufe zu
+protokollieren. Sie lehnt einen Kandidaten mit offenen Jobs als ungültig ab,
+statt Teilkennzahlen als günstiges Produktionsergebnis zu behandeln.
 
 ### Mehrere Läufe beauftragen: `ParallelSimulationRunner.py`
 
 [`ParallelSimulationRunner`](sources/SpineML/SimulationExecution/ParallelSimulationRunner.py)
-verteilt unabhängige vollständige Läufe auf zusätzliche Python-Prozesse.
+verteilt unabhängige Simulationsläufe auf zusätzliche Python-Prozesse.
 Jeder **Worker-Prozess** bearbeitet jeweils einen Lauf; zusammen bilden sie
 den **Prozesspool**. Jeder Worker erstellt seinen `SimulationRunner` einmal
 und verwendet ihn weiter. Das Diagramm zeigt einen solchen Worker.
@@ -2675,7 +2795,10 @@ sequenceDiagram
    einen Gewichtssatz und erzeugt daraus die heuristische Policy.
 3. **Laufaufträge zusammenstellen:**
    `SimulationRunRequest(policy_factory, seed)` beschreibt einen Lauf.
-   Ein Gewichtssatz mit zwei Seeds braucht zwei Aufträge.
+   Ein Gewichtssatz mit zwei Seeds braucht zwei Aufträge. Die Gewichtssuche
+   setzt zusätzlich `max_simulation_time` auf ihre feste Zeitgrenze.
+   Für Suchkandidaten gilt `allow_incomplete=True`, für die vollständig
+   erforderlichen Standardreferenzläufe `False`.
 4. **Läufe ausführen:** `results = runner.run_many(requests)` startet beim ersten
    nicht leeren Aufruf den Pool. Jeder Worker lädt das Modell einmal.
    Je Auftrag erstellt er eine neue Policy und ruft `SimulationRunner.run_policy()` auf.
@@ -2720,10 +2843,10 @@ Die parallele Gewichtssuche verwendet die eingestellte Workerzahl.
 [worker_limits.py](sources/apps/_internal/worker_limits.py) ermittelt sie aus
 der **logischen CPU-Anzahl des Rechners**, auf dem der Webserver läuft.
 
-Es gibt keine allgemeine Projektgrenze von 20 Workern. Für den verwendeten
-Python-`ProcessPoolExecutor` gilt unter Windows zusätzlich die technische
-Grenze von 61 Workern pro Pool. Verwendet wird die kleinere Zahl aus
-CPU-Anzahl und dieser Grenze. Das Netztraining nutzt einen anderen
+Für den verwendeten Python-`ProcessPoolExecutor` gilt unter Windows zusätzlich
+die technische Grenze von 61 Workern pro Pool. Die Obergrenze ist dort die
+kleinere Zahl aus logischer CPU-Anzahl und Prozesspoolgrenze; auf anderen
+Plattformen ist es die logische CPU-Anzahl. Das Netztraining nutzt einen anderen
 Prozessmechanismus; seine tatsächlich nutzbare Parallelität hängt außerdem
 von der Zahl gleichzeitig gesammelter Episoden ab.
 
@@ -2737,9 +2860,8 @@ und Poolprozesse getrennt:
 
 **Beispiel:** Ein Kandidat mit den Seeds `1, 2` braucht zwei Simulationsaufträge.
 Bei vier gewählten Workern können trotzdem nur zwei davon gleichzeitig laufen.
-Die (1+1)-ES bewertet zuerst diesen Satz vollständig und erzeugt erst danach
-den nächsten. Sie füllt den Pool nicht mit einem Stapel zukünftiger Kandidaten.
-Mehr Seeds können entsprechend mehr Worker beschäftigen.
+Die (1+1)-ES bewertet zuerst diesen Satz mit allen Seeds und erzeugt erst
+danach den nächsten. Mehr Seeds können entsprechend mehr Worker beschäftigen.
 
 Der Pool bleibt über Referenzen und Suche erhalten und wird danach geschlossen.
 Der ausdrücklich gestartete Steuerungsvergleich verwaltet eigene Worker.
@@ -2750,26 +2872,20 @@ Beschleunigung. Poolstart, Modellladen, Rechnerlast und Speicherbedarf kosten Ze
 Simulierte Fabrikzeit wird in Stunden gemessen, reale Rechenzeit in Sekunden.
 
 <a id="rechenzeit-eines-simulationslaufs-messen"></a>
-<a id="gemessener-vergleich-für-example-5"></a>
 
-#### Gemessener Vergleich für Example 5: 20 Läufe
+#### Simulationsumfang und reale Laufzeit
 
-Diese bereits vorhandene Messung betrifft **einen festen Stapel von 20
-Standardheuristikläufen** mit Seeds `1–20`, nicht die (1+1)-ES.
-Der Messrechner war ein Intel Core i7-13700H mit 14 physischen Kernen und
-20 logischen Prozessoren. Diese Zahlen sind keine Projektanforderung.
+Für einen ununterbrochenen Suchlauf mit `B` Kandidatenbewertungen und `S`
+Optimierungs-Seeds sind höchstens
+`S + B × S` Simulationen vorgesehen: einmal `S` Standardreferenzläufe und
+anschließend höchstens `B` Kandidaten mit jeweils `S` Läufen. Das Budget zählt
+den ersten Startsatz und die zufälligen Neustarts mit.
 
-| Poolprozesse | Gesamtzeit inklusive Poolstart und -ende | Beschleunigung gegenüber einem Poolprozess |
-| --- | ---: | ---: |
-| `1` | `211.6 s` | `1.00×` |
-| `14` | `42.4 s` | `4.99×` |
-| `20` | `39.2 s` | `5.40×` |
-
-Die Kennzahlen wurden je Seed auf Gleichheit geprüft. Der Rohbericht liegt
-nicht im Repository; die Werte sind keine neue Messung des aktuellen Codes.
-**Für die neue Gewichtssuche wird daraus keine Gesamtlaufzeit abgeleitet**:
-Bei zwei Optimierungs-Seeds hat ein einzelner ES-Kandidat nur zwei
-parallel ausführbare Läufe.
+Wie lange das auf einem Rechner dauert, hängt zusätzlich von der Fabrik,
+den gewählten Aktionen, der Workerzahl und der Rechnerlast ab. Die endliche
+Simulationszeitgrenze begrenzt Fabrikstunden je Lauf, keine reale PC-Laufzeit.
+Fortschritt und gemessene reale Laufzeit erscheinen während der Suche in der
+Weboberfläche; der Suchbericht hält die tatsächlich erfassten Läufe fest.
 
 <a id="rlcontrol-erste-rl-umgebung"></a>
 <a id="rlpolicy-erste-rl-umgebung"></a>
@@ -4685,7 +4801,9 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 - Nur vollständig beendete Seed-Läufe ergeben einen gültigen Kandidaten.
   Kleinere mittlere globale Kosten sind besser.
 - Die Suche verwaltet den aktuellen Parent und den global besten Satz getrennt.
-  Eine schlechtere zufällige Neustartbewertung verliert den Bestwert nicht.
+  Der globale Bestwert bedeutet hier: der beste **bisher geprüfte gültige**
+  Satz. Ein Neustart kann einen anderen Ausgangspunkt untersuchen, ohne
+  diesen Bestwert zu verlieren.
 
 **3. Ergebnisse ansehen**
 
@@ -4693,8 +4811,8 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 - Das Häkchen zeigt gespeicherte Kostenkurven und Kennzahlen; es startet
   keine neue Suche. Entfernen blendet nur die Anzeige aus.
 - Eine erfolgreiche Suche speichert `heuristic_weights.json` und
-  `optimization_report.json`. Auch vorhandene abgeschlossene Berichte
-  bleiben ansehbar.
+  `optimization_report.json`. Die Ergebnisse stehen nach einem erneuten
+  Webstart wieder in der Tabelle.
 - Ungültige Kandidaten haben keinen Kostenwert und können nicht gewinnen.
   Ohne gültigen Kandidaten wird kein bester Gewichtssatz ausgegeben.
 
@@ -4724,25 +4842,29 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 
 ##### Konfigurationsparameter der Heuristikoptimierung
 
-Ein gespeicherter Satz umfasst **25 Heuristikfelder**, davon **22 suchbare**.
-`complete_job_weight`, `wait_action_weight` und `wait_defect_job_weight`
-bleiben auf ihren Startwerten. Die folgenden Felder steuern das Suchverfahren,
-nicht die globale Kostenbewertung.
+Gesucht werden **22 lokale Gewichte**; gespeichert werden alle **25 Felder**
+von `HeuristicWeights`. Die drei Einzelterm-Gewichte bleiben auf ihren
+Startwerten, wie unter [HeuristicWeights](#heuristicweights) erklärt.
+Die folgenden Felder steuern den Rechenaufwand und das Suchverhalten.
+Sie verändern weder die Bewertungsformel noch die Produktionsziele.
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
 | **Maximale Kandidatenbewertungen** | `50` | Gesamtbudget einschließlich erstem Startsatz, Mutationen und Neustarts. Jeder Satz wird mit allen Optimierungs-Seeds bewertet. |
 | **Parallele CPU-Worker für die Gewichtssuche** | `min(4, Rechnergrenze)` | Höchstens so viele Seed-Läufe gleichzeitig. Bei zwei Seeds können höchstens zwei Worker an einem Kandidaten arbeiten. |
-| **Simulationszeitgrenze je Lauf** | `10000` Stunden | Endliche simulierte Fabrikzeit für jeden Referenz- und Suchlauf, keine realen PC-Sekunden. |
-| **Anfangsstreuung σ** | `0.1` | Absolute Standardabweichung der gemeinsamen normalverteilten Mutation der 22 suchbaren Gewichte; keine Prozentangabe. |
-| **Neustart nach N erfolglosen Mutationen** | `20` | Nach so vielen aufeinanderfolgenden Mutationen ohne strenge Parentverbesserung wird ein zufälliger Neustart versucht. |
+| **Simulationszeitgrenze je Lauf** | `10000` Stunden | Grenze in simulierten Fabrikstunden für Referenz- und Suchläufe. Ein Referenzlauf muss innerhalb dieser Grenze sämtliche Jobs beenden. Bleibt ein Suchlauf unvollständig, ist sein Kandidat ungültig. |
+| **Anfangsstreuung σ** | `0.1` | Jedes der 22 Gewichte erhält eine eigene unabhängige normalverteilte Änderung mit derselben Standardabweichung `σ`. `0.1` ist eine absolute Größenordnung der Änderung, kein Prozentsatz und kein fester Additionsbetrag. |
+| **Neustart nach N erfolglosen Mutationen** | `20` | Nach so vielen aufeinanderfolgenden Mutationen ohne strenge Verbesserung des aktuellen Parents wird ein zufälliger Neustart versucht. Ist keiner mehr erlaubt, endet die Suche. |
 | **Maximale Neustarts** | `3` | Höchstens so viele neue zufällige Ausgangssätze; `0` deaktiviert Neustarts. Ihre Bewertungen verbrauchen Kandidatenbudget. |
-| **Optimierungs-Seeds** | `1, 2` | Fabrikzufall der Referenz- und Kandidatenläufe. Der Mittelwert aller Seed-Kosten entscheidet. |
+| **Optimierungs-Seeds** | `1, 2` | Jeder Seed startet einen eigenen Fabriklauf und den Auswahlzufall seines Heuristik-Selectors. Referenz- und Kandidatensätze erhalten dieselbe Seedliste. Der Mittelwert der gültigen Seed-Kosten bewertet den Satz. |
 | **Such-Seed** | `0` | Getrennter Zufall für Mutationen und Neustarts. `0` ist ein gültiger Seed und schaltet den Zufall nicht aus. |
 
 Mit den Vorgaben entstehen **höchstens 102 Simulationen**:
 `2` zusätzliche Standardreferenzläufe plus `50 × 2` Kandidatenläufe.
-Der spätere Steuerungsvergleich gehört nicht dazu.
+Die Suche kann ihre Abbruchbedingung schon vor dem Kandidatenbudget erreichen.
+Der getrennt gestartete Steuerungsvergleich gehört nicht zu diesem Umfang.
+Die Vorgaben sind Startwerte für Versuche, keine als optimal nachgewiesenen
+Einstellungen für jede Fabrik.
 
 ##### Zulässige Eingaben und Gewichtsgrenzen
 
@@ -4764,6 +4886,8 @@ Der spätere Steuerungsvergleich gehört nicht dazu.
 Fabrikkonfigurationen. Die Eingabe `1-5` entspricht fünf Läufen je Satz.
 Zunächst läuft die Standardheuristik mit diesen Seeds für die Zeitreferenzen,
 danach jeder Suchkandidat für seinen Kostenmittelwert.
+Die jeweilige Heuristik-Factory verwendet den Seed auch für den eigenen
+Auswahlzufall des Selectors, etwa zum Auflösen gleich bewerteter Aktionen.
 
 Der Such-Seed bestimmt dagegen die gezogenen Gewichtsänderungen und
 Neustartwerte. Gleiche Einstellungen, Such-Seeds und Programmstände machen

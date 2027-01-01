@@ -59,11 +59,11 @@
   <text class="small" x="202" y="640">(jeweils das Feld mit Endung _weight)</text>
 
   <rect class="note" x="1020" y="505" width="355" height="145"/>
-  <text class="heading" x="1197" y="537">Streuung nur nach Mutation</text>
+  <text class="heading" x="1197" y="537">σ und Erfolglos-Zähler</text>
   <text x="1197" y="566">Erfolg: σ × 1.5; Zähler = 0</text>
   <text x="1197" y="594">Misserfolg: σ × 1.5⁻¼; Zähler + 1</text>
   <text class="small" x="1197" y="620">σ bleibt in [0.000001, 1].</text>
-  <text class="small" x="1197" y="642">Start / Neustart: keine Anpassung.</text>
+  <text class="small" x="1197" y="642">Start / Neustart: keine Erfolgsregel.</text>
 
   <path class="flow" d="M700 650 V695"/>
   <rect class="best" x="450" y="695" width="500" height="85"/>

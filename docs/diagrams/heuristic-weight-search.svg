@@ -53,10 +53,10 @@
 
   <rect class="note" x="25" y="505" width="355" height="145"/>
   <text class="heading" x="202" y="537">25 gespeicherte Felder</text>
-  <text x="202" y="565">22 Gewichte gemeinsam ändern.</text>
-  <text class="small" x="202" y="592">3 Felder bleiben auf ihren Startwerten:</text>
-  <text class="small" x="202" y="616">complete_job, wait_action, wait_defect_job</text>
-  <text class="small" x="202" y="640">(jeweils das Feld mit Endung _weight)</text>
+  <text x="202" y="565">21 Gewichte gemeinsam ändern.</text>
+  <text class="small" x="202" y="592">4 Felder bleiben auf ihren Startwerten:</text>
+  <text class="small" x="202" y="616">3 Einzelterm-Gewichte</text>
+  <text class="small" x="202" y="640">+ Deadline-Abzug für Defektwarten</text>
 
   <rect class="note" x="1020" y="505" width="355" height="145"/>
   <text class="heading" x="1197" y="537">σ und Erfolglos-Zähler</text>
@@ -88,7 +88,7 @@
   <rect class="card" x="25" y="990" width="380" height="120"/>
   <text class="heading" x="215" y="1023">Eine Mutation erzeugen</text>
   <text x="215" y="1051">w′ = begrenzen(w + σ × N(0, 1))</text>
-  <text class="small" x="215" y="1079">22 Ziehungen; Gewichte in [10⁻⁶, 1]</text>
+  <text class="small" x="215" y="1079">21 Ziehungen; Gewichte in [10⁻⁶, 1]</text>
   <text class="small" x="215" y="1101">Ein weiterer Budgetplatz wird verbraucht.</text>
   <path class="flow" d="M215 990 V945 H12 V402 H450"/>
 
@@ -102,7 +102,7 @@
 
   <rect class="card" x="990" y="1155" width="385" height="110"/>
   <text class="heading" x="1182" y="1186">Echter zufälliger Neustart</text>
-  <text x="1182" y="1214">22 Gewichte neu · σ = Anfangswert</text>
+  <text x="1182" y="1214">21 Gewichte neu · σ = Anfangswert</text>
   <text class="small" x="1182" y="1242">Bestwert bleibt · Zähler auf 0</text>
   <path class="flow" d="M1375 1210 H1388 V402 H950"/>
 

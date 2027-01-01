@@ -28,6 +28,39 @@ _SAVED_METRIC_FIELDS = (
 )
 
 
+def assert_heuristic_score_compatibility(payload, *, project_root=None):
+    """Blockiert Gewichte mit nachweislich anderen Auswahl-/Bewertungsregeln.
+
+    Das Fehlen einer Prüfsumme ist kein Kompatibilitätsnachweis. Solche
+    einfachen Gewichtsdateien bleiben jedoch als bestehende API zulässig.
+    Gespeicherte Berichte und Graphen werden durch diese Prüfung nicht gefiltert.
+    """
+    provenance = payload.get("provenance") if isinstance(payload, Mapping) else None
+    configuration = provenance.get("configuration") if isinstance(provenance, Mapping) else None
+    hashes = configuration.get("evaluation_source_hashes") if isinstance(configuration, Mapping) else None
+    rule_files = (
+        "SpineML/Control/HeuristicPolicy/LocalHeuristicActionEvaluator.py",
+        "SpineML/Control/HeuristicPolicy/HeuristicActionSelector.py",
+    )
+    if not isinstance(hashes, Mapping) or not any(name in hashes for name in rule_files):
+        return
+    from apps._internal.optimization.optimization_resume import _code_hash
+
+    root = Path(project_root or _PROJECT_ROOT).resolve()
+    for rule_file in rule_files:
+        if rule_file not in hashes:
+            continue
+        expected = hashes[rule_file]
+        if not isinstance(expected, str) or len(expected) != 64:
+            raise ValueError("Die gespeicherte Prüfsumme der Heuristik-Auswahl- oder "
+                             "Bewertungsregeln ist ungültig.")
+        current = _code_hash((root / "sources" / rule_file).read_text(encoding="utf-8-sig"))
+        if current != expected:
+            raise ValueError("Die Heuristik-Auswahl- oder Bewertungsregeln wurden geändert. "
+                             "Diese Gewichte müssen mit den aktuellen Regeln neu optimiert werden. "
+                             "Gespeicherte Berichte und Graphen bleiben erhalten.")
+
+
 def _saved_number(value):
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         try:

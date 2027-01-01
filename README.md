@@ -1045,7 +1045,7 @@ Alle drei Policies nutzen standardmäßig den
 
 | Konkrete Policy                                                                        | Aktionsauswahl                                                                                                                                       |
 | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`HeuristicPolicy`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py)       | `LocalHeuristicActionEvaluator` berechnet die Scores; `HeuristicActionSelector` wählt anhand dieser Scores aus.                                 |
+| [`HeuristicPolicy`](sources/SpineML/Control/HeuristicPolicy/HeuristicPolicy.py)       | Der Selector sperrt Warten bei einer angebotenen Nicht-Warteaktion. Der Evaluator bewertet die verbleibenden Kandidaten; der Selector wählt anhand ihrer Scores. |
 | [`RandomPolicy`](sources/SpineML/Control/RandomPolicy/RandomPolicy.py)                | Wählt gleichverteilt zufällig unter Nicht-Warteaktionen. Warten ist nur der Fallback; ausgewählte Picks erhalten die neutrale Priorität `0.0`. |
 | [`RLSimulationPolicy`](sources/SpineML/Control/RLPolicy/Shared/RLSimulationPolicy.py) | Eine übergebene Entscheidungsfunktion wählt den Index eines Kandidaten. Gibt es nur einen Kandidaten, wird er standardmäßig direkt übernommen.  |
 
@@ -1063,9 +1063,9 @@ flowchart TD
         P --> G["SpineActionGenerator.generate_actions()<br/>erzeugt Kandidaten für ein Objekt"]
 
         subgraph Heuristik["HeuristicPolicy"]
-            HS["HeuristicActionSelector<br/>Bewertung anfordern und Aktion auswählen"]
+            HS["HeuristicActionSelector<br/>Wartemaske anwenden, Bewertung anfordern<br/>und Aktion auswählen"]
             HE["LocalHeuristicActionEvaluator<br/>Score eines Kandidaten berechnen"]
-            HS -->|Bewertungsanfrage für jeden Kandidaten| HE
+            HS -->|Bewertungsanfrage für jeden zugelassenen Kandidaten| HE
             HE -->|Score zurück| HS
         end
 
@@ -1463,7 +1463,7 @@ verbindet dafür drei austauschbare Bausteine:
 | --- | --- |
 | `SpineActionGenerator` | Erzeugt die technisch möglichen Aktionen mit ihren Payloads. Bei Picks trägt er bereits die EDD-/Queue-Priorität ein. |
 | `LocalHeuristicActionEvaluator` | Ermittelt die für die Aktion geltenden Teilwerte, kombiniert sie mit den lokalen Gewichten und berechnet den Score. |
-| `HeuristicActionSelector` | Wählt anhand dieser Scores einen angebotenen Kandidaten. Er erzeugt keine zusätzliche Aktion. |
+| `HeuristicActionSelector` | Sperrt Warteaktionen, sobald eine Nicht-Warteaktion angeboten wird. Lässt die übrigen Kandidaten bewerten und wählt anhand ihrer Scores. |
 
 Standardmäßig verwendet der Evaluator `HeuristicWeights()`. Ein optimierter
 Satz ändert die Gewichtung derselben Regeln; es handelt sich nicht um eine
@@ -1496,7 +1496,8 @@ lokalen Regeln mit der [Gewichtsoptimierung](#optimierungsvorgang).
    nur Objekte mit `is_waiting_for_action=True`.
 3. **Für das aktuelle Objekt auswählen.** Seine `current_object_id` und die
    Arbeitskopie bilden die `PolicyObservation`. Generator, Evaluator und
-   Selector erzeugen, bewerten und wählen die Aktion.
+   Selector erzeugen die Kandidaten, wenden die Wartemaske an, bewerten die
+   verbleibenden Kandidaten und wählen die Aktion.
 4. **Zielkapazität vormerken.** Bei einer Ablage- oder Verarbeitungsaktion
    bucht `reserve_destination_in_snapshot()` einen freien Zielplatz in der
    Arbeitskopie. Der Generator berücksichtigt diesen Platz bei den folgenden
@@ -1523,7 +1524,8 @@ flowchart TD
     A[Zustandsdaten der Fabrik] --> B[Arbeitskopie anlegen]
     B --> C[Nächstes wartendes Objekt betrachten]
     C --> D[Generator erzeugt mögliche Aktionen]
-    D --> E[Evaluator berechnet Teilwerte und Scores]
+    D --> M[Selector sperrt Warten,<br/>wenn eine Nicht-Warteaktion angeboten wird]
+    M --> E[Evaluator berechnet Teilwerte und Scores<br/>der verbleibenden Kandidaten]
     E --> F[Selector wählt eine angebotene Aktion]
     F --> G[Auswahl sammeln und Zielplatz<br/>in der Arbeitskopie vormerken]
     G --> H{Weitere wartende Objekte?}
@@ -1547,23 +1549,37 @@ Er erzeugt keine Aktionen. Random- und RL-Policy verwenden ihn nicht.
 Der Standard-Selector arbeitet so:
 
 1. Ohne Kandidaten eine leere `PolicyDecision` zurückgeben.
-2. Jeden Kandidaten unverändert mit
+2. **Wartemaske anwenden:** Ist mindestens eine angebotene Aktion keine
+   Warteaktion, alle Aktionen mit `action_type` beginnend mit `wait_`
+   ausschließen. Gibt es ausschließlich Warteaktionen, bleiben diese erlaubt.
+3. Die verbleibenden Kandidaten unverändert mit
    `LocalHeuristicActionEvaluator.evaluate_action()` bewerten, ohne zusätzliche
    Payload-Vorbereitung.
-3. Alle Aktionen mit dem höchsten Score als beste Aktionen sammeln.
-4. Aktionen bis `0.05` **Scorepunkte** darunter als fast gleich gut sammeln, beispielsweise
+4. Alle zugelassenen Aktionen mit dem höchsten Score als beste Aktionen sammeln.
+5. Aktionen bis `0.05` **Scorepunkte** darunter als fast gleich gut sammeln, beispielsweise
    ab `0.75` bei einem Höchstscore von `0.80`.
-5. **Exploration:** Mit `EXPLORATION_EPSILON = 0.10` eine fast gleich gute,
-   aber nicht exakt beste Alternative ausprobieren. Dabei Nicht-Warteaktionen
-   bevorzugen. Ohne solche Alternative eine exakt beste Aktion wählen.
-6. **Sonst:** Zufällig eine exakt beste Aktion wählen, also nur Gleichstände auflösen.
+6. **Exploration:** Mit `EXPLORATION_EPSILON = 0.10` eine fast gleich gute,
+   aber nicht exakt beste Alternative ausprobieren. Ohne solche Alternative
+   eine exakt beste Aktion wählen.
+7. **Sonst:** Zufällig eine exakt beste Aktion wählen, also nur Gleichstände auflösen.
 
 Die gewählte Aktion geht als `PolicyDecision` an die `HeuristicPolicy`.
 Die kleine Zufallskomponente verhindert, dass ausschließlich die exakt
 bestbewerteten Aktionen ausprobiert werden. Sie bleibt auf die genannten
-nahezu gleich bewerteten Kandidaten beschränkt. Gibt es unter diesen echten
-Alternativen nur Warteaktionen, kann auch eine davon gewählt werden.
-Die Heuristik hat also **kein allgemeines Warteverbot**.
+nahezu gleich bewerteten, **nicht gesperrten** Kandidaten beschränkt. Eine
+gesperrte Warteaktion kann auch durch Exploration oder einen Scoregleichstand
+nicht gewählt werden.
+
+Beispiel: Der Generator bietet „Job freigeben“ und „Warten“ an. Der Selector
+entfernt „Warten“ aus seiner Auswahl und lässt nur „Job freigeben“ bewerten.
+Bietet der Generator ausschließlich „Warten“ an, bleibt diese Aktion erlaubt.
+Das gilt ebenso bei Defekten: Sind Nacharbeit, Herabstufung oder Ausschuss
+angeboten, ist `wait_job` gesperrt.
+
+**Die Maske ist eine Auswahlregel des Heuristik-Selectors.** Sie verändert
+weder die Generator-Kandidaten noch die Warteformeln im Evaluator. Die
+Monte-Carlo-Steuerung verwendet ihre eigene Maske im Actor. So wird
+technisch mögliche Arbeit nicht zugunsten freiwilligen Wartens aufgeschoben.
 
 Diese Exploration verändert weder Scores noch Gewichte. Sie ist außerdem
 nicht die Mutation der ES: Der Selector zieht eine Aktion **innerhalb eines
@@ -1583,7 +1599,7 @@ Selector dagegen das gemeinsame Python-`random`-Modul.
 
 #### Ziel und Grundidee
 
-Der Evaluator berechnet für jede angebotene Aktion eine **lokale
+Der Evaluator berechnet für jede zur Bewertung übergebene Aktion eine **lokale
 Bewertungszahl**, den Score. Höher bedeutet, dass die Aktion nach den
 eingestellten Regeln vorteilhafter ist. Ein Score ist weder eine
 Auswahlwahrscheinlichkeit noch die globale Kostenbewertung des Fabriklaufs.
@@ -1593,7 +1609,8 @@ Auswahlwahrscheinlichkeit noch die globale Kostenbewertung des Fabriklaufs.
 Umgesetzt in
 [LocalHeuristicActionEvaluator.py](sources/SpineML/Control/HeuristicPolicy/LocalHeuristicActionEvaluator.py):
 
-1. **Kandidaten übernehmen:** Vollständige Payloads direkt verwenden.
+1. **Zugelassene Kandidaten übernehmen:** Nach der Wartemaske des Selectors
+   vollständige Payloads direkt verwenden.
    `queue_priority` übernimmt der Evaluator als bereits vom Generator
    berechneten Teilwert. Andere Teilwerte, etwa den Vorteil einer kurzen
    Fahrt oder einer freien Zielkapazität, berechnet er selbst.
@@ -1762,19 +1779,17 @@ xychart-beta
 - **Beispiel:** Schweregrad `0.2 → 0.2`; Schweregrad `0.5 → 0.5`.
 - **Verwendung:** [Herabstufung](#herabstufung-downgrade_product).
 
-##### 8. Warten: je höher der Termindruck, desto niedriger der Teilwert
+##### 8. Warten: nur ohne Nicht-Wartealternative erlaubt
 
-- **Begründung:** Aufschieben soll für wenig dringende Jobs eher möglich sein
-  als für dringende Jobs. Warten wird deshalb mit dem Gegenwert der
-  Termindruck-Priorität bewertet und nicht pauschal ausgeschlossen.
-- **Bewertungsgröße:** EDD-Priorität des Jobs.
-- **Regel:** Höhere Dringlichkeit macht Warten weniger vorteilhaft.
-- **Abbildung:** Bei bekannter Deadline verwenden `evaluate_wait_action()`
-  und `evaluate_defect_action()` dieselbe Formel:
-  `Teilwert = 1.0 - EDD`.
-- **Ohne Job oder Deadline:** `evaluate_wait_action()` verwendet den festen
-  Ersatzwert `DEFAULT_WAIT_SCORE = 0.01`.
-- **Beispiel:** `EDD = 0.75` ergibt `0.25`. Bei Defekt kann ein Strafabzug folgen.
+- **Auswahlregel:** Der [Selector](#actionselector) sperrt alle `wait_*`-Aktionen,
+  sobald eine Nicht-Warteaktion angeboten wird. Das gilt auch bei Defekten.
+- **Bewertungsregel:** Für eine zugelassene Warteaktion bleibt der Teilwert
+  `1.0 - EDD` erhalten: Je dringender der Job, desto niedriger der Wartewert.
+  `evaluate_wait_action()` und `evaluate_defect_action()` verwenden diese Formel.
+- **Ohne Job oder Deadline:** Normales Warten verwendet den festen Ersatzwert
+  `DEFAULT_WAIT_SCORE = 0.01`.
+- **Beispiel:** `EDD = 0.75` ergibt `0.25`. Bei Defekt kann ein Deadline-Abzug
+  folgen. Der Score hebt eine Sperre durch die Wartemaske nicht auf.
 - **Verwendung:** [Normales Warten](#normales-warten-wait_) und
   [Warten bei einem Defekt](#warten-bei-einem-defekt-wait_job).
 
@@ -1902,18 +1917,20 @@ Der Roboter legt den Job in einem Ziel-Store ab, ohne ihn zu verarbeiten.
 ##### Normales Warten: `wait_*`
 
 - **Geltungsbereich:** Nicht defekte Jobs sowie Roboter und Maschinen.
+- **Wartemaske:** Sobald für dieses Objekt eine Nicht-Warteaktion angeboten
+  wird, schließt der Selector Warten vor der Bewertung aus. Warten bleibt
+  erlaubt, wenn keine Nicht-Warteaktion angeboten wird.
 - **Datenquelle:** `evaluate_wait_action()` nutzt die
   [EDD-Priorität](#1-termindruck-dringendere-jobs-bevorzugen) des wartenden
   beziehungsweise aktuell geladenen Jobs.
-- **Beispielsituation:** Bei einer geladenen Maschine mit vollem
-  Ausgangspuffer erzeugt der Generator nur `wait_machine`.
-- **[Warteregel](#8-warten-je-höher-der-termindruck-desto-niedriger-der-teilwert):**
-
-`Teilwert = 1.0 - EDD`
-
+- **[Warteregel](#8-warten-nur-ohne-nicht-wartealternative-erlaubt):**
+  `Teilwert = 1.0 - EDD`.
 - **Ersatzwert:** Ohne Job oder dessen Deadline gilt
   `DEFAULT_WAIT_SCORE = 0.01`.
-- **Beispiel:** `EDD = 0.75` ergibt den Teilwert `1.0 - 0.75 = 0.25`.
+- **Beispiel:** `EDD = 0.75` ergibt `1.0 - 0.75 = 0.25`.
+- **Beispielsituation:** Bei einer geladenen Maschine mit vollem
+  Ausgangspuffer erzeugt der Generator nur `wait_machine`. Die Aktion bleibt
+  deshalb auswählbar.
 - **Gesamtscore:** Nur dieser Teilwert mit `wait_action_weight` geht ein.
   Das Gewicht kürzt sich heraus; Score und Teilwert sind gleich.
 
@@ -2048,12 +2065,15 @@ nicht pauschal um `0.5`.
 
 ###### Warten bei einem Defekt: `wait_job`
 
-- **Zweck:** Warten statt neuer Nacharbeit oder Herabstufung; der Defekt bleibt.
+- **Zweck:** Den Defekt vorerst unverändert lassen.
+- **Wartemaske:** Sobald Nacharbeit, Herabstufung oder Ausschuss angeboten
+  wird, sperrt der Selector `wait_job`. Die folgenden Formeln gelten nur,
+  wenn Warten nach dieser Prüfung erlaubt bleibt.
 - **Bewertungsgröße:**
   [`calculate_edd_priority()`](sources/SpineML/Control/ActionGeneration/SpineActionGenerator.py)
   berechnet den
   [Termindruck als EDD-Priorität](#1-termindruck-dringendere-jobs-bevorzugen).
-  Die [Warteregel](#8-warten-je-höher-der-termindruck-desto-niedriger-der-teilwert)
+  Die [Warteregel](#8-warten-nur-ohne-nicht-wartealternative-erlaubt)
   liefert `1.0 - EDD`: Je dringender der Job, desto niedriger der Teilwert.
 - **Score davor:** Nur dieser Teilwert mit `wait_defect_job_weight`, also
   ebenfalls `1.0 - EDD`.
@@ -2098,8 +2118,10 @@ leitet daraus die Parameter ab:
   Standardgewichtssatzes: Nach Ablauf der Deadline wird zusätzliche
   Nacharbeit zurückhaltender bewertet. Die technische Möglichkeit einer
   Aktion bestimmt weiterhin der Generator.
-- **Optimierung:** Die ES darf die beteiligten Gewichte verändern. Dann
-  gelten die genannten Standardgrenzen nicht zwangsläufig. Entscheidend für
+- **Optimierung:** Die ES darf die Nacharbeits- und Herabstufungsparameter
+  verändern. Dann gelten deren Standardgrenzen nicht zwangsläufig. Der
+  Deadline-Abzug für Defektwarten bleibt fest, weil die Wartemaske eine
+  Auswahl von Warten gegen Nicht-Warten ausschließt. Entscheidend für
   die Suche sind die daraus entstehenden globalen Produktionskosten,
   nicht die Einhaltung einer vorgegebenen Score-Reihenfolge.
 
@@ -2221,16 +2243,17 @@ enthält die lokalen Parameter und prüft sie beim Erzeugen auf `(0, 1]`.
 `calculate_action_score()` prüft oder begrenzt sie nicht selbst.
 
 Der gespeicherte Satz enthält **25 Felder**. Davon verändert die
-[Gewichtssuche](#optimierungsvorgang) **22 Felder**. Die folgenden drei
+[Gewichtssuche](#optimierungsvorgang) **21 Felder**. Die folgenden vier
 bleiben auf ihren Startwerten:
 
 | Festes Feld | Warum es nicht gesucht wird |
 | --- | --- |
 | `complete_job_weight` | Der Score besteht nur aus Teilwert `1`; das Gewicht kürzt sich heraus. |
-| `wait_action_weight` | Normales Warten hat nur einen Teilwert, `1 − EDD` beziehungsweise den Ersatzwert `0.01`. |
-| `wait_defect_job_weight` | Auch Defektwarten hat nur einen Teilwert. Der zusätzliche Deadline-Abzug ist ein eigener, suchbarer Parameter. |
+| `wait_action_weight` | Normales Warten hat nur einen Teilwert, `1 − EDD` beziehungsweise den Ersatzwert `0.01`; das Gewicht kürzt sich heraus. |
+| `wait_defect_job_weight` | Auch Defektwarten hat nur einen Teilwert; das Gewicht kürzt sich heraus. |
+| `deadline_missed_wait_penalty_weight` | Die Wartemaske sperrt Warten bei jeder Nicht-Wartealternative. Der Abzug verändert deshalb keine Aktionsauswahl. |
 
-Für die **22 mutierten Felder** verwendet die ES den Bereich
+Für die **21 mutierten Felder** verwendet die ES den Bereich
 `[0.000001, 1]`. Die positive Untergrenze verhindert Nullgewichte, die
 Obergrenze begrenzt den Suchraum. Diese Grenzen normieren die Gewichtssumme
 nicht auf `1`; die Division durch die jeweils verwendete Gewichtssumme
@@ -2292,9 +2315,11 @@ Die gewichteten Beiträge erklären den Vorteil von B:
 - **Gleiche Beiträge:** Einlagerzeit und Operationsdauer ändern den Abstand
   nicht. Bs Vorteil ist `0.075 + 0.1875 − 0.04 = 0.2225`. Bei Gewichtssumme
   `1.0` entspricht dies dem Scoreabstand `0.52 − 0.2975 = 0.2225`.
-- **Warten vergleichen:** Bei aktueller Zeit `11` und Deadline `10` gilt
-  `EDD = 0.75`. Der zusätzliche Kandidat `wait_main_robot` erreicht
-  `1 − 0.75 = 0.25`; B liegt auch darüber.
+- **Warten einordnen:** Bei aktueller Zeit `11` und Deadline `10` gilt
+  `EDD = 0.75`. Die Warteformel ergibt `1 − 0.75 = 0.25`. Da A und B als
+  Nicht-Warteaktionen angeboten werden, sperrt der Selector `wait_main_robot`
+  jedoch bereits vor der Bewertung. Zur Auswahl stehen A und B; B hat den
+  höheren Score.
 - **Neue Beobachtung:** Kandidaten und Scores werden neu bestimmt. Ist
   Puffer B voll, entfällt diese Ablageaktion. Bewertet werden nur erlaubte Kandidaten.
 
@@ -2317,7 +2342,7 @@ Lokale Entscheidung: größere Aktionsscores werden bevorzugt;
 Gewichtssuche:       kleinere mittlere globale Kosten sind besser.
 ```
 
-Die **22 suchbaren Gewichte sind kontinuierliche Parameter**. Ihre Wirkung
+Die **21 suchbaren Gewichte sind kontinuierliche Parameter**. Ihre Wirkung
 entsteht aber durch die diskrete Aktionsauswahl: Eine Gewichtsänderung kann
 die gewählte Aktion unverändert lassen oder eine andere Aktion an die erste
 Stelle setzen. Dann kann sich auch der spätere Produktionsablauf ändern.
@@ -2354,7 +2379,7 @@ Die Eigenschaften des Problems führen zu folgenden Entwurfsentscheidungen:
 | Eigenschaft der Aufgabe | Umsetzung im Suchverfahren |
 | --- | --- |
 | Die Bewertung entsteht erst durch Fabriksimulationen; eine verwendbare Ableitung liegt nicht vor. | Die ES benötigt nur die gemessenen Kosten eines Kandidaten. |
-| Mehrere Gewichtungen wirken bei einer Entscheidung zusammen. | Eine Mutation verändert alle 22 suchbaren Gewichte gemeinsam. |
+| Mehrere Gewichtungen wirken bei einer Entscheidung zusammen. | Eine Mutation verändert alle 21 suchbaren Gewichte gemeinsam. |
 | Eine passende Änderungsgröße ist vor der Suche nicht bekannt. | Die Streuung `σ` wird anhand erfolgreicher und erfolgloser Mutationen angepasst. |
 | Von einem Ausgangspunkt aus kann die Suche ohne weitere Verbesserung bleiben. | Nach einer einstellbaren Zahl erfolgloser Mutationen wird ein neuer zufälliger Ausgangssatz bewertet. |
 | Jede Bewertung kostet mehrere Simulationsläufe. | Es wird ein Kandidat nach dem anderen bewertet; ein Gesamtbudget begrenzt die Anzahl. Bereits bewertete Parentkosten werden weiterverwendet. |
@@ -2411,14 +2436,18 @@ für Mutationen und die zufälligen Neustarts der Gewichtssuche.
 
 #### 2. Einen neuen Gewichtssatz mutieren
 
-`HeuristicWeights` enthält **25 gespeicherte Felder**. Davon werden **22 gesucht**.
+`HeuristicWeights` enthält **25 gespeicherte Felder**. Davon werden **21 gesucht**.
 `complete_job_weight`, `wait_action_weight` und `wait_defect_job_weight`
 bleiben während der gesamten Suche auf ihren Startwerten, auch bei Neustarts.
 Sie stehen jeweils als einziges Gewicht in einem gewichteten Durchschnitt:
 `(Teilwert × Gewicht) / Gewicht = Teilwert`. Eine Änderung dieser Gewichte
 ändert daher den zugehörigen Score nicht.
 
-Für jedes der 22 suchbaren Gewichte wird unabhängig ein normalverteilter
+Zusätzlich bleibt `deadline_missed_wait_penalty_weight` fest. Sein Abzug
+gehört weiter zur Warteformel, beeinflusst durch die Wartemaske aber keine
+Auswahl zwischen Warten und einer Nicht-Warteaktion.
+
+Für jedes der 21 suchbaren Gewichte wird unabhängig ein normalverteilter
 Zufallswert gezogen:
 
 ```text
@@ -2426,10 +2455,10 @@ z_i ~ Normalverteilung(0, 1)
 neues Gewicht_i = begrenzen(Parentgewicht_i + σ × z_i, 0.000001, 1)
 ```
 
-Die Mutation verändert alle 22 Felder gemeinsam. `σ` ist eine **absolute
+Die Mutation verändert alle 21 Felder gemeinsam. `σ` ist eine **absolute
 Streuung**, keine Prozentangabe. Anfangs gilt `σ = 0.1`.
 Gewichte und Streuung werden jeweils auf `[0.000001, 1]` begrenzt.
-Die drei festen Felder werden nicht mutiert.
+Die vier festen Felder werden nicht mutiert.
 
 <a id="3-produktion-mit-jedem-gewichtssatz-mehrfach-simulieren-und-bewerten"></a>
 <a id="3-produktion-mit-jedem-gewichtssatz-einmal-pro-seed-simulieren-und-bewerten"></a>
@@ -2507,9 +2536,9 @@ Neustarts hinweg. Nur eine strenge Verbesserung ersetzt ihn.
 #### 5. Neustarten oder die Suche beenden
 
 Nach voreingestellt **20 aufeinanderfolgenden erfolglosen Mutationen**
-wird ein **neuer zufälliger Parentkandidat** erzeugt. Seine 22 suchbaren
+wird ein **neuer zufälliger Parentkandidat** erzeugt. Seine 21 suchbaren
 Gewichte werden unabhängig und gleichverteilt aus `[0.000001, 1]` gezogen;
-die drei festen Felder bleiben erhalten. Die Streuung wird auf den Anfangswert
+die vier festen Felder bleiben erhalten. Die Streuung wird auf den Anfangswert
 zurückgesetzt, der Erfolglos-Zähler beginnt wieder bei `0`.
 
 Ein Neustart darf schlechter als der globale Bestwert sein:
@@ -2550,6 +2579,10 @@ Eine erfolgreiche Suche liefert den global besten Satz als `best_weights`
 und seine Kosten als `best_mean_global_cost`. Die Weboberfläche speichert
 `heuristic_weights.json` und `optimization_report.json` im Suchlaufordner.
 Eine Tabellenwahl zeigt den gespeicherten Bericht, ohne erneut zu rechnen.
+
+Ein Gewichtssatz gilt für die zugehörigen Auswahl- und Bewertungsregeln.
+Werden diese Regeln geändert, müssen die Gewichte erneut optimiert und auf
+getrennten Test-Seeds geprüft werden.
 
 Für den getrennten [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen)
 werden die gewünschten Ergebnisse unter **„Optimierte Heuristiken“** gewählt.
@@ -3007,6 +3040,8 @@ möglich ist, bleibt es erlaubt.
 Diese Maske sperrt Warten direkt bei der Auswahl. Sie ist keine
 Belohnungsstrafe und kein vom Netz gelernter Teilwert. Die Einstellung wird
 mit dem Actor gespeichert und bleibt beim späteren Laden dieses Netzes aktiv.
+Die [Heuristik](#actionselector) wendet eine entsprechende Wartemaske unabhängig davon
+in ihrem Selector an; sie benötigt dafür weder Actor noch kodierte Netzeingabe.
 Wie die Belohnung berechnet wird, folgt getrennt in
 [RL-Umgebung, Belohnung und Seeds](#reward-und-episodenende).
 
@@ -4842,9 +4877,10 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 
 ##### Konfigurationsparameter der Heuristikoptimierung
 
-Gesucht werden **22 lokale Gewichte**; gespeichert werden alle **25 Felder**
-von `HeuristicWeights`. Die drei Einzelterm-Gewichte bleiben auf ihren
-Startwerten, wie unter [HeuristicWeights](#heuristicweights) erklärt.
+Gesucht werden **21 lokale Gewichte**; gespeichert werden alle **25 Felder**
+von `HeuristicWeights`. Die drei Einzelterm-Gewichte und der Deadline-Abzug
+für Defektwarten bleiben auf ihren Startwerten, wie unter
+[HeuristicWeights](#heuristicweights) erklärt.
 Die folgenden Felder steuern den Rechenaufwand und das Suchverhalten.
 Sie verändern weder die Bewertungsformel noch die Produktionsziele.
 
@@ -4853,7 +4889,7 @@ Sie verändern weder die Bewertungsformel noch die Produktionsziele.
 | **Maximale Kandidatenbewertungen** | `50` | Gesamtbudget einschließlich erstem Startsatz, Mutationen und Neustarts. Jeder Satz wird mit allen Optimierungs-Seeds bewertet. |
 | **Parallele CPU-Worker für die Gewichtssuche** | `min(4, Rechnergrenze)` | Höchstens so viele Seed-Läufe gleichzeitig. Bei zwei Seeds können höchstens zwei Worker an einem Kandidaten arbeiten. |
 | **Simulationszeitgrenze je Lauf** | `10000` Stunden | Grenze in simulierten Fabrikstunden für Referenz- und Suchläufe. Ein Referenzlauf muss innerhalb dieser Grenze sämtliche Jobs beenden. Bleibt ein Suchlauf unvollständig, ist sein Kandidat ungültig. |
-| **Anfangsstreuung σ** | `0.1` | Jedes der 22 Gewichte erhält eine eigene unabhängige normalverteilte Änderung mit derselben Standardabweichung `σ`. `0.1` ist eine absolute Größenordnung der Änderung, kein Prozentsatz und kein fester Additionsbetrag. |
+| **Anfangsstreuung σ** | `0.1` | Jedes der 21 Gewichte erhält eine eigene unabhängige normalverteilte Änderung mit derselben Standardabweichung `σ`. `0.1` ist eine absolute Größenordnung der Änderung, kein Prozentsatz und kein fester Additionsbetrag. |
 | **Neustart nach N erfolglosen Mutationen** | `20` | Nach so vielen aufeinanderfolgenden Mutationen ohne strenge Verbesserung des aktuellen Parents wird ein zufälliger Neustart versucht. Ist keiner mehr erlaubt, endet die Suche. |
 | **Maximale Neustarts** | `3` | Höchstens so viele neue zufällige Ausgangssätze; `0` deaktiviert Neustarts. Ihre Bewertungen verbrauchen Kandidatenbudget. |
 | **Optimierungs-Seeds** | `1, 2` | Jeder Seed startet einen eigenen Fabriklauf und den Auswahlzufall seines Heuristik-Selectors. Referenz- und Kandidatensätze erhalten dieselbe Seedliste. Der Mittelwert der gültigen Seed-Kosten bewertet den Satz. |

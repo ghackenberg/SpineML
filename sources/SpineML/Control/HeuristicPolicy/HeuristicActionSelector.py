@@ -38,11 +38,19 @@ class HeuristicActionSelector(ActionSelector):
         if len(actions) == 0:
             return PolicyDecision([])
 
+        # Wartemaske: Sobald eine angebotene Nicht-Warteaktion möglich ist,
+        # bleiben ausschließlich diese Aktionen auswählbar. Die Generatorliste
+        # und ihre Payloads bleiben unverändert; die Maske gilt auch bei Exploration.
+        productive_actions = [
+            action for action in actions if not is_wait_action(action["action_type"])
+        ]
+        selectable_actions = productive_actions if productive_actions else actions
+
         # Speichert jede Aktion unverändert gemeinsam mit ihrer Bewertung.
         evaluated_actions = []
 
         # Der Generator hat alle Payload-Werte bereits eingetragen.
-        for action in actions:
+        for action in selectable_actions:
             score = evaluator.evaluate_action(action, observation)
             evaluated_action = (action, score)
             evaluated_actions.append(evaluated_action)
@@ -70,21 +78,13 @@ class HeuristicActionSelector(ActionSelector):
             if score >= max_score - self.SCORE_TOLERANCE:
                 near_best_actions.append(action)
 
-        # Exploration: Mit kleiner Wahrscheinlichkeit wird eine produktive Alternative getestet.
+        # Exploration bleibt innerhalb der nach der Wartemaske erlaubten Aktionen.
         if near_best_actions and self.random.random() < self.EXPLORATION_EPSILON:
             exploratory_actions = []
             # Entfernt die exakt besten Aktionen, damit nur echte Alternativen erkundet werden.
             for action in near_best_actions:
                 if action not in best_actions:
                     exploratory_actions.append(action)
-            productive_alternatives = []
-            # Bevorzugt ausführbare Aktionen gegenüber reinen Warteaktionen.
-            for action in exploratory_actions:
-                if not is_wait_action(action["action_type"]):
-                    productive_alternatives.append(action)
-            # Verwendet die gefilterten produktiven Aktionen, wenn mindestens eine vorhanden ist.
-            if productive_alternatives:
-                exploratory_actions = productive_alternatives
             # Wählt eine erkundete Alternative; falls keine existiert, eine exakt beste Aktion.
             if exploratory_actions:
                 selected_action = self.random.choice(exploratory_actions)

@@ -206,8 +206,11 @@ def _optimized_payload(value):
     if not isinstance(value, dict):
         raise ValueError("Optimierte Heuristikgewichte müssen ein JSON-Objekt sein.")
     from dataclasses import asdict
-    from apps._internal.optimization.optimization_export import _validated_result
+    from apps._internal.optimization.optimization_export import (
+        _validated_result, assert_heuristic_score_compatibility,
+    )
 
+    assert_heuristic_score_compatibility(value)
     result = _validated_result(value.get("optimization_result", value))
     from SpineML.Control.HeuristicPolicy.HeuristicWeights import HeuristicWeights
 

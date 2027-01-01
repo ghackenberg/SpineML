@@ -64,7 +64,8 @@ def _directory(value, root):
 def available_controls(model_file, *, project_root=None, global_weights=None):
     """Liest passende fertige Steuerungen, ohne Simulation oder Netz zu starten."""
     from apps._internal import factory_catalog
-    from apps._internal.optimization.optimization_export import list_optimization_results, _validated_result
+    from apps._internal.optimization.optimization_export import list_optimization_results
+    from apps._internal.comparison.comparison_jobs import _optimized_payload
 
     root = Path(project_root or PROJECT_ROOT).resolve()
     model = Path(model_file).resolve()
@@ -78,13 +79,13 @@ def available_controls(model_file, *, project_root=None, global_weights=None):
         if run.get("status") != "finished" or not result.get("best_weights"):
             continue
         try:
-            result = _validated_result(result)
-        except (ValueError, TypeError):
+            _, local_weights = _optimized_payload(run["payload"])
+        except (ValueError, TypeError, KeyError):
             continue
         report = str(Path(run["report_file"]).resolve())
         controls.append({"id": "optimized:" + report, "label": "Optimierte Heuristik · " + run["id"],
                          "policy_kind": "optimized_heuristic", "weights_file": report,
-                         "local_weights": result["best_weights"]})
+                         "local_weights": local_weights})
     for directory in factory_catalog.list_trained_models(model, project_root=root, global_weights=global_weights):
         directory = Path(directory).resolve()
         controls.append({"id": "model:" + str(directory), "label": "Monte Carlo · " + directory.name,

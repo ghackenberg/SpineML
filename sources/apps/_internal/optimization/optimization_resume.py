@@ -24,7 +24,8 @@ from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 _ALGORITHM = "one_plus_one_es"
 _SETTING_NAMES = ("max_workers", "seeds", "iterations", "initial_weight_step",
                  "restart_after_no_improvement", "max_restarts", "max_simulation_time", "search_seed")
-_FIXED_WEIGHT_NAMES = {"complete_job_weight", "wait_action_weight", "wait_defect_job_weight"}
+_FIXED_WEIGHT_NAMES = {"complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
+                       "deadline_missed_wait_penalty_weight"}
 
 
 def _saved_weights(value, initial=None):
@@ -42,7 +43,7 @@ def _tuple_state(value):
     return tuple(_tuple_state(item) for item in value) if isinstance(value, (list, tuple)) else value
 
 
-def evaluation_from_dict(value):
+def evaluation_from_dict(value, initial_weights=None):
     """Wandelt nur eine gespeicherte Bewertung zurück in ihre Datenklasse."""
     if not isinstance(value, dict):
         raise ValueError("Die gespeicherte Kandidatenbewertung fehlt.")
@@ -66,7 +67,10 @@ def evaluation_from_dict(value):
     metrics = value.get("metrics_by_seed", [])
     if not isinstance(metrics, (list, tuple)) or not all(isinstance(item, dict) for item in metrics):
         raise ValueError("Die gespeicherten Seed-Kennzahlen sind ungültig.")
-    return WeightEvaluation(weights=HeuristicWeights(**value["weights"]),
+    weights = value["weights"]
+    if initial_weights is not None:
+        weights = _saved_weights(weights, initial_weights)
+    return WeightEvaluation(weights=HeuristicWeights(**weights),
         objective_values=objectives, mean_global_cost=cost,
         metrics_by_seed=tuple(GlobalSimulationMetrics(**item) for item in metrics),
         valid=valid, failure_reason=reason)
@@ -384,15 +388,16 @@ def read_optimization_resume(report_file, model_file, *, project_root=None, glob
     if not isinstance(state["best_memory"], list):
         raise ValueError("Das gespeicherte Verbesserungs-Memory ist ungültig.")
     for item in history:
-        evaluation_from_dict(item["evaluation"])
-    memory = [evaluation_from_dict(saved) for saved in state["best_memory"]]
+        evaluation_from_dict(item["evaluation"], initial_weights)
+    memory = [evaluation_from_dict(saved, initial_weights) for saved in state["best_memory"]]
+    if state["best_evaluation"] is not None:
+        evaluation_from_dict(state["best_evaluation"], initial_weights)
     if (any(not item.valid for item in memory)
             or any(right.mean_global_cost >= left.mean_global_cost for left, right in zip(memory, memory[1:]))
             or (state["best_memory"][-1] if memory else None) != state["best_evaluation"]):
         raise ValueError("Das gespeicherte Verbesserungs-Memory passt nicht zum gültigen Bestwert oder verbessert sich nicht strikt.")
-    if state["best_evaluation"] is not None:
-        evaluation_from_dict(state["best_evaluation"])
-    current = evaluation_from_dict(state["current_evaluation"]) if state["current_evaluation"] is not None else None
+    current = (evaluation_from_dict(state["current_evaluation"], initial_weights)
+               if state["current_evaluation"] is not None else None)
     if current is not None and state["current_evaluation"]["weights"] != state["current_weights"]:
         raise ValueError("Der gespeicherte Parent passt nicht zu seinen Gewichten.")
     if state["candidate_kind"] == "mutation" and (current is None or not current.valid):

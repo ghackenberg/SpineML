@@ -46,10 +46,14 @@ class LocalHeuristicWeightOptimizer:
 
     MIN_WEIGHT = 1e-6
     MAX_WEIGHT = 1.0
-    FIXED_WEIGHT_NAMES = ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight")
+    # Einzelterm-Gewichte und die durch die Wartemaske auswahlneutrale
+    # Warte-Strafe bleiben auf den Startwerten statt sinnlos zu mutieren.
+    FIXED_WEIGHT_NAMES = ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
+                          "deadline_missed_wait_penalty_weight")
     ACTIVE_WEIGHT_NAMES = tuple(
         field.name for field in fields(HeuristicWeights)
-        if field.name not in ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight")
+        if field.name not in ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
+                              "deadline_missed_wait_penalty_weight")
     )
 
     def __init__(self, simulation_runner, global_evaluation: GlobalSimulationEvaluation):

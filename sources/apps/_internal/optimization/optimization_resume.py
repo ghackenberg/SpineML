@@ -24,8 +24,7 @@ from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 _ALGORITHM = "one_plus_one_es"
 _SETTING_NAMES = ("max_workers", "seeds", "iterations", "initial_weight_step",
                  "restart_after_no_improvement", "max_restarts", "max_simulation_time", "search_seed")
-_FIXED_WEIGHT_NAMES = {"complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
-                       "deadline_missed_wait_penalty_weight"}
+_FIXED_WEIGHT_NAMES = {"complete_job_weight", "wait_action_weight", "wait_defect_job_weight"}
 
 
 def _saved_weights(value, initial=None):

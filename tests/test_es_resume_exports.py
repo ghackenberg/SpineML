@@ -53,8 +53,7 @@ class SavedEsTests(unittest.TestCase):
                  "baseline_reference_values": self.references,
                  "active_weight_names": [item.name for item in fields(HeuristicWeights)
                                          if item.name not in {"complete_job_weight", "wait_action_weight",
-                                                              "wait_defect_job_weight",
-                                                              "deadline_missed_wait_penalty_weight"}]}
+                                                              "wait_defect_job_weight"}]}
         self.state = {"format_version": 2, "algorithm": "one_plus_one_es", "settings": fixed,
                       "iteration": 2, "target_iterations": 3, "current_weights": self.weights,
                       "current_evaluation": evaluation, "step": 0.1, "best_evaluation": evaluation,
@@ -183,11 +182,12 @@ class SavedEsTests(unittest.TestCase):
             self.write_saved()
             self.assertFalse(self.status()["can_resume"])
 
-    def test_resume_uses_21_search_fields_and_four_fixed_weights(self):
+    def test_resume_uses_24_saved_fields_21_search_fields_and_three_fixed_weights(self):
+        self.assertEqual(len(self.weights), 24)
+        self.assertNotIn("deadline_missed_wait_penalty_weight", self.weights)
         self.assertEqual(len(self.state["settings"]["active_weight_names"]), 21)
         self.assertEqual(optimization_resume._FIXED_WEIGHT_NAMES,
-                         {"complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
-                          "deadline_missed_wait_penalty_weight"})
+                         {"complete_job_weight", "wait_action_weight", "wait_defect_job_weight"})
         self.assertTrue(self.status()["can_resume"])
         self.state["settings"]["active_weight_names"].append("deadline_missed_wait_penalty_weight")
         self.write_saved()
@@ -213,6 +213,28 @@ class SavedEsTests(unittest.TestCase):
                     status = self.status()
                     self.assertFalse(status["can_resume"])
                     self.assertIn("festes lokales Gewicht", status["reason"])
+
+    def test_resume_rejects_removed_or_missing_weight_fields_at_every_saved_location(self):
+        template = json.loads(json.dumps(self.state))
+        locations = (("current_weights",), ("candidates", 0), ("current_evaluation", "weights"),
+                     ("best_evaluation", "weights"), ("best_memory", 0, "weights"),
+                     ("history", 0, "evaluation", "weights"))
+        for change in ("removed_field_present", "current_field_missing"):
+            for path in locations:
+                with self.subTest(change=change, path=path):
+                    self.state = json.loads(json.dumps(template))
+                    self.checkpoint["search_state"] = self.state
+                    values = self.state
+                    for part in path:
+                        values = values[part]
+                    if change == "removed_field_present":
+                        values["deadline_missed_wait_penalty_weight"] = 0.2
+                    else:
+                        values.pop("wait_action_weight")
+                    self.write_saved()
+                    status = self.status()
+                    self.assertFalse(status["can_resume"])
+                    self.assertIn("gültigen ES-Gewichtssatz", status["reason"])
 
     def test_factory_global_weights_and_source_fingerprints_are_strict(self):
         self.assertFalse(self.status(global_weights={"makespan": 2.0})["can_resume"])

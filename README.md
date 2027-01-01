@@ -1788,8 +1788,8 @@ xychart-beta
   `evaluate_wait_action()` und `evaluate_defect_action()` verwenden diese Formel.
 - **Ohne Job oder Deadline:** Normales Warten verwendet den festen Ersatzwert
   `DEFAULT_WAIT_SCORE = 0.01`.
-- **Beispiel:** `EDD = 0.75` ergibt `0.25`. Bei Defekt kann ein Deadline-Abzug
-  folgen. Der Score hebt eine Sperre durch die Wartemaske nicht auf.
+- **Beispiel:** `EDD = 0.75` ergibt `0.25`, auch bei einem Defekt.
+  Der Score hebt eine Sperre durch die Wartemaske nicht auf.
 - **Verwendung:** [Normales Warten](#normales-warten-wait_) und
   [Warten bei einem Defekt](#warten-bei-einem-defekt-wait_job).
 
@@ -1951,7 +1951,7 @@ standardmäßig beide `0.5`. Auch diese beiden Parameter gehören zur
 `remaining_time = latest_end_time − aktuelle Zeit`
 
 - **Davor (`remaining_time > 0`):** Keine Deadline-Strafen oder -Boni.
-- **Ab dann (`remaining_time <= 0`):** Strafabzug bei Nacharbeit und Warten;
+- **Ab dann (`remaining_time <= 0`):** Strafabzug bei Nacharbeit;
   zusätzlicher Teilwert im Durchschnitt bei Herabstufung.
 - **Beispiel:** Deadline `10`, Zeit `8`: Restzeit `2`, erste Regel.
   Zeit `10` oder `11`: Restzeit `0` oder `−1`, zweite Regel.
@@ -2075,20 +2075,18 @@ nicht pauschal um `0.5`.
   [Termindruck als EDD-Priorität](#1-termindruck-dringendere-jobs-bevorzugen).
   Die [Warteregel](#8-warten-nur-ohne-nicht-wartealternative-erlaubt)
   liefert `1.0 - EDD`: Je dringender der Job, desto niedriger der Teilwert.
-- **Score davor:** Nur dieser Teilwert mit `wait_defect_job_weight`, also
-  ebenfalls `1.0 - EDD`.
-- **Score ab der Deadline:** Abzüglich `deadline_missed_wait_penalty_weight`
-  (Standard: `0.2`):
+- **Score:** Nur dieser Teilwert mit `wait_defect_job_weight` geht ein.
+  Das Gewicht kürzt sich heraus. Vor und nach der Deadline gilt:
 
-`Score = (1.0 - EDD) - deadline_missed_wait_penalty_weight`
+`Score = 1.0 - EDD`
 
-**Rechenbeispiel mit Deadline `10` und Standardstrafe `0.2`:**
+**Rechenbeispiel mit Deadline `10`:**
 
 | Aktuelle Zeit                     | Berechnung der EDD-Priorität                | Endscore für Warten            |
 | --------------------------------- | -------------------------------------------- | ------------------------------- |
 | `8` – vor der Deadline         | `0.5 × inverse_scale(2) = 1 / 6 ≈ 0.167` | `1 − 1 / 6 = 5 / 6 ≈ 0.833` |
-| `10` – Deadline erreicht       | `0.5 × inverse_scale(0) = 0.5`            | `1 − 0.5 − 0.2 = 0.3`       |
-| `11` – Deadline überschritten | `0.5 + 0.5 × direct_scale(1) = 0.75`      | `1 − 0.75 − 0.2 = 0.05`     |
+| `10` – Deadline erreicht       | `0.5 × inverse_scale(0) = 0.5`            | `1 − 0.5 = 0.5`             |
+| `11` – Deadline überschritten | `0.5 + 0.5 × direct_scale(1) = 0.75`      | `1 − 0.75 = 0.25`           |
 
 ###### Ausschuss: `job_scrap`
 
@@ -2100,28 +2098,25 @@ nicht pauschal um `0.5`.
 
 ###### Warum diese Deadline-Strafen und dieser Bonus?
 
-Ab der Deadline sollen Nacharbeit und Warten niedriger, Herabstufung höher
-bewertet werden. Gewählte Standardgrenzen sind: Nacharbeit höchstens `0.5`,
-Warten höchstens `0.3`, Herabstufung mindestens `0.5`.
+Ab der Deadline soll Nacharbeit niedriger, Herabstufung höher bewertet
+werden. Gewählte Standardgrenzen sind: Nacharbeit höchstens `0.5`,
+Herabstufung mindestens `0.5`.
 [HeuristicWeights.py](sources/SpineML/Control/HeuristicPolicy/HeuristicWeights.py)
 leitet daraus die Parameter ab:
 
 | Aktion                                                                                                                                                                                            | Mathematische Begründung des Standardwerts ab der Deadline                                                                                                                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Nacharbeit auf [derselben](#nacharbeit-auf-der-defektmaschine-job_rework_on_defect_machine) oder [einer anderen Maschine](#nacharbeit-auf-einer-anderen-maschine-job_rework_on_alternative_machine) | Der gewichtete Durchschnitt ist höchstens `1`. Damit der Endscore höchstens `0.5` ist, wird `1 − 0.5 = 0.5` abgezogen.                                                                                     |
-| [Warten](#warten-bei-einem-defekt-wait_job)                                                                                                                                                        | Ab der Deadline gilt `EDD >= 0.5`, also `1 − EDD <= 0.5`. Für einen Endscore von höchstens `0.3` wird `0.5 − 0.3 = 0.2` abgezogen.                                                                      |
 | [Herabstufung](#herabstufung-downgrade_product)                                                                                                                                                    | Bei Defektschwere `0` soll der Score `0.5` betragen, bei Defektschwere `1` soll er `1` betragen. Das ergibt `Score = 0.5 + 0.5 × Defektschwere`, umgesetzt mit den beiden Gewichten `0.5` und `0.5`. |
 
 - **Bonus:** `0.5 × (1 − Defektschwere)`. Bei positiver Defektschwere liegt
-  Herabstufung ab der Deadline über dem maximalen Nacharbeits- und Warte-Score.
+  Herabstufung ab der Deadline über dem maximalen Nacharbeits-Score.
 - **Einordnung:** Diese Grenzen formulieren die Präferenz des
   Standardgewichtssatzes: Nach Ablauf der Deadline wird zusätzliche
   Nacharbeit zurückhaltender bewertet. Die technische Möglichkeit einer
   Aktion bestimmt weiterhin der Generator.
 - **Optimierung:** Die ES darf die Nacharbeits- und Herabstufungsparameter
-  verändern. Dann gelten deren Standardgrenzen nicht zwangsläufig. Der
-  Deadline-Abzug für Defektwarten bleibt fest, weil die Wartemaske eine
-  Auswahl von Warten gegen Nicht-Warten ausschließt. Entscheidend für
+  verändern. Dann gelten deren Standardgrenzen nicht zwangsläufig. Entscheidend für
   die Suche sind die daraus entstehenden globalen Produktionskosten,
   nicht die Einhaltung einer vorgegebenen Score-Reihenfolge.
 
@@ -2242,8 +2237,8 @@ der Gewichtssuche fest bleiben.
 enthält die lokalen Parameter und prüft sie beim Erzeugen auf `(0, 1]`.
 `calculate_action_score()` prüft oder begrenzt sie nicht selbst.
 
-Der gespeicherte Satz enthält **25 Felder**. Davon verändert die
-[Gewichtssuche](#optimierungsvorgang) **21 Felder**. Die folgenden vier
+Der gespeicherte Satz enthält **24 Felder**. Davon verändert die
+[Gewichtssuche](#optimierungsvorgang) **21 Felder**. Die folgenden drei
 bleiben auf ihren Startwerten:
 
 | Festes Feld | Warum es nicht gesucht wird |
@@ -2251,7 +2246,6 @@ bleiben auf ihren Startwerten:
 | `complete_job_weight` | Der Score besteht nur aus Teilwert `1`; das Gewicht kürzt sich heraus. |
 | `wait_action_weight` | Normales Warten hat nur einen Teilwert, `1 − EDD` beziehungsweise den Ersatzwert `0.01`; das Gewicht kürzt sich heraus. |
 | `wait_defect_job_weight` | Auch Defektwarten hat nur einen Teilwert; das Gewicht kürzt sich heraus. |
-| `deadline_missed_wait_penalty_weight` | Die Wartemaske sperrt Warten bei jeder Nicht-Wartealternative. Der Abzug verändert deshalb keine Aktionsauswahl. |
 
 Für die **21 mutierten Felder** verwendet die ES den Bereich
 `[0.000001, 1]`. Die positive Untergrenze verhindert Nullgewichte, die
@@ -2436,16 +2430,12 @@ für Mutationen und die zufälligen Neustarts der Gewichtssuche.
 
 #### 2. Einen neuen Gewichtssatz mutieren
 
-`HeuristicWeights` enthält **25 gespeicherte Felder**. Davon werden **21 gesucht**.
+`HeuristicWeights` enthält **24 gespeicherte Felder**. Davon werden **21 gesucht**.
 `complete_job_weight`, `wait_action_weight` und `wait_defect_job_weight`
 bleiben während der gesamten Suche auf ihren Startwerten, auch bei Neustarts.
 Sie stehen jeweils als einziges Gewicht in einem gewichteten Durchschnitt:
 `(Teilwert × Gewicht) / Gewicht = Teilwert`. Eine Änderung dieser Gewichte
 ändert daher den zugehörigen Score nicht.
-
-Zusätzlich bleibt `deadline_missed_wait_penalty_weight` fest. Sein Abzug
-gehört weiter zur Warteformel, beeinflusst durch die Wartemaske aber keine
-Auswahl zwischen Warten und einer Nicht-Warteaktion.
 
 Für jedes der 21 suchbaren Gewichte wird unabhängig ein normalverteilter
 Zufallswert gezogen:
@@ -2458,7 +2448,7 @@ neues Gewicht_i = begrenzen(Parentgewicht_i + σ × z_i, 0.000001, 1)
 Die Mutation verändert alle 21 Felder gemeinsam. `σ` ist eine **absolute
 Streuung**, keine Prozentangabe. Anfangs gilt `σ = 0.1`.
 Gewichte und Streuung werden jeweils auf `[0.000001, 1]` begrenzt.
-Die vier festen Felder werden nicht mutiert.
+Die drei festen Felder werden nicht mutiert.
 
 <a id="3-produktion-mit-jedem-gewichtssatz-mehrfach-simulieren-und-bewerten"></a>
 <a id="3-produktion-mit-jedem-gewichtssatz-einmal-pro-seed-simulieren-und-bewerten"></a>
@@ -2538,7 +2528,7 @@ Neustarts hinweg. Nur eine strenge Verbesserung ersetzt ihn.
 Nach voreingestellt **20 aufeinanderfolgenden erfolglosen Mutationen**
 wird ein **neuer zufälliger Parentkandidat** erzeugt. Seine 21 suchbaren
 Gewichte werden unabhängig und gleichverteilt aus `[0.000001, 1]` gezogen;
-die vier festen Felder bleiben erhalten. Die Streuung wird auf den Anfangswert
+die drei festen Felder bleiben erhalten. Die Streuung wird auf den Anfangswert
 zurückgesetzt, der Erfolglos-Zähler beginnt wieder bei `0`.
 
 Ein Neustart darf schlechter als der globale Bestwert sein:
@@ -4877,10 +4867,9 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 
 ##### Konfigurationsparameter der Heuristikoptimierung
 
-Gesucht werden **21 lokale Gewichte**; gespeichert werden alle **25 Felder**
-von `HeuristicWeights`. Die drei Einzelterm-Gewichte und der Deadline-Abzug
-für Defektwarten bleiben auf ihren Startwerten, wie unter
-[HeuristicWeights](#heuristicweights) erklärt.
+Gesucht werden **21 lokale Gewichte**; gespeichert werden alle **24 Felder**
+von `HeuristicWeights`. Die drei Einzelterm-Gewichte bleiben auf ihren
+Startwerten, wie unter [HeuristicWeights](#heuristicweights) erklärt.
 Die folgenden Felder steuern den Rechenaufwand und das Suchverhalten.
 Sie verändern weder die Bewertungsformel noch die Produktionsziele.
 

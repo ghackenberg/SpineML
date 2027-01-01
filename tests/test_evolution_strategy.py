@@ -127,17 +127,18 @@ class EvolutionStrategyTests(unittest.TestCase):
         self.assertAlmostEqual(completed[2]["step"], 0.1 * 1.5 * 1.5 ** (-0.25))
         self.assertEqual(completed[3]["step"], 0.1)
 
-    def test_all_21_active_fields_mutate_with_gaussian_and_four_stay_fixed(self):
+    def test_all_21_active_fields_mutate_with_gaussian_and_three_stay_fixed(self):
         initial = replace(HeuristicWeights(), complete_job_weight=0.73,
-            wait_action_weight=0.09, wait_defect_job_weight=0.13,
-            deadline_missed_wait_penalty_weight=0.37)
+            wait_action_weight=0.09, wait_defect_job_weight=0.13)
         runner, checkpoints = FakeRunner(lambda *args: metrics()), []
         optimizer = LocalHeuristicWeightOptimizer(runner, evaluation())
         optimizer.optimize_iteratively(initial, [1], iterations=6, initial_local_weight_step_fraction=1,
             restart_after_no_improvement=1, max_restarts=3, search_seed=5,
             checkpoint_callback=lambda state: checkpoints.append(deepcopy(state)))
         self.assertEqual(len(optimizer.ACTIVE_WEIGHT_NAMES), 21)
-        self.assertEqual(len(optimizer.FIXED_WEIGHT_NAMES), 4)
+        self.assertEqual(len(optimizer.FIXED_WEIGHT_NAMES), 3)
+        self.assertEqual(len(asdict(initial)), 24)
+        self.assertNotIn("deadline_missed_wait_penalty_weight", asdict(initial))
         self.assertNotIn("deadline_missed_wait_penalty_weight", optimizer.ACTIVE_WEIGHT_NAMES)
         rng = random.Random(5)
         expected = asdict(initial)
@@ -151,7 +152,7 @@ class EvolutionStrategyTests(unittest.TestCase):
                 self.assertEqual(values[name], getattr(initial, name))
         self.assertTrue(all(1e-6 <= state["step"] <= 1 for state in checkpoints))
 
-    def test_resume_rejects_changes_to_all_four_fixed_weights_at_every_saved_location(self):
+    def test_resume_rejects_changes_to_all_three_fixed_weights_at_every_saved_location(self):
         _, _, _, checkpoints = self.run_search(iterations=2)
         template = next(state for state in checkpoints if state["iteration"] == 2 and state["candidates"])
         locations = (("current_weights",), ("candidates", 0), ("current_evaluation", "weights"),
@@ -170,7 +171,7 @@ class EvolutionStrategyTests(unittest.TestCase):
                         self.run_search(runner, iterations=2, resume_state=saved)
                     self.assertEqual(runner.requests, [])
 
-    def test_resume_rejects_old_22_field_search_space_without_migration(self):
+    def test_resume_rejects_search_space_with_removed_wait_penalty_without_migration(self):
         _, _, _, checkpoints = self.run_search(iterations=2)
         saved = deepcopy(checkpoints[0])
         saved["settings"]["active_weight_names"].append("deadline_missed_wait_penalty_weight")
@@ -178,6 +179,28 @@ class EvolutionStrategyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "anderen Suche"):
             self.run_search(runner, iterations=2, resume_state=saved)
         self.assertEqual(runner.requests, [])
+
+    def test_resume_rejects_removed_or_missing_weight_fields_at_every_saved_location(self):
+        _, _, _, checkpoints = self.run_search(iterations=2)
+        template = next(state for state in checkpoints if state["iteration"] == 2 and state["candidates"])
+        locations = (("current_weights",), ("candidates", 0), ("current_evaluation", "weights"),
+                     ("best_evaluation", "weights"), ("best_memory", 0, "weights"),
+                     ("history", 0, "evaluation", "weights"))
+        for change in ("removed_field_present", "current_field_missing"):
+            for path in locations:
+                with self.subTest(change=change, path=path):
+                    saved = json.loads(json.dumps(template))
+                    values = saved
+                    for part in path:
+                        values = values[part]
+                    if change == "removed_field_present":
+                        values["deadline_missed_wait_penalty_weight"] = 0.2
+                    else:
+                        values.pop("wait_action_weight")
+                    runner = FakeRunner()
+                    with self.assertRaises(ValueError):
+                        self.run_search(runner, iterations=2, resume_state=saved)
+                    self.assertEqual(runner.requests, [])
 
     def test_resume_partial_seeds_preserves_candidate_rng_and_seed_positions(self):
         options = dict(iterations=10, search_seed=123, restart_after_no_improvement=2, max_restarts=2)

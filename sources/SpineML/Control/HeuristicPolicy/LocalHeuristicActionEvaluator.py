@@ -342,15 +342,10 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
         )
 
         if action_type == "wait_job":
-            # Je dringender die Deadline, desto schlechter ist Warten.
-            score = self.calculate_action_score([
+            # Der EDD-Gegenwert bleibt erhalten, ohne zusätzlichen Deadline-Abzug.
+            return self.calculate_action_score([
                 (1.0 - defect_edd_priority, self.weights.wait_defect_job_weight),
             ])
-            # Ab der Deadline ergibt die Standardstrafe 0.5 - 0.3 einen Score <= 0.3.
-            if deadline_reached:
-                score -= self.weights.deadline_missed_wait_penalty_weight
-            # Negative Endscores bleiben für den Vergleich der Aktionen erhalten.
-            return score
 
         if action_type == "downgrade_product":
             # Ein stärkerer Defekt macht die Herabstufung attraktiver.

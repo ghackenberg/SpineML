@@ -1,4 +1,4 @@
-"""Wait eligibility changes, while the existing heuristic score formulas stay intact.
+"""Wait masking and 1-EDD scores without an extra deadline deduction.
 
 These tests build only small observations and call the existing evaluator and
 selector. They never import a factory, run a simulation, or load a neural model.
@@ -240,26 +240,36 @@ class OrdinaryWaitScoreTests(unittest.TestCase):
                 self.assertEqual(evaluator.evaluate_action({"action_type": "complete_job", "payload": {}}, obs), 1.0)
 
 class DefectWaitScoreTests(unittest.TestCase):
-    def test_defect_wait_keeps_edd_and_deadline_penalty(self):
+    def test_defect_wait_is_one_minus_edd_without_deadline_deduction(self):
         weights = HeuristicWeights()
         evaluator = LocalHeuristicActionEvaluator(weights)
-        for now in (0.0, 18.0, 19.0, 100.0):
+        # Explicit expected values make an additional hidden penalty fail,
+        # both exactly at the deadline and after it.
+        for now, expected in ((0.0, 1 - 0.5 / 19), (18.0, 0.5),
+                              (19.0, 0.25), (100.0, 0.5 / 83)):
             with self.subTest(now=now):
                 obs = observation(current_time=now, defect=True)
                 edd = evaluator.calculate_edd_priority(18.0, now)
-                expected = 1.0 - edd
-                if now >= 18:
-                    expected -= weights.deadline_missed_wait_penalty_weight
+                self.assertAlmostEqual(expected, 1 - edd)
                 self.assertAlmostEqual(evaluator.evaluate_action(WAIT_JOB, obs), expected)
+                self.assertGreaterEqual(expected, 0)
 
-    def test_defect_single_term_weight_still_cancels_even_with_penalty(self):
+    def test_defect_wait_has_no_extra_score_jump_at_deadline(self):
+        evaluator = LocalHeuristicActionEvaluator(HeuristicWeights())
+        immediately_before = evaluator.evaluate_action(
+            WAIT_JOB, observation(current_time=17.999, defect=True))
+        at_deadline = evaluator.evaluate_action(
+            WAIT_JOB, observation(current_time=18.0, defect=True))
+        self.assertAlmostEqual(at_deadline, 0.5)
+        self.assertLess(immediately_before - at_deadline, 0.001)
+
+    def test_defect_single_term_weight_still_cancels_after_deadline(self):
         for weight in (1e-6, 0.2, 1.0):
             with self.subTest(weight=weight):
                 weights = replace(HeuristicWeights(), wait_defect_job_weight=weight)
                 evaluator = LocalHeuristicActionEvaluator(weights)
                 obs = observation(current_time=20.0, defect=True)
                 expected = 1 - evaluator.calculate_edd_priority(18, 20)
-                expected -= weights.deadline_missed_wait_penalty_weight
                 self.assertAlmostEqual(evaluator.evaluate_action(WAIT_JOB, obs), expected)
 
 

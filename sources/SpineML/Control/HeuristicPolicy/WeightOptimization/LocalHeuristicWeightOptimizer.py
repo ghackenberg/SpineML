@@ -46,14 +46,11 @@ class LocalHeuristicWeightOptimizer:
 
     MIN_WEIGHT = 1e-6
     MAX_WEIGHT = 1.0
-    # Einzelterm-Gewichte und die durch die Wartemaske auswahlneutrale
-    # Warte-Strafe bleiben auf den Startwerten statt sinnlos zu mutieren.
-    FIXED_WEIGHT_NAMES = ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
-                          "deadline_missed_wait_penalty_weight")
+    # Einzelterm-Gewichte kürzen sich heraus und bleiben auf den Startwerten.
+    FIXED_WEIGHT_NAMES = ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight")
     ACTIVE_WEIGHT_NAMES = tuple(
         field.name for field in fields(HeuristicWeights)
-        if field.name not in ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight",
-                              "deadline_missed_wait_penalty_weight")
+        if field.name not in ("complete_job_weight", "wait_action_weight", "wait_defect_job_weight")
     )
 
     def __init__(self, simulation_runner, global_evaluation: GlobalSimulationEvaluation):
@@ -244,6 +241,16 @@ class LocalHeuristicWeightOptimizer:
             raise ValueError("Suchparameter und Suchsicherungen müssen endliches JSON enthalten.") from error
 
     @staticmethod
+    def _saved_weights(value):
+        names = {field.name for field in fields(HeuristicWeights)}
+        if not isinstance(value, dict) or set(value) != names:
+            raise ValueError("Die Suchsicherung enthält keinen vollständigen aktuellen Gewichtssatz.")
+        try:
+            return HeuristicWeights(**value)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("Die Suchsicherung enthält ungültige lokale Gewichte.") from error
+
+    @staticmethod
     def _tuple_state(value):
         if isinstance(value, (list, tuple)):
             return tuple(LocalHeuristicWeightOptimizer._tuple_state(item) for item in value)
@@ -280,7 +287,7 @@ class LocalHeuristicWeightOptimizer:
         if state["candidate_kind"] not in ("initial", "mutation", "restart"):
             raise ValueError("Unbekannter Kandidatentyp in der Suchsicherung.")
         initial, count = settings["initial_weights"], len(settings["seeds"])
-        self._validate_weights(HeuristicWeights(**state["current_weights"]), initial)
+        self._validate_weights(self._saved_weights(state["current_weights"]), initial)
         current = state["current_evaluation"]
         if current is not None:
             self._saved_evaluation(current, count, initial)
@@ -309,7 +316,7 @@ class LocalHeuristicWeightOptimizer:
         if candidates:
             if state["iteration"] > iterations:
                 raise ValueError("Der offene Kandidat überschreitet das neue Suchbudget.")
-            self._validate_weights(HeuristicWeights(**candidates[0]), initial)
+            self._validate_weights(self._saved_weights(candidates[0]), initial)
             if not isinstance(matrix[0], list) or len(matrix[0]) != count:
                 raise ValueError("Die gespeicherten Seed-Ergebnisse passen nicht zum Kandidaten.")
             for metrics in matrix[0]:
@@ -323,7 +330,7 @@ class LocalHeuristicWeightOptimizer:
     def _saved_evaluation(self, value, seed_count=None, initial_weights=None):
         if not isinstance(value, dict):
             raise ValueError("Die Suchsicherung enthält keine Kandidatenbewertung.")
-        weights = HeuristicWeights(**value["weights"])
+        weights = self._saved_weights(value["weights"])
         self._validate_weights(weights, initial_weights)
         evaluation = self._evaluate_metrics_by_seed(weights,
             (GlobalSimulationMetrics(**item) for item in value["metrics_by_seed"]))

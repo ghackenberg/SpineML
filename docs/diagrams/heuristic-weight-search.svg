@@ -52,11 +52,11 @@
   <text class="small" x="700" y="642">Bereits gültige Parentkosten nicht erneut simulieren</text>
 
   <rect class="note" x="25" y="505" width="355" height="145"/>
-  <text class="heading" x="202" y="537">25 gespeicherte Felder</text>
+  <text class="heading" x="202" y="537">24 gespeicherte Felder</text>
   <text x="202" y="565">21 Gewichte gemeinsam ändern.</text>
-  <text class="small" x="202" y="592">4 Felder bleiben auf ihren Startwerten:</text>
-  <text class="small" x="202" y="616">3 Einzelterm-Gewichte</text>
-  <text class="small" x="202" y="640">+ Deadline-Abzug für Defektwarten</text>
+  <text class="small" x="202" y="592">3 Felder bleiben auf ihren Startwerten:</text>
+  <text class="small" x="202" y="616">complete_job, wait_action, wait_defect_job</text>
+  <text class="small" x="202" y="640">(jeweils das Feld mit Endung _weight)</text>
 
   <rect class="note" x="1020" y="505" width="355" height="145"/>
   <text class="heading" x="1197" y="537">σ und Erfolglos-Zähler</text>

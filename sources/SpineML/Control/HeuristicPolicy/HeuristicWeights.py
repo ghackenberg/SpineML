@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from ..ActionGeneration.SpineActionGenerator import EDD_AT_DEADLINE, SCORE_MAX
+from ..ActionGeneration.SpineActionGenerator import SCORE_MAX
 
 
 # Bewusst gewählte Zielgrenzen für die Standardparametrierung ab der Deadline.
 DEFAULT_DEADLINE_REWORK_SCORE_MAX = 0.5
-DEFAULT_DEADLINE_WAIT_SCORE_MAX = 0.3
 DEFAULT_DEADLINE_DOWNGRADE_SCORE_MIN = DEFAULT_DEADLINE_REWORK_SCORE_MAX
 
 
@@ -66,11 +65,6 @@ class HeuristicWeights:
     # Der Deadline-Anteil b legt die Untergrenze des Herabstufungsscores fest.
     deadline_reached_downgrade_bonus_weight: float = (
         DEFAULT_DEADLINE_DOWNGRADE_SCORE_MIN / SCORE_MAX
-    )
-
-    # Warten: 1 - EDD <= 0.5; für Score <= 0.3 folgt Strafe = 0.5 - 0.3.
-    deadline_missed_wait_penalty_weight: float = (
-        SCORE_MAX - EDD_AT_DEADLINE - DEFAULT_DEADLINE_WAIT_SCORE_MAX
     )
 
     # Nacharbeit: Grundscore <= 1; für Score <= 0.5 folgt Strafe = 1 - 0.5.

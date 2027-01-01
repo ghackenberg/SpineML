@@ -785,6 +785,26 @@ def _render_report(report_path, st, pd):
         st.code(str(error))
         st.stop()
 
+    if report.get("phase") == "reference_calibration":
+        preparation = report.get("reference_calibration") or {}
+        reference_settings = report.get("reference_preparation") or {}
+        expected = preparation.get("expected_runs", len(reference_settings.get("seeds") or []))
+        completed = preparation.get("completed_runs", 0)
+        st.subheader("Gemeinsame Bewertung vorbereiten")
+        if report.get("error"):
+            st.error("Die Referenzläufe konnten nicht vollständig abgeschlossen werden.")
+            st.json(report["error"])
+        elif report.get("interrupted"):
+            st.info("Die Vorbereitung wurde gestoppt. Gesicherte Referenzläufe bleiben erhalten.")
+        else:
+            st.info("Die Standardheuristik liefert die festen Zeitreferenzen dieser Fabrik. "
+                    "Danach beginnen die ausgewählten Testläufe.")
+        if type(expected) is int and expected > 0 and type(completed) is int:
+            st.progress(min(1.0, max(0.0, completed / expected)),
+                        text=f"{completed} von {expected} Referenzläufen erfasst")
+        st.caption("Referenzläufe zählen nicht als Vergleichsergebnisse.")
+        return
+
     interrupted = report.get("interrupted") is True
     if interrupted:
         statistics_status = 'interrupted'
@@ -909,6 +929,7 @@ def _comparison_selection(st, model_file, optimization_state, global_weights):
 
     root = SOURCES_DIRECTORY.parent
     factory = str(Path(model_file).resolve())
+    st.caption(f"Steuerungen für die gewählte Fabrik: {Path(model_file).name}")
     models = factory_catalog.list_trained_models(model_file, project_root=root,
                                                 global_weights=global_weights)
     heuristics = []
@@ -979,9 +1000,12 @@ def _comparison_selection(st, model_file, optimization_state, global_weights):
 
     optimized, missing_heuristic = variants("Optimierte Heuristiken", heuristics, heuristic_key, report=True)
     selected_models, missing_model = variants("Gespeicherte Netze für den Steuerungsvergleich", model_options, model_key)
+    if not model_options:
+        st.caption("Für diese Fabrik ist kein abgeschlossenes Netz verfügbar. "
+                   "Ein Vergleich von Zufallssteuerung und Heuristiken ist trotzdem möglich.")
     return {"base_controllers": base, "optimized_runs": optimized,
             "run_dirs": selected_models,
-            "reference_run_dir": str(models[0]) if models and not selected_models else None,
+            "reference_run_dir": None,
             "invalid": missing_heuristic or missing_model}
 
 
@@ -1053,9 +1077,17 @@ def _render_start_controls(st, *, model_file=None, optimization_state=None, cpu_
         return None
     st.caption(f"{count} Steuerungen · Test-Seeds: {', '.join(map(str, plan['test_seeds']))} · "
                f"{plan['expected_runs']} Simulationen. Jede ausgewählte Variante erhält eine eigene Ergebniszeile.")
-    if selection.get("reference_run_dir"):
-        st.caption("Bewertung und Zeitgrenze stammen aus dem gespeicherten Kontext von "
-                   f"{Path(selection['reference_run_dir']).name}. Das Netz selbst nimmt nicht teil.")
+    source = plan.get("reference_source")
+    if source == "optimization":
+        reference_file = plan.get("reference_file")
+        name = f" · {Path(reference_file).parent.name}" if reference_file else ""
+        st.caption("Gemeinsame Bewertungswerte und Zeitgrenze stammen aus dem ausgewählten "
+                   f"Heuristikergebnis dieser Fabrik{name}.")
+    elif source == "calibration":
+        preparation = plan.get("reference_preparation") or {}
+        seeds = preparation.get("seeds") or []
+        st.caption(f"Beim Start werden zuerst {len(seeds)} Standardheuristik-Referenzläufe "
+                   "für diese Fabrik ausgeführt. Ein gespeichertes Netz ist nicht erforderlich.")
     if st.button("Vergleich starten", type="primary", key="control_comparison_start"):
         try:
             launched = comparison_controller.start_comparison(selected_models, **options)

@@ -1121,7 +1121,7 @@ def _streamlit_app():
             if active_training:
                 network_status = "Training aktiv / Status prüfen"
             second.metric("Neuronale Netze", network_status)
-            comparison_status = "Auswahl möglich" if nets else "Bewertungskontext fehlt"
+            comparison_status = "Auswahl möglich"
             if optimizing or active_training or active_visualization:
                 comparison_status = "Gesperrt"
             if active_comparison:
@@ -1199,9 +1199,9 @@ def _streamlit_app():
         elif active_visualization:
             next_step = "Die 3D-Ansicht und die gewählten Aktionen auf Seite 4 ansehen."
         elif not heuristic_ready and not nets:
-            next_step = "Auf Seite 1 optimieren oder auf Seite 2 ein Netz trainieren."
+            next_step = "Auf Seite 3 Zufallssteuerung und Standardheuristik vergleichen oder zuerst optimieren bzw. trainieren."
         elif not nets:
-            next_step = "Auf Seite 2 ein neues Netz trainieren oder einen unterbrochenen Lauf fortsetzen."
+            next_step = "Auf Seite 3 die gewünschten Heuristiken und Basissteuerungen vergleichen. Ein Netz ist optional."
         else:
             next_step = "Auf Seite 3 die gewünschten Steuerungen für den Vergleich auswählen."
         st.caption("Nächster Schritt: " + next_step)

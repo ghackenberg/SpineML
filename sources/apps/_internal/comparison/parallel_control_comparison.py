@@ -86,12 +86,40 @@ def validate_plan(plan: dict) -> dict:
     context = result.get("artifact_context")
     if not isinstance(context, dict) or not isinstance(context.get("environment"), dict):
         raise ValueError("Die gemeinsame Bewertung und Umgebungskonfiguration fehlen.")
-    for name in ("global_weights", "baseline_reference_values"):
-        if not isinstance(context.get(name), dict) or not context[name]:
-            raise ValueError(f"Gemeinsame {name} fehlen.")
+    if not isinstance(context.get("global_weights"), dict) or not context["global_weights"]:
+        raise ValueError("Gemeinsame global_weights fehlen.")
+    references = context.get("baseline_reference_values")
+    preparation = result.get("reference_preparation")
+    pending_references = references is None
+    if pending_references:
+        from apps._internal.comparison.evaluate_trained_policy import validate_seeds
+        from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+
+        if result.get("reference_source") != "calibration" or not isinstance(preparation, dict):
+            raise ValueError("Für fehlende Referenzwerte ist eine Referenzvorbereitung erforderlich.")
+        reference_seeds = validate_seeds(preparation.get("seeds"), "Referenz")
+        if set(reference_seeds) & set(result["test_seeds"]):
+            raise ValueError("Referenz- und Test-Seeds müssen getrennt sein.")
+        if any(controller["kind"] == "monte_carlo" for controller in result["controllers"]):
+            raise ValueError("Ein Netzvergleich muss seine gespeicherten Referenzwerte verwenden.")
+        if (not isinstance(result.get("model_file"), str)
+                or not model_file_matches(result["model_file"], context.get("model_sha256"))):
+            raise ValueError("Die Referenzvorbereitung gehört nicht zur ausgewählten Fabrik.")
+    elif not isinstance(references, dict) or not references:
+        raise ValueError("Gemeinsame baseline_reference_values fehlen.")
+    else:
+        for name in ("makespan", "total_tardiness", "total_transport_time", "tool_change_time"):
+            value = references.get(name)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value <= 0):
+                raise ValueError(f"Die gemeinsame Zeitreferenz {name} muss positiv und endlich sein.")
     limit = context["environment"].get("max_simulation_time")
     if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not math.isfinite(limit) or limit <= 0:
         raise ValueError("Die gemeinsame simulierte Zeitgrenze muss positiv und endlich sein.")
+    preparation_limit = preparation.get("max_simulation_time") if pending_references else None
+    if pending_references and (isinstance(preparation_limit, bool)
+                               or preparation_limit != limit):
+        raise ValueError("Referenz- und Testläufe müssen dieselbe Simulationszeitgrenze verwenden.")
     worker_limit = process_pool_worker_limit()
     result["cpu_workers"] = _positive_integer(result.get("cpu_workers", min(2, worker_limit)), "CPU-Worker", worker_limit)
     has_network = any(controller["kind"] == "monte_carlo" for controller in result["controllers"])
@@ -139,6 +167,8 @@ def validate_plan(plan: dict) -> dict:
             raise ValueError("Übernommene Vergleichsfälle sind doppelt oder gehören nicht zum Versuchsplan.")
         seen.add(key)
     if preserved:
+        if pending_references:
+            raise ValueError("Gespeicherte Testläufe benötigen bereits feststehende Referenzwerte.")
         from apps._internal.comparison.comparison_report import build_comparison_view
         from apps._internal.comparison.evaluate_trained_policy import summarize_results
 
@@ -180,6 +210,45 @@ def _mark_interrupted(report, *, cleanup_confirmed):
                   stop_requested=True, cleanup_confirmed=cleanup_confirmed)
 
 
+def _report_context_matches(plan, report):
+    expected, actual = plan.get("artifact_context"), report.get("artifact_context")
+    if expected == actual:
+        return True
+    # A running calibration is allowed to add only its measured reference values.
+    if (plan.get("reference_source") != "calibration" or not isinstance(expected, dict)
+            or expected.get("baseline_reference_values") is not None or not isinstance(actual, dict)):
+        return False
+    prepared = deepcopy(actual)
+    references = prepared.pop("baseline_reference_values", None)
+    original = deepcopy(expected)
+    original.pop("baseline_reference_values", None)
+    if prepared != original or not isinstance(references, dict) or not references:
+        return False
+    if any(isinstance(value, bool) or not isinstance(value, (int, float))
+           or not math.isfinite(value) or value <= 0 for value in references.values()):
+        return False
+    recorded, settings = report.get("reference_preparation"), plan.get("reference_preparation")
+    matches = (isinstance(recorded, dict) and isinstance(settings, dict)
+            and recorded.get("status") == "finished"
+            and recorded.get("model_sha256") == expected.get("model_sha256")
+            and recorded.get("global_weights") == expected.get("global_weights")
+            and recorded.get("seeds") == settings.get("seeds")
+            and recorded.get("max_simulation_time") == settings.get("max_simulation_time"))
+    if not matches:
+        return False
+    from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import (
+        GlobalSimulationEvaluation, GlobalSimulationWeights,
+    )
+
+    try:
+        rows = recorded["metrics_by_seed"]
+        measured = [_checked_reference_metrics(rows[str(seed)]) for seed in settings["seeds"]]
+        computed = GlobalSimulationEvaluation(GlobalSimulationWeights(**expected["global_weights"])).calculate_baseline_reference_values(measured)
+        return computed == references
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def preserve_interrupted_report(plan, *, cleanup_confirmed=True) -> dict:
     """Finalize an existing checkpoint after the supervisor reaped its process."""
     from apps._internal.comparison.evaluate_trained_policy import summarize_results
@@ -189,9 +258,11 @@ def preserve_interrupted_report(plan, *, cleanup_confirmed=True) -> dict:
         report = json.load(stream)
     if not isinstance(report, dict) or report.get("format_version") != 2:
         raise ValueError("Der Vergleichszwischenstand ist nicht lesbar.")
-    for name in ("controllers", "artifact_context", "test_seeds", "policy_seeds"):
+    for name in ("controllers", "test_seeds", "policy_seeds"):
         if report.get(name) != plan.get(name):
             raise ValueError("Der Vergleichszwischenstand gehört nicht zum gestoppten Auftrag.")
+    if not _report_context_matches(plan, report):
+        raise ValueError("Der Vergleichszwischenstand verwendet andere Bewertungsbedingungen.")
     if report.get("cases") != build_cases(plan) or not isinstance(report.get("runs"), list):
         raise ValueError("Die gespeicherten Testfälle gehören nicht zum gestoppten Auftrag.")
     _mark_interrupted(report, cleanup_confirmed=cleanup_confirmed)
@@ -211,7 +282,9 @@ def preserve_interrupted_report(plan, *, cleanup_confirmed=True) -> dict:
                                 "pending_runs": len(report["cases"]) - len(report["runs"])
                                                 - len(report.get("failed_cases") or []),
                                 "active_cases": [], "cpu_workers": plan["cpu_workers"],
-                                "gpu_workers": plan["gpu_workers"]})
+                                "gpu_workers": plan["gpu_workers"],
+                                "phase": report.get("phase", "comparison"),
+                                "reference_calibration": report.get("reference_calibration")})
     return report
 
 
@@ -457,13 +530,154 @@ def _shutdown_pool(executor, *, abort=False):
             raise RuntimeError("Eigene Vergleichsworker konnten nicht vollständig beendet werden.")
 
 
-def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
+def _reference_case(job):
+    """One complete standard-heuristic run; imported only in an explicit worker."""
+    from dataclasses import asdict
+    from SpineML.Control.HeuristicPolicy.HeuristicPolicyFactory import HeuristicPolicyFactory
+    from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
+    from SpineML.SimulationExecution.FactoryLoader import load_layout_and_scenario
+    from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
+
+    if not model_file_matches(job["model_file"], job["model_sha256"]):
+        raise ValueError("Die Fabrikdatei wurde vor dem Referenzlauf geändert.")
+    layout, scenario = load_layout_and_scenario(job["model_file"])
+    runner = SimulationRunner(layout, scenario, till=job["max_simulation_time"])
+    metrics = runner.run_policy(HeuristicPolicyFactory()(job["seed"]), job["seed"])
+    return {"seed": job["seed"], "metrics": asdict(metrics),
+            "statistics": dict(runner.last_run_statistics)}
+
+
+def _checked_reference_metrics(value):
+    """Reference runs must be complete, finite measurements, never test results."""
+    from dataclasses import asdict
+    from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import GlobalSimulationMetrics
+
+    if not isinstance(value, dict):
+        raise ValueError("Ein Referenzlauf benötigt erfasste Produktionskennzahlen.")
+    try:
+        metrics = GlobalSimulationMetrics(**value)
+    except TypeError as error:
+        raise ValueError("Die Kennzahlen des Referenzlaufs sind unvollständig.") from error
+    for name, metric in asdict(metrics).items():
+        if (isinstance(metric, bool) or not isinstance(metric, (int, float))
+                or not math.isfinite(metric) or metric < 0):
+            raise ValueError("Referenzkennzahlen müssen endlich und nichtnegativ sein.")
+        if name not in ("makespan", "total_tardiness", "total_transport_time", "tool_change_time") and type(metric) is not int:
+            raise ValueError("Referenz-Jobzahlen müssen ganze Zahlen sein.")
+    if (metrics.total_jobs < 1 or metrics.unfinished_jobs != 0
+            or metrics.completed_jobs != metrics.total_jobs):
+        raise ValueError("Ein Referenzlauf muss innerhalb der Zeitgrenze alle Jobs abschließen.")
+    return metrics
+
+
+def _prepare_references(plan, report, save, pools, executor_factory, context,
+                        progress_queue, reference_function):
+    """Prepare/reuse only this factory's baseline, before scheduling any test case."""
+    if plan["artifact_context"].get("baseline_reference_values") is not None:
+        return True
+    from dataclasses import asdict
+    from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import (
+        GlobalSimulationEvaluation, GlobalSimulationWeights,
+    )
+
+    settings = plan["reference_preparation"]
+    seeds = settings["seeds"]
+    identity = {"model_sha256": plan["artifact_context"]["model_sha256"],
+                "global_weights": plan["artifact_context"]["global_weights"],
+                "seeds": list(seeds), "max_simulation_time": settings["max_simulation_time"]}
+    calibration_file = Path(plan["report_file"]).with_name("reference_calibration.json")
+    saved = deepcopy(plan.get("resume_reference_metrics") or {})
+    if not isinstance(saved, dict) or set(saved) - {str(seed) for seed in seeds}:
+        raise ValueError("Die gesicherten Referenzläufe passen nicht zu den Referenz-Seeds.")
+    if calibration_file.exists():
+        with calibration_file.open(encoding="utf-8-sig") as stream:
+            checkpoint = json.load(stream)
+        if (not isinstance(checkpoint, dict) or checkpoint.get("format_version") != 1
+                or any(checkpoint.get(key) != value for key, value in identity.items())):
+            raise ValueError("Die Referenzsicherung gehört zu einer anderen Fabrik oder Bewertung.")
+        recorded = checkpoint.get("metrics_by_seed")
+        if not isinstance(recorded, dict) or set(recorded) - {str(seed) for seed in seeds}:
+            raise ValueError("Die Referenzsicherung enthält unbekannte Seeds.")
+        for key, value in recorded.items():
+            if key in saved and saved[key] != value:
+                raise ValueError("Die Referenzsicherungen widersprechen sich.")
+            saved[key] = value
+    for value in saved.values():
+        _checked_reference_metrics(value)
+    statistics = {}
+    report["phase"] = "reference_calibration"
+
+    def persist(status="in_progress"):
+        _atomic_json(calibration_file, {"format_version": 1, **identity,
+                                      "metrics_by_seed": saved,
+                                      "statistics_by_seed": statistics,
+                                      "status": status})
+        report["reference_preparation"] = {**identity, "status": status,
+            "completed_seeds": [seed for seed in seeds if str(seed) in saved],
+            "metrics_by_seed": deepcopy(saved)}
+        report["reference_calibration"] = {"status": status,
+            "completed_runs": len(saved), "expected_runs": len(seeds)}
+        save()
+
+    persist()
+    missing = deque(seed for seed in seeds if str(seed) not in saved)
+    pending = {}
+    if missing and not _stop_requested(plan):
+        pools["cpu"] = executor_factory(max_workers=plan["cpu_workers"], mp_context=context,
+                                         initializer=_initialize_worker, initargs=(progress_queue,))
+
+    def submit():
+        while missing and len(pending) < plan["cpu_workers"] and not _stop_requested(plan):
+            seed = missing.popleft()
+            job = {"model_file": plan["model_file"], "model_sha256": identity["model_sha256"],
+                   "seed": seed, "max_simulation_time": settings["max_simulation_time"]}
+            pending[pools["cpu"].submit(reference_function, job)] = seed
+
+    try:
+        submit()
+        while pending:
+            finished, _ = wait(tuple(pending), timeout=0.25, return_when=FIRST_COMPLETED)
+            finished.update(future for future in pending if future.done())
+            for future in finished:
+                seed = pending.pop(future)
+                result = future.result()
+                if not isinstance(result, dict) or result.get("seed") != seed:
+                    raise ValueError("Der Referenzworker lieferte einen falschen Seed.")
+                metrics = _checked_reference_metrics(result.get("metrics"))
+                saved[str(seed)] = asdict(metrics)
+                statistics[str(seed)] = result.get("statistics")
+                persist()
+            if _stop_requested(plan):
+                persist("interrupted")
+                return False
+            submit()
+        if _stop_requested(plan):
+            persist("interrupted")
+            return False
+        evaluation = GlobalSimulationEvaluation(GlobalSimulationWeights(**identity["global_weights"]))
+        references = evaluation.calculate_baseline_reference_values(
+            [_checked_reference_metrics(saved[str(seed)]) for seed in seeds])
+        if any(not math.isfinite(value) or value <= 0 for value in references.values()):
+            raise ValueError("Die ermittelten Zeitreferenzen müssen positiv und endlich sein.")
+        plan["artifact_context"]["baseline_reference_values"] = references
+        report["artifact_context"] = deepcopy(plan["artifact_context"])
+        report["phase"] = "comparison"
+        persist("finished")
+        return True
+    finally:
+        for future in pending:
+            future.cancel()
+
+
+def run_comparison(plan, *, executor_factory=None, case_function=None,
+                   reference_function=None) -> dict:
     """Coordinate bounded CPU/GPU pools, persist every real result and progress."""
     from apps._internal.comparison.evaluate_trained_policy import summarize_results
 
     plan = validate_plan(plan)
     executor_factory = executor_factory or ProcessPoolExecutor
     case_function = case_function or run_case
+    reference_function = reference_function or _reference_case
     report_path, progress_path = Path(plan["report_file"]), Path(plan["progress_file"])
     if report_path.exists() or progress_path.exists():
         raise FileExistsError("Für einen neuen Vergleich müssen neue Berichtsdateien verwendet werden.")
@@ -487,6 +701,8 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
     failed = []
     active = {}
     report = {"format_version": 2, "algorithm": "ControlComparison", "status": "in_progress",
+              "phase": ("reference_calibration" if plan["artifact_context"].get("baseline_reference_values") is None
+                        else "comparison"),
               "started_at_utc": started_utc, "test_seeds": plan["test_seeds"],
               "deterministic": plan.get("deterministic"), "policy_seeds": plan.get("policy_seeds"),
               "modes": plan.get("modes"),
@@ -522,6 +738,9 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
     ]
     if plan.get("reference_run_dir"):
         report["reference_run_dir"] = plan["reference_run_dir"]
+    for name in ("reference_source", "reference_file", "reference_preparation"):
+        if name in plan:
+            report[name] = deepcopy(plan[name])
 
     def save():
         report["attempt_elapsed_seconds"] = perf_counter() - started
@@ -535,6 +754,9 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
                                     "failed_runs": len(failed),
                                     "pending_runs": len(cases) - len(runs) - len(failed) - len(active),
                                     "active_cases": list(active.values()),
+                                    "phase": report.get("phase", "comparison"),
+                                    "reference_preparation": report.get("reference_preparation"),
+                                    "reference_calibration": report.get("reference_calibration"),
                                     "interrupted": bool(report.get("interrupted")),
                                     "stop_requested": bool(report.get("stop_requested")),
                                     "cleanup_confirmed": report.get("cleanup_confirmed"),
@@ -554,8 +776,13 @@ def run_comparison(plan, *, executor_factory=None, case_function=None) -> dict:
     limits = {"cpu": plan["cpu_workers"], "gpu": plan["gpu_workers"]}
     aborted = False
     try:
+        if not _prepare_references(plan, report, save, pools, executor_factory,
+                                   context, progress_queue, reference_function):
+            aborted = True
+            _mark_interrupted(report, cleanup_confirmed=False)
+            return report
         for kind in ("cpu", "gpu"):
-            if queues[kind] and not _stop_requested(plan):
+            if queues[kind] and kind not in pools and not _stop_requested(plan):
                 pools[kind] = executor_factory(max_workers=limits[kind], mp_context=context,
                                                initializer=_initialize_worker, initargs=(progress_queue,))
 

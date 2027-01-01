@@ -5026,13 +5026,34 @@ Abgeschlossene Trainings zeigen keinen Fortsetzen-Knopf. Bei einer inkompatiblen
 
 **Ziel:** Ausgewählte fertige Steuerungen auf derselben Fabrik vergleichen. Dabei wird nichts trainiert oder optimiert.
 
+**Die Auswahl bleibt nach Fabrik getrennt:** Netze, optimierte Heuristiken
+und gespeicherte Vergleichsberichte werden nur für die auf Seite 1 gewählte
+Fabrikkonfiguration angeboten. Maßgeblich ist der Inhalt der Fabrikdatei,
+nicht allein ihr Dateiname. Ein Example-5-Netz wird bei Example 2 nicht angeboten.
+Zufallssteuerung und Standardheuristik können auf jeder gewählten Fabrik laufen.
+
 ##### Einen Vergleich vorbereiten und starten
 
 1. **Steuerungen auswählen:** Mindestens zwei Varianten wählen: Zufallssteuerung, Standardheuristik, gespeicherte optimierte Heuristiken oder fertige Netze.
-2. **Gleiche Bedingungen:** Fabrik, Test-Seeds, Kostenbewertung, Zeitreferenzen und Simulationszeitgrenze müssen zusammenpassen. Die Netze dürfen zuvor mit unterschiedlichen Lernraten oder Trainingszuschlägen gelernt haben.
-3. **Test-Seeds ansehen:** Bei mehreren Netzen werden nur Seeds verwendet, die bei allen als Test-Seeds gespeichert sind. Sie dürfen bei keinem Teilnehmer schon zum Lernen, für Referenzen, Entwicklungsprüfungen oder die Gewichtssuche verwendet worden sein. Das Werkzeug prüft dies vor dem Start.
+2. **Gemeinsame Bewertung vorbereiten:** Ein Netz ist keine Voraussetzung. Die Bewertungswerte stammen aus einem ausgewählten Netz oder einem ausgewählten Heuristikergebnis derselben Fabrik. Ohne solche Daten werden erst nach dem Start vollständige Standardheuristik-Referenzläufe ausgeführt.
+3. **Test-Seeds ansehen:** Die Oberfläche zeigt die für diesen Vergleich vorgesehenen Seeds. Bei mehreren Netzen wird die gemeinsame Schnittmenge ihrer gespeicherten Test-Seeds verwendet. Testfälle müssen von den Lern-, Referenz-, Entwicklungs- und Such-Seeds der Teilnehmer getrennt bleiben.
 4. **CPU-Worker einstellen:** Bestimmt die höchstens gleichzeitig laufenden Zufalls- und Heuristiksimulationen; die Rechnergrenze wird automatisch berücksichtigt.
 5. **„Vergleich starten“:** Startet neue Simulationen nur für die gewählten Teilnehmer. Fortschritt und Ergebnisse aktualisieren sich automatisch.
+
+Ab **zwei passenden Teilnehmern** ist kein weiterer Steuerungstyp erforderlich:
+Zufallssteuerung plus optimierte Heuristik ist ebenso möglich wie zwei
+Heuristikergebnisse oder zwei Netze. Laufende Aufträge und unvereinbare
+Fabriken oder Bewertungsbedingungen sperren den Start weiterhin.
+
+| Auswahl | Gemeinsame Vergleichsgrundlage |
+| --- | --- |
+| Mindestens ein Netz nimmt teil | Gespeicherte Bewertung und Zeitgrenze der kompatiblen Netze. |
+| Nur Basissteuerungen und ausgewählte optimierte Heuristiken | Bewertung und Zeitgrenze aus dem ersten ausgewählten Heuristikergebnis. Alle Teilnehmer werden damit neu bewertet. |
+| Nur Zufallssteuerung und Standardheuristik | Beim Start berechnet die Standardheuristik Zeitreferenzen für diese Fabrik; anschließend laufen die Testfälle. |
+
+Referenzläufe zählen nicht als Testergebnisse. Während ihrer Berechnung
+zeigt die Oberfläche die Vorbereitungsphase. Ohne Netzteilnehmer werden
+weder ein Netz geladen noch ein GPU-Worker gestartet.
 
 Beispiel:
 

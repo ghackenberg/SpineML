@@ -230,11 +230,26 @@ def _case_implementation_hashes(evaluator):
     return result
 
 
+def _reference_implementation_hashes(evaluator):
+    """Die Berechnung gespeicherter Referenzen getrennt von Orchestration prüfen."""
+    names = {"_reference_case", "_checked_reference_metrics", "_prepare_references"}
+    tree = ast.parse(Path(evaluator).read_text(encoding="utf-8-sig"))
+    result = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in names:
+            result[node.name] = hashlib.sha256(ast.dump(node).encode("utf-8")).hexdigest()
+    if set(result) != names:
+        raise ValueError("Die Berechnung der Vergleichsreferenzen ist nicht vollständig vorhanden.")
+    return result
+
+
 def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
                           optimized_weights=None, modes=("deterministic",), cpu_workers=None,
                           policy_seeds=(501, 502, 503), optimization_provenance=None,
                           python_executable=None, test_seeds=None, base_controllers=None,
-                          optimized_runs=None, reference_run_dir=None) -> dict:
+                          optimized_runs=None, reference_run_dir=None,
+                          comparison_context=None, reference_preparation=None,
+                          reference_source=None, reference_file=None) -> dict:
     """Describe one common benchmark; reading/planning starts no worker or GPU."""
     root = Path(project_root or PROJECT_ROOT).resolve()
     explicit_selection = base_controllers is not None or optimized_runs is not None or reference_run_dir is not None
@@ -291,6 +306,11 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
         if value in modes:
             ordered_modes.append(value)
     modes = ordered_modes
+    payload, weights = _optimized_payload(optimized_weights)
+    participant_count = (len(selected_base) + len(optimization_files)
+                         + int(weights is not None) + len(directories) * len(modes))
+    if participant_count < 2:
+        raise ValueError("Mindestens zwei Steuerungen für den Vergleich auswählen.")
     draws = None
     if "stochastic" in modes:
         draws = _seeds(list(policy_seeds), "Policy-Seeds")
@@ -304,24 +324,87 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
         manifests.append(_read_json(directory / "manifest.json"))
     reference_plan = None
     reference_directory = None
+    neutral_context = False
+    preparation = None
+    context_source = "network"
+    context_file = None
     if model_plans:
+        if comparison_context is not None or reference_preparation is not None:
+            raise ValueError("Teilnehmende Netze bestimmen ihren gespeicherten Bewertungskontext selbst.")
         context_plan = model_plans[0]
         context_manifest = manifests[0]
+        common = deepcopy(context_manifest["artifact_context"])
+        factory = Path(context_plan["model_file"])
+        selected_seeds = context_plan["test_seeds"]
+    elif comparison_context is not None or reference_run_dir is None:
+        from apps._internal.comparison.comparison_context import checked_context, independent_context
+
+        neutral_context = True
+        provenance_source = None
+        if optimization_files:
+            source_payload, _ = _optimized_payload(optimization_files[0])
+            provenance_source = source_payload.get("provenance")
+            if not isinstance(provenance_source, dict) or provenance_source.get("status") != "finished":
+                raise ValueError("Das Heuristikergebnis für die Vergleichsgrundlage muss erfolgreich abgeschlossen sein.")
+            context_file = str(optimization_files[0])
+        elif weights is not None:
+            provenance_source = optimization_provenance or (payload or {}).get("provenance")
+            if not isinstance(provenance_source, dict) or provenance_source.get("status") != "finished":
+                raise ValueError("Für die optimierten Gewichte fehlen abgeschlossene Bewertungsbedingungen.")
+        if model_file is None:
+            if comparison_context is not None:
+                factory = _local_factory(comparison_context, root)
+            elif provenance_source is not None:
+                factory = _local_factory(provenance_source.get("configuration") or {}, root)
+            else:
+                raise ValueError("Für einen Vergleich ohne Netz zuerst eine Fabrik auswählen.")
+        else:
+            factory = Path(model_file)
+            if not factory.is_absolute():
+                factory = root / factory
+            factory = factory.resolve()
+            if not factory.is_file():
+                raise ValueError("Die ausgewählte Fabrikdatei fehlt.")
+        if comparison_context is not None:
+            context_source = reference_source
+            if context_source not in ("optimization", "calibration"):
+                raise ValueError("Die unabhängige Vergleichsgrundlage hat keine gültige Herkunft.")
+            common = checked_context(comparison_context, factory,
+                                     allow_pending=context_source == "calibration")
+            preparation = deepcopy(reference_preparation)
+            if context_source == "calibration" and not isinstance(preparation, dict):
+                raise ValueError("Für die Vergleichsgrundlage fehlen die Kalibrierungseinstellungen.")
+            if context_source == "optimization" and preparation is not None:
+                raise ValueError("Gespeicherte Heuristikreferenzen benötigen keine Kalibrierung.")
+            context_file = reference_file or context_file
+            selected_seeds = list(test_seeds) if test_seeds is not None else []
+        else:
+            common, selected_seeds, preparation = independent_context(
+                factory, _sha256(factory), provenance=provenance_source)
+            context_source = "optimization" if provenance_source is not None else "calibration"
+        if preparation is not None:
+            prep_seeds = _seeds(preparation.get("seeds"), "Vergleichsreferenz-Seeds")
+            if set(preparation) != {"seeds", "max_simulation_time"}:
+                raise ValueError("Unbekannte Einstellungen der Vergleichskalibrierung.")
+            limit = preparation.get("max_simulation_time")
+            if (isinstance(limit, bool) or not isinstance(limit, (int, float))
+                    or not math.isfinite(limit) or limit <= 0
+                    or limit != common["environment"]["max_simulation_time"]):
+                raise ValueError("Die Zeitgrenze der Vergleichskalibrierung passt nicht zum Vergleich.")
+        context_plan = {"python_executable": str(Path(python_executable or sys.executable).resolve())}
     else:
-        if reference_run_dir is None:
-            raise ValueError("Für diesen Vergleich fehlen gespeicherte gemeinsame Bewertungsbedingungen. Ein passendes fertiges Netz kann diese Bedingungen bereitstellen, ohne selbst am Vergleich teilzunehmen.")
         reference_directory = Path(reference_run_dir).resolve()
         reference_plan = build_evaluation_plan(
             reference_directory, True, project_root=root, model_file=model_file,
             python_executable=python_executable)
         context_plan = reference_plan
         context_manifest = _read_json(reference_directory / "manifest.json")
-    common = deepcopy(context_manifest["artifact_context"])
-    factory = Path(context_plan["model_file"])
+        common = deepcopy(context_manifest["artifact_context"])
+        factory = Path(context_plan["model_file"])
+        selected_seeds = context_plan["test_seeds"]
     from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
     common["model_file"] = str(factory)
-    selected_seeds = context_plan["test_seeds"]
     if len(model_plans) > 1:
         common_seeds = set(selected_seeds)
         for model_plan in model_plans[1:]:
@@ -332,6 +415,8 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     if test_seeds is not None:
         selected_seeds = list(test_seeds)
     seeds = _seeds(selected_seeds, "Test-Seeds")
+    if preparation is not None and set(seeds) & set(prep_seeds):
+        raise ValueError("Die Test-Seeds überschneiden sich mit den Vergleichsreferenzläufen.")
     if reference_plan is not None and not set(seeds).issubset(reference_plan["test_seeds"]):
         raise ValueError("Die Test-Seeds müssen zum gespeicherten Bewertungskontext gehören.")
     for manifest, model_plan in zip(manifests, model_plans):
@@ -359,7 +444,6 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     # für jedes Netz dieselbe Kostenformel. Originalkontexte bleiben erhalten.
     common["environment"].update(training_wait_weight=1.0, unfinished_job_weight=20.0,
                                  time_limit_penalty=30.0)
-    payload, weights = _optimized_payload(optimized_weights)
     provenance = deepcopy(optimization_provenance or (payload or {}).get("provenance") or {})
     warnings = []
     if weights is not None:
@@ -457,6 +541,7 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     if not evaluator.is_file():
         raise ValueError("Das Programm für den gemeinsamen Worker-Vergleich fehlt.")
     input_hashes = {}
+    input_hashes[str(factory.resolve())] = _sha256(factory)
     for model_plan in model_plans:
         input_hashes.update(model_plan["input_hashes"])
     if reference_plan is not None:
@@ -466,6 +551,8 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
     # Capture the actual shared simulation/control code as well as model files.
     code_files = list((root / "sources/SpineML").rglob("*.py"))
     code_files.extend([evaluator, Path(__file__).resolve(), root / "sources/apps/_internal/comparison/comparison_report.py"])
+    if neutral_context:
+        code_files.append(root / "sources/apps/_internal/comparison/comparison_context.py")
     for path in code_files:
         if path.is_file():
             input_hashes[str(path.resolve())] = _sha256(path)
@@ -491,6 +578,12 @@ def build_comparison_plan(run_dirs, *, project_root=None, model_file=None,
         plan.update(base_controllers=selected_base,
                     optimized_runs=list(map(str, optimization_files)) if optimized_runs is not None else None,
                     reference_run_dir=str(reference_directory) if reference_directory is not None else None)
+    if neutral_context:
+        plan.update(reference_source=context_source, reference_file=context_file,
+                    reference_preparation=preparation,
+                    comparison_context=deepcopy(common))
+        if context_source == "calibration":
+            plan["reference_implementation_hashes"] = _reference_implementation_hashes(evaluator)
     return plan
 
 
@@ -742,6 +835,79 @@ def start_comparison(run_dirs, **options) -> dict:
     return _start_plan(build_comparison_plan(run_dirs, **options))
 
 
+def _context_options(plan):
+    """Neutrale Vergleichsbedingungen bei Supervisor/Resume eingefroren halten."""
+    if plan.get("reference_source") not in ("optimization", "calibration"):
+        return {}
+    return {"comparison_context": deepcopy(plan["artifact_context"]),
+            "reference_preparation": deepcopy(plan.get("reference_preparation")),
+            "reference_source": plan["reference_source"],
+            "reference_file": plan.get("reference_file")}
+
+
+def _resume_reference_context(saved, report, directory):
+    """Übernimmt nur die erwartete Referenzergänzung für genau diese Fabrik."""
+    from apps._internal.comparison.comparison_context import checked_context, checked_reference_metrics
+
+    original = saved.get("artifact_context")
+    recorded = report.get("artifact_context")
+    if not isinstance(original, dict) or not isinstance(recorded, dict):
+        raise ValueError("Die gespeicherten Vergleichsbedingungen fehlen.")
+    options = _context_options(saved)
+    if saved.get("reference_source") != "calibration":
+        if recorded != original:
+            raise ValueError("Vergleichsbericht und gespeicherte Bewertungsbedingungen widersprechen sich.")
+        return options, {}
+    original_without_refs = {key: value for key, value in original.items() if key != "baseline_reference_values"}
+    recorded_without_refs = {key: value for key, value in recorded.items() if key != "baseline_reference_values"}
+    if original_without_refs != recorded_without_refs:
+        raise ValueError("Die Kalibrierung gehört zu anderen Fabrik- oder Bewertungsbedingungen.")
+    context = checked_context(recorded, saved["model_file"], allow_pending=True)
+    if (original.get("baseline_reference_values") is not None
+            and original["baseline_reference_values"] != context.get("baseline_reference_values")):
+        raise ValueError("Die festen Vergleichsreferenzen wurden verändert.")
+    preparation = saved.get("reference_preparation")
+    if not isinstance(preparation, dict):
+        raise ValueError("Die gespeicherte Vergleichskalibrierung fehlt.")
+    seeds = _seeds(preparation.get("seeds"), "Vergleichsreferenz-Seeds")
+    expected = {"model_sha256": original["model_sha256"], "global_weights": original["global_weights"],
+                "seeds": seeds, "max_simulation_time": preparation["max_simulation_time"]}
+    metrics = checked_reference_metrics(saved.get("resume_reference_metrics") or {}, seeds)
+    records = []
+    reported_preparation = report.get("reference_preparation")
+    if reported_preparation is not None:
+        # Vor dem ersten Kalibrierungsschritt oder bei schon übernommenen
+        # Referenzen enthält der Bericht nur die unveränderten Parameter.
+        # Fertige Referenzen brauchen unten trotzdem ihren Messnachweis.
+        if reported_preparation != preparation:
+            records.append(reported_preparation)
+    cache = directory / "reference_calibration.json"
+    if cache.exists():
+        records.append(_read_json(cache))
+    for record in records:
+        if not isinstance(record, dict) or any(record.get(key) != value for key, value in expected.items()):
+            raise ValueError("Gespeicherte Referenzläufe gehören nicht zu dieser Fabrik und Vergleichsgrundlage.")
+        additional = checked_reference_metrics(record.get("metrics_by_seed") or {}, seeds)
+        for seed, value in additional.items():
+            if seed in metrics and metrics[seed] != value:
+                raise ValueError("Gespeicherte Referenzkennzahlen widersprechen sich.")
+            metrics[seed] = value
+    if context.get("baseline_reference_values") is not None:
+        from SpineML.GlobalEvaluation.GlobalSimulationEvaluation import (
+            GlobalSimulationEvaluation, GlobalSimulationMetrics, GlobalSimulationWeights,
+        )
+
+        if set(metrics) != {str(seed) for seed in seeds}:
+            raise ValueError("Die fertigen Vergleichsreferenzen benötigen sämtliche gespeicherten Referenzläufe.")
+        evaluation = GlobalSimulationEvaluation(GlobalSimulationWeights(**context["global_weights"]))
+        calculated = evaluation.calculate_baseline_reference_values(
+            GlobalSimulationMetrics(**metrics[str(seed)]) for seed in seeds)
+        if calculated != context["baseline_reference_values"]:
+            raise ValueError("Die Vergleichsreferenzen passen nicht zu ihren gespeicherten Messwerten.")
+    options["comparison_context"] = context
+    return options, metrics
+
+
 def _comparison_resume_plan(report_file, root):
     """Übernimmt nur gültige abgeschlossene Fälle eines unveränderten Versuchs."""
     from apps._internal.comparison.comparison_run_safety import _source_directory, _assert_inactive
@@ -758,9 +924,10 @@ def _comparison_resume_plan(report_file, root):
     if Path(saved.get("project_root", "")).resolve() != root:
         raise ValueError("Der Vergleichsplan gehört zu einem anderen Projektordner.")
     build_comparison_view(report)
-    for name in ("controllers", "artifact_context", "test_seeds", "policy_seeds"):
+    for name in ("controllers", "test_seeds", "policy_seeds"):
         if report.get(name) != saved.get(name):
             raise ValueError("Vergleichsbericht und gespeicherte Einstellungen widersprechen sich.")
+    context_options, reference_metrics = _resume_reference_context(saved, report, directory)
     if report.get("cases") != build_cases(saved):
         raise ValueError("Die gespeicherten Testfälle passen nicht zum Vergleichsplan.")
     preserved = [deepcopy(run) for run in report["runs"]
@@ -774,9 +941,10 @@ def _comparison_resume_plan(report_file, root):
         modes=saved["modes"], cpu_workers=saved["cpu_workers"], policy_seeds=saved.get("policy_seeds") or (),
         optimization_provenance=saved.get("optimization_provenance"), test_seeds=saved["test_seeds"],
         base_controllers=saved.get("base_controllers"), optimized_runs=saved.get("optimized_runs"),
-        reference_run_dir=saved.get("reference_run_dir"))
+        reference_run_dir=saved.get("reference_run_dir"), **context_options)
     for name in ("controllers", "artifact_context", "cases"):
-        if plan[name] != saved.get(name):
+        expected = report.get(name) if name == "artifact_context" else saved.get(name)
+        if plan[name] != expected:
             raise ValueError("Netze, Heuristikgewichte oder Bewertungsbedingungen wurden seit diesem Vergleich verändert.")
     old_hashes = saved.get("input_hashes")
     if not isinstance(old_hashes, dict) or not old_hashes:
@@ -798,6 +966,10 @@ def _comparison_resume_plan(report_file, root):
             verified = old_hashes.get(str(Path(plan["evaluator"]).resolve())) == _sha256(Path(plan["evaluator"]))
         if not verified:
             raise ValueError("Die frühere Berechnung der vorhandenen Ergebnisse ist nicht mehr unverändert nachweisbar. Alte und neue Ergebnisse werden deshalb nicht gemischt.")
+    if saved.get("reference_source") == "calibration" and (
+            reference_metrics or plan["artifact_context"].get("baseline_reference_values") is not None):
+        if saved.get("reference_implementation_hashes") != plan.get("reference_implementation_hashes"):
+            raise ValueError("Die Berechnung der gespeicherten Vergleichsreferenzen wurde verändert. Diese Messungen können nicht übernommen werden.")
     elapsed = report.get("elapsed_seconds", 0.0)
     if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0:
         raise ValueError("Die gespeicherte Vergleichslaufzeit ist ungültig.")
@@ -807,8 +979,13 @@ def _comparison_resume_plan(report_file, root):
     plan.update(resume_source_report=str(source), resume_source_sha256=_sha256(source),
                 resume_runs=preserved, resume_elapsed_seconds=float(elapsed),
                 resume_attempt=attempt + 1)
+    if saved.get("reference_source") == "calibration":
+        plan["resume_reference_metrics"] = reference_metrics
     plan["input_hashes"][str(source)] = plan["resume_source_sha256"]
     plan["input_hashes"][str(saved_file)] = _sha256(saved_file)
+    reference_cache = directory / "reference_calibration.json"
+    if saved.get("reference_source") == "calibration" and reference_cache.is_file():
+        plan["input_hashes"][str(reference_cache)] = _sha256(reference_cache)
     return plan
 
 
@@ -976,6 +1153,7 @@ def _supervise(directory: Path) -> int:
                     optimization_provenance=saved["optimization_provenance"], test_seeds=saved["test_seeds"],
                     base_controllers=saved.get("base_controllers"),
                     optimized_runs=saved.get("optimized_runs"), reference_run_dir=saved.get("reference_run_dir"),
+                    **_context_options(saved),
                 )
             plan.update(report_file=str(directory / "evaluation.json"), progress_file=str(directory / "progress.json"))
         else:

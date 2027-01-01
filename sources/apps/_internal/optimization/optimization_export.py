@@ -76,6 +76,10 @@ def _saved_metric_value(metrics, attribute, count_attribute):
 
 
 def _saved_metric_row(evaluation, candidate):
+    # Failed/time-limited candidates do not describe completed production runs.
+    # Preserve their actual seed metrics in the payload, not a misleading mean.
+    if evaluation.get("valid", True) is not True:
+        return None
     seeds = evaluation.get("metrics_by_seed")
     if not isinstance(seeds, list) or not seeds or not all(isinstance(seed, dict) for seed in seeds):
         return None
@@ -139,7 +143,7 @@ def _saved_direct_costs(value):
         return []
     if not all(item is None or _saved_number(item) is not None for item in value):
         raise ValueError("Der gespeicherte Kostenverlauf enthält ungültige Werte.")
-    return list(value) if any(item is not None for item in value) else []
+    return list(value)
 
 
 def _saved_direct_metrics(value):
@@ -165,16 +169,23 @@ def _saved_direct_metrics(value):
 
 def _saved_history(payload, results):
     costs, metrics, warnings = [], [], []
+    recorded_history = False
+    valid_candidates = set()
     for source in (results, payload):
         records = source.get("candidate_evaluations")
         if records is None or records == []:
             continue
         try:
             evaluations = _saved_ordered_evaluations(records)
-            values = {candidate: _saved_number(item.get("mean_global_cost"))
+            recorded_history = True
+            valid_candidates = {candidate for candidate, item in evaluations if item.get("valid", True) is True}
+            values = {candidate: (_saved_number(item.get("mean_global_cost"))
+                                  if item.get("valid", True) is True else None)
                       for candidate, item in evaluations}
-            if any(value is not None for value in values.values()):
+            if values:
                 costs = [values.get(candidate) for candidate in range(1, max(values) + 1)]
+            if any(item.get("valid", True) is not True for _, item in evaluations):
+                warnings.append("Ungültige Kandidaten haben keine Produktionsmittelwerte; ihre tatsächlichen Seed-Kennzahlen bleiben im Bericht erhalten.")
             if any(value is None for value in values.values()):
                 warnings.append("Gespeicherte Kandidatenkosten fehlen teilweise; Lücken werden nicht durch Nullwerte ersetzt.")
             for candidate, evaluation in evaluations:
@@ -186,11 +197,15 @@ def _saved_history(payload, results):
             warnings.append(str(error))
     # Older exports stored the already-assembled live graph data at top level.
     for key, reader in (("costs", _saved_direct_costs), ("metrics", _saved_direct_metrics)):
+        if recorded_history and (key == "costs" or not valid_candidates):
+            continue
         if (costs if key == "costs" else metrics):
             continue
         for source in (results, payload):
             try:
                 values = reader(source.get(key))
+                if key == "metrics" and recorded_history:
+                    values = [row for row in values if row["Candidate"] in valid_candidates]
                 if values:
                     if key == "costs":
                         costs = values
@@ -300,6 +315,9 @@ def list_optimization_results(model_file, *, project_root=None, global_weights=N
             if result is not None and not isinstance(result, dict):
                 continue
             result = result or {}
+            if result.get("valid", True) is not True or (isinstance(result.get("best_evaluation"), dict)
+                    and result["best_evaluation"].get("valid", True) is not True):
+                result = {}
             costs, metrics, history_warning = _saved_history(payload, results)
             sources = (report, provenance, payload)
             status = _saved_first((provenance, report, payload), "status")
@@ -460,6 +478,9 @@ def _validated_result(value):
     # Also support a real HeuristicWeights instance or its complete dictionary.
     if set(result) == expected_names:
         result = {"best_weights": result}
+    if result.get("valid", True) is not True or (isinstance(result.get("best_evaluation"), dict)
+            and result["best_evaluation"].get("valid", True) is not True):
+        raise ValueError("Ein ungültiger Kandidat kann nicht als optimierter Gewichtssatz gespeichert werden.")
     weights = result.get("best_weights")
     if not isinstance(weights, dict) or set(weights) != expected_names:
         raise ValueError("Der vollständige optimierte Gewichtssatz fehlt oder hat unbekannte Felder.")
@@ -473,7 +494,7 @@ def _validated_result(value):
     return result
 
 
-def _existing(state):
+def _existing(state, *, allow_missing_result=False):
     if not isinstance(state, Mapping):
         raise ValueError("Der Optimierungszustand muss ein Dictionary sein.")
     if "running" in state and not isinstance(state["running"], bool):
@@ -491,8 +512,10 @@ def _existing(state):
         results = report.get("results")
         if isinstance(results, dict) and results.get("optimization_result") is not None:
             reported = _validated_result(results["optimization_result"])
-    if current is None and reported is None:
+    if current is None and reported is None and not allow_missing_result:
         raise ValueError("Es gibt noch keinen optimierten Gewichtssatz zum Speichern.")
+    if current is None and reported is None and report is None and not state.get("candidate_evaluations"):
+        raise ValueError("Es gibt noch keinen gespeicherten Suchverlauf zum Exportieren.")
     if current is not None and reported is not None:
         for key in current.keys() & reported.keys():
             if current[key] != reported[key]:
@@ -528,7 +551,7 @@ def _existing(state):
         raise ValueError("Die vorhandenen Referenzwerte müssen ein Dictionary sein.")
 
     complete_report = False
-    if report is not None and configuration and reported is not None:
+    if report is not None and configuration:
         simulation_count = report.get("simulation_count")
         elapsed_seconds = report.get("elapsed_seconds")
         valid_count = type(simulation_count) is int and simulation_count >= 0
@@ -537,20 +560,27 @@ def _existing(state):
                          and elapsed_seconds >= 0)
         complete_report = (report.get("execution_mode") in ("sequential", "parallel")
                            and valid_count and valid_elapsed)
-    if state.get("running") is True:
-        status = "in_progress"
-    elif state.get("error") or (report and report.get("status") == "failed"):
+    recorded_status = report.get("status") if report else None
+    if state.get("cleanup_uncertain") or recorded_status == "cleanup_uncertain":
+        status = "cleanup_uncertain"
+    elif state.get("running") is True:
+        status = "stopping" if state.get("stop_requested") or recorded_status == "stopping" else "in_progress"
+    elif state.get("error") or recorded_status == "failed":
         status = "failed"
-    elif report and report.get("status") == "in_progress":
-        status = "in_progress"
+    elif recorded_status in ("finished", "in_progress", "paused", "stopping", "partial", "interrupted"):
+        # Complete telemetry also exists for paused/partial runs; it is not
+        # evidence that the saved search actually reached its terminal state.
+        status = recorded_status
     else:
         if complete_report:
             status = "finished"
         else:
             status = "partial"
     source = "available_optimization_result"
-    if reported is not None:
+    if report is not None:
         source = "run_report"
+    elif result is None:
+        source = "recorded_candidate_evaluations"
     provenance = {"status": status, "source": source}
     if configuration is not None:
         # Includes only recorded model identity, search/test seeds, global weights, etc.
@@ -576,7 +606,7 @@ def weights_export(state: Mapping) -> dict:
 
 def build_optimization_export(state: Mapping) -> dict:
     """Export recorded results and provenance without rerunning or inventing missing data."""
-    result, report, provenance = _existing(state)
+    result, report, provenance = _existing(state, allow_missing_result=True)
     payload = {"format_version": 1, "artifact_type": "heuristic_optimization",
                "optimization_result": result, "provenance": provenance}
     if report is not None:

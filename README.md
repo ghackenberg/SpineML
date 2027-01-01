@@ -2186,24 +2186,25 @@ Die gewichteten Beiträge erklären den Vorteil von B:
 ### Optimierungsvorgang
 
 <a id="gesamtablauf-der-optimierung"></a>
-
 <a id="ziel-der-optimierung"></a>
 
-#### Ziel und Suchidee
+#### Ziel und Suchproblem
 
-Gesucht werden **lokale Heuristikgewichte**, mit denen die Fabrik günstigere
-Produktionsergebnisse erreicht. Die Regeln zur Berechnung der Teilwerte
-bleiben gleich; verändert wird ihre Gewichtung bei der Aktionsauswahl.
+Gesucht werden **lokale Heuristikgewichte**, mit denen die Fabrik niedrigere
+mittlere globale Produktionskosten erreicht. Die Bewertungsregeln der
+einzelnen Aktionen bleiben gleich; verändert wird ihre Gewichtung.
+**Lokaler Aktionsscore: höher ist besser. Globale Produktionskosten: kleiner ist besser.**
+Die globalen Bewertungsgewichte werden nicht mitoptimiert.
 
-Ein Aktionsscore bewertet **eine einzelne angebotene Aktion**: höher ist besser.
-Die Optimierung bewertet dagegen **vollständige Produktionsläufe**:
-Die mittleren globalen Kosten sollen möglichst klein werden.
-Die globalen Bewertungsgewichte werden dabei nicht verändert.
+Das ist ein **kontinuierlich parametrisiertes Blackbox-Problem**: Ein Gewichtssatz
+wird erst durch vollständige Simulationsläufe bewertet. Eine Gewichtsänderung
+kann andere Aktionen auslösen und damit viele spätere Entscheidungen verändern.
+Wir setzen deshalb weder einen glatten Kostenverlauf noch verfügbare Ableitungen voraus.
 
-Wir verwenden eine **Nachbarschaftssuche mit zusätzlichen Zufallssätzen
-und angepasster Schrittweite**. Sie beginnt mit `HeuristicWeights()`.
-Jede Iteration prüft Varianten des bisher besten Gewichtssatzes und
-wählt anhand der Simulationsläufe aus, wie weitergesucht wird.
+Die Suche verwendet eine **(1+1)-Evolutionsstrategie mit angepasster
+Normalverteilungsstreuung und zufälligen Neustarts**. Dabei stehen
+`1 + 1` für einen aktuellen Ausgangssatz (**Parent**) und einen neu erzeugten
+Satz (**Mutation**), nicht für zwei Simulationsläufe.
 
 #### Ein Ausschnitt der Gewichtslandschaft
 
@@ -2213,163 +2214,130 @@ Für diesen Ausschnitt werden zwei **lokale** Gewichte variiert:
 - **Y:** Gewicht der freien Zielkapazität (`target_store_free_capacity_weight`).
 - **Z:** mittlere globale Kosten der vollständigen Simulationsläufe.
 
-Alle übrigen 23 lokalen Gewichte, die Fabrikdatei, die Seeds und die
-globale Bewertungsgrundlage bleiben fest. Die globale Kostenbewertung
-wird für jeden Punkt aus echten Produktionskennzahlen berechnet.
+Alle übrigen 23 gespeicherten Gewichte, die Fabrikdatei, die Seeds und die
+globale Bewertungsgrundlage bleiben fest. Die Messung verwendet `example_5.py`,
+fünf Werte je Achse und die Seeds `1` und `2`: 25 Gewichtskombinationen
+mit je zwei Läufen sowie zwei Standardläufe für die Zeitreferenzen.
 
-Die Messung verwendet `example_5.py`, fünf Werte je Achse und die Seeds
-`1` und `2`. Das sind 25 Gewichtskombinationen mit je zwei Läufen,
-zusätzlich zu den beiden Standardläufen für die festen Zeitreferenzen.
-
-[![Gemessene globale Kosten für 25 Kombinationen aus Transportzeitgewicht und Gewicht der freien Pufferkapazität in Example 5; links als 3D-Fläche, rechts als Kostenkarte](docs/diagrams/heuristic-weight-landscape.svg)](docs/diagrams/heuristic-weight-landscape.svg)
+[![Gemessene globale Kosten für 25 Gewichtskombinationen in Example 5; links als 3D-Fläche, rechts als Kostenkarte](docs/diagrams/heuristic-weight-landscape.svg)](docs/diagrams/heuristic-weight-landscape.svg)
 
 [Grafik in Originalgröße öffnen](docs/diagrams/heuristic-weight-landscape.svg)
 · [Messdaten und Einstellungen](docs/measurements/heuristic-weight-landscape.json)
 
-<a id="warum-diese-suchstrategie"></a>
-
-#### Was zeigt die Grafik – und warum verwenden wir diese Suchstrategie?
-
-Für die Grafik wurden zwei lokale Gewichte verändert, während die übrigen 23 Gewichte unverändert blieben. Jede der 25 Kombinationen wurde mit denselben zwei Seeds simuliert. Alle 50 Läufe beendeten sämtliche Jobs. Die mittleren globalen Kosten liegen zwischen `11.8424` und `12.7984`.
-
-Die Messung zeigt einen **nichtkonvexen Verlauf**. Bei festem Kapazitätsgewicht `0.05` ergeben sich folgende Kosten:
-
-- Transportzeitgewicht `0.25`: Kosten `12.1395`
-- Transportzeitgewicht `0.50`: Kosten `12.3406`
-- Transportzeitgewicht `0.75`: Kosten `12.1142`
-
-Bei einem konvexen Verlauf dürften die Kosten der mittleren Einstellung nicht über dem Mittelwert der beiden äußeren Einstellungen liegen. Hier ist jedoch:
+Alle 50 bewerteten Läufe beendeten sämtliche Jobs. Die mittleren Kosten liegen
+zwischen `11.8424` und `12.7984`. Bei festem Kapazitätsgewicht `0.05` gilt:
 
 ```text
+Transportzeitgewicht 0.25 → Kosten 12.1395
+Transportzeitgewicht 0.50 → Kosten 12.3406
+Transportzeitgewicht 0.75 → Kosten 12.1142
+
 12.3406 > (12.1395 + 12.1142) / 2 ≈ 12.1269
 ```
 
-Damit ist die Konvexitätsbedingung für die untersuchte Bewertung verletzt.
+Dieser gemessene Ausschnitt verletzt die Konvexitätsbedingung. Er beschreibt
+die Kostenfunktion an diesen Punkten, nicht den Verlauf einer ES-Suche.
+Aus 25 Punkten folgt weder eine vollständige Beschreibung des Gewichtsraums
+noch eine bestimmte Anzahl lokaler Minima.
 
-Die Produktionskosten eines Gewichtssatzes erhalten wir erst durch vollständige Simulationsläufe. Veränderte Gewichte beeinflussen dabei zahlreiche aufeinanderfolgende Entscheidungen und damit den gesamten Produktionsablauf. Unsere Simulation liefert die Kostenwerte, aber keine direkt berechenbare Ableitung dieser Kosten nach den Gewichten.
+<a id="warum-diese-suchstrategie"></a>
 
-Deshalb verwenden wir eine bewertungsbasierte Suche mit folgenden Bestandteilen:
+#### Warum eine (1+1)-Evolutionsstrategie?
 
-- **Gezielte Verbesserungsversuche:** Die Nachbarschaftssuche verändert einzelne Gewichte und untersucht damit die Umgebung des bisher besten Satzes.
-- **Untersuchung weiterer Kombinationen:** Zufällige Zusatzkandidaten verändern mehrere Gewichte gleichzeitig und ergänzen die lokale Suche.
-- **Feinere Suche nach Verbesserungen:** Nach einem besseren Ergebnis wird die Schrittweite halbiert, um kleinere Änderungen zu untersuchen.
-- **Breiteres Weitersuchen bei Stillstand:** Bleiben Verbesserungen aus, wird die Schrittweite zurückgesetzt. Der bisher beste Gewichtssatz bleibt dabei erhalten.
+Das Verfahren ist eine nachvollziehbare Wahl für dieses Simulationsproblem:
 
-So kombiniert das Verfahren gezielte Veränderungen mit der Untersuchung anderer Gewichtskombinationen. Alle Kandidaten werden anhand derselben Seeds und derselben globalen Bewertungsgrundlage verglichen. Iterationsbudget und Abbruchregeln begrenzen den Rechenaufwand; gespeichert wird der beste innerhalb dieser Suche gefundene Gewichtssatz.
+- Es benötigt nur Kostenbewertungen, keine Ableitungen.
+- Eine Mutation verändert alle 22 suchbaren Gewichte gemeinsam und kann
+  dadurch zusammenwirkende Kriterien untersuchen.
+- Eine gemeinsame Streuung `σ` steuert die Größe der Änderungen.
+- Zufällige Neustarts erschließen andere Ausgangspunkte.
+- Ein Kandidatenbudget begrenzt den Aufwand; der beste gefundene Satz bleibt erhalten.
+
+Das begründet die Wahl, **beweist aber keine Überlegenheit gegenüber anderen
+Suchverfahren und garantiert kein globales Optimum**. Wie gut ein gefundener
+Satz neue Fabrikfälle steuert, zeigt erst der getrennte Steuerungsvergleich.
 
 <a id="gesamter-optimierungsablauf"></a>
 
 #### Der Suchablauf im Überblick
 
-Das Diagramm und die folgenden Rechenbeispiele verwenden die Vorgaben: Anfangsschrittweite `0.4`, drei Zufallssätze, Rücksetzung nach zwei und Abbruch nach vier erfolglosen Runden. Diese Suchparameter sind in der Weboberfläche einstellbar. Der Ablauf bleibt gleich; die gewählten Grenzen und die Anzahl zusätzlicher Kandidaten können sich ändern.
-
-`h` ist der addierte oder abgezogene Betrag, keine prozentuale Änderung.
-Eine **Iteration** prüft alle erzeugten Gewichtssätze und wählt danach den
-Satz mit dem kleinsten Kostenmittelwert. Erst dann werden die Zähler
-aktualisiert. Sie zählen erfolglose Iterationen, nicht einzelne schlechte Kandidaten.
-
-| Zähler im Diagramm         | Was zählt er?                                                                               | Was passiert an seiner Grenze?                                                                           |
-| --------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Rücksetz-Zähler** | Iterationen ohne Verbesserung seit der letzten Verbesserung oder Schrittweiten-Rücksetzung. | Bei **2** wird nur die Schrittweite auf `0.4` zurückgesetzt. Dieser Zähler wird wieder `0`.  |
-| **Abbruch-Zähler**   | Iterationen ohne Verbesserung seit der letzten Verbesserung.                                 | Bei **4** wird die Suche beendet und der beste Gewichtssatz aus dem RAM in eine Datei gespeichert. |
-
-Bei einer Verbesserung werden **Rücksetz-Zähler und Abbruch-Zähler auf `0`**
-gesetzt. Ohne Verbesserung werden beide um `1` erhöht. Bei einer reinen
-Schrittweiten-Rücksetzung läuft der Abbruch-Zähler weiter. Die Abbruchgrenze
-wird zuerst geprüft: Ist sie erreicht, gibt es keine weitere Rücksetzung.
-
-[![Gewichtssuche: Varianten simulieren, besten Gewichtssatz im RAM verwalten, Schrittweite nach zwei erfolglosen Iterationen zurücksetzen und Suche nach vier beenden](docs/diagrams/heuristic-weight-search.svg)](docs/diagrams/heuristic-weight-search.svg)
+[![Ablauf der (1+1)-Evolutionsstrategie mit festen Referenzen, einzelnen Mutationen, Streuungsanpassung, echten Neustarts und getrenntem globalem Bestwert](docs/diagrams/heuristic-weight-search.svg)](docs/diagrams/heuristic-weight-search.svg)
 
 [Suchdiagramm in Originalgröße öffnen](docs/diagrams/heuristic-weight-search.svg)
 
-Die **Schrittweiten-Rücksetzung** ist hier **kein vollständiger Neustart**:
-Der bisher beste Satz bleibt im RAM und weiterhin Ausgangspunkt der Suche.
-Nur die Änderungen um diesen Satz werden wieder größer.
-Die zusätzlich eingestellten Zufallssätze werden unabhängig davon in jeder Iteration erzeugt; voreingestellt sind drei.
-
-**Voreinstellung:** Mit zwei maximalen Suchrunden endet die Suche schon nach zwei
-Iterationen. Die Rücksetzung nach zwei erfolglosen Iterationen kann damit
-nicht ausgelöst werden: Die erste Iteration legt zunächst das beste Ergebnis fest.
-Das Diagramm zeigt auch die Regeln, die bei einem größeren Iterationsbudget greifen. Ein größeres Budget kann im Formular eingestellt werden.
+Ein **Kandidat** ist ein vollständiger Gewichtssatz, bewertet mit **allen**
+Optimierungs-Seeds. Es wird jeweils nur ein neuer Satz bewertet.
+Seine Seed-Läufe dürfen parallel laufen; erst danach entsteht der nächste Satz.
 
 <a id="1-produktion-mit-standardgewichten-simulieren"></a>
-
 <a id="1-produktion-mit-dem-standardgewichtssatz-simulieren"></a>
 
-#### 1. Mit Standardgewichten und festen Referenzen beginnen
+#### 1. Feste Referenzen und einen Startsatz vorbereiten
 
-Zuerst wird `HeuristicWeights()` mit jedem im Formular gewählten Optimierungs-Seed simuliert,
-voreingestellt sind `1` und `2`. Aus diesen Baseline-Läufen entstehen die vier
-Zeitreferenzen der globalen Bewertung. Beispielsweise ergeben
-`9` und `11` Stunden Produktionsdauer die Referenz `10` Stunden.
-Ein Referenzmittelwert von null führt zu einem Fehler.
+Zunächst läuft die Standardheuristik `HeuristicWeights()` mit jedem
+Optimierungs-Seed, voreingestellt `1, 2`. Alle Referenzläufe müssen sämtliche
+Jobs innerhalb der eingestellten **Simulationszeitgrenze je Lauf**
+abschließen; voreingestellt sind `10000` simulierte Fabrikstunden.
 
-Diese Referenzen, die globalen Gewichte und die Seed-Liste bleiben während
-der gesamten Suche fest. So wird jeder neue Gewichtssatz nach demselben
-Maßstab beurteilt.
+Aus diesen Läufen entstehen die vier festen Zeitreferenzen der globalen
+Bewertung. Beispielsweise ergeben `9` und `11` Stunden Produktionsdauer
+die Referenz `10` Stunden. Eine benötigte Zeitreferenz muss positiv sein.
+Referenzen, globale Gewichte, Seed-Liste und Zeitgrenze bleiben für die Suche gleich.
+
+Der erste Suchkandidat ist der Startgewichtssatz. Seine Bewertung zählt bereits
+zum Kandidatenbudget. Sobald ein gültiges Ergebnis vorliegt, bildet es den
+ersten Parent und den ersten globalen Bestwert.
 
 <a id="baseline-technik"></a>
 
-Ein **Seed** ist der Startwert eines Zufallsgenerators.
-Jeder Lauf beginnt neu, mit einer frischen Policy und Simulation.
-Gleiche Seeds erleichtern den Vergleich unter wiederholbarem Zufall;
-unterschiedliche Entscheidungen können trotzdem unterschiedliche Abläufe erzeugen.
+Die **Optimierungs-Seeds** steuern den Fabrikzufall, etwa Defektprüfungen.
+Jeder Lauf erhält eine frische Policy und Simulation. Gleiche Seeds verbessern
+die Vergleichbarkeit; andere Steuerungsentscheidungen können trotzdem zu
+anderen Abläufen führen. Der getrennte **Such-Seed** steuert die
+Normalverteilungsziehungen und die zufälligen Neustarts.
 
 <a id="2-varianten-der-lokalen-gewichte-erstellen"></a>
-
 <a id="2-varianten-des-lokalen-gewichtssatzes-erstellen"></a>
 
-#### 2. Neue Gewichtssätze erzeugen
+#### 2. Einen neuen Gewichtssatz mutieren
 
-Ausgangspunkt ist zunächst der Standardgewichtssatz, später der bisher beste.
-`neighboring_weights()` erzeugt pro Gewicht zwei Varianten:
-`Gewicht − h` und `Gewicht + h`. Alle anderen Gewichte bleiben jeweils gleich.
-Werte werden auf den erlaubten Bereich `0.000001` bis `1.0` begrenzt.
-Auch der unveränderte Ausgangssatz bleibt als Kandidat enthalten.
+`HeuristicWeights` enthält **25 gespeicherte Felder**. Davon werden **22 gesucht**.
+`complete_job_weight`, `wait_action_weight` und `wait_defect_job_weight`
+bleiben während der gesamten Suche auf ihren Startwerten, auch bei Neustarts.
 
-Ein Beispiel mit `h = 0.4`, in dem nur zwei der 25 Gewichte gezeigt werden:
-
-| Variante                            | Transportzeitgewicht beim Ablegen | Gewicht der freien Zielkapazität |
-| ----------------------------------- | --------------------------------: | --------------------------------: |
-| Ausgangssatz                        |                          `0.25` |                           `0.2` |
-| Nur Transportzeitgewicht verringern |                      `0.000001` |                           `0.2` |
-| Nur Transportzeitgewicht erhöhen   |                          `0.65` |                           `0.2` |
-| Nur Kapazitätsgewicht verringern   |                          `0.25` |                      `0.000001` |
-| Nur Kapazitätsgewicht erhöhen     |                          `0.25` |                           `0.6` |
-
-Zusätzlich erzeugt `random_local_weight_candidates()` drei neue vollständige
-Zufallssätze. Dabei können alle Gewichte gleichzeitig abweichen.
-`wait_action_weight` wird höchstens `0.1`, die übrigen höchstens `1.0`.
-Ein eigener Zufallsgenerator mit Startwert `0` macht diese Kandidatenfolge
-reproduzierbar; er ist von den Simulations-Seeds getrennt.
-
-Mit 25 Gewichten entstehen vor dem Entfernen doppelter Sätze:
+Für jedes der 22 suchbaren Gewichte wird unabhängig ein normalverteilter
+Zufallswert gezogen:
 
 ```text
-1 Ausgangssatz + 2 × 25 Nachbarn + 3 Zufallssätze = 54 Kandidaten
+z_i ~ Normalverteilung(0, 1)
+neues Gewicht_i = begrenzen(Parentgewicht_i + σ × z_i, 0.000001, 1)
 ```
 
-In der ersten Iteration sind es 53 unterschiedliche Sätze, weil das bereits
-maximale `complete_job_weight=1` beim Erhöhen unverändert bleibt.
-Das sind nicht nur zwei Nachbarn insgesamt.
+Die Mutation verändert alle 22 Felder gemeinsam. `σ` ist eine **absolute
+Streuung**, keine Prozentangabe. Anfangs gilt `σ = 0.1`.
+Gewichte und Streuung werden jeweils auf `[0.000001, 1]` begrenzt.
+Die drei festen Felder werden nicht mutiert.
 
 <a id="3-produktion-mit-jedem-gewichtssatz-mehrfach-simulieren-und-bewerten"></a>
-
 <a id="3-produktion-mit-jedem-gewichtssatz-einmal-pro-seed-simulieren-und-bewerten"></a>
 
-#### 3. Jeden Gewichtssatz simulieren und bewerten
+#### 3. Den Kandidaten simulieren und bewerten
 
-Jeder unterschiedliche Satz wird mit jedem Seed vollständig simuliert.
-Die Policy verwendet während eines Laufs unveränderte lokale Gewichte.
-Danach sammelt `SimulationRunner` die Produktionskennzahlen.
-Ein Lauf mit unfertigen Jobs ist kein gültiges Optimierungsergebnis.
+Jeder Kandidat läuft mit allen Optimierungs-Seeds und derselben endlichen
+Zeitgrenze. Die lokalen Gewichte bleiben innerhalb eines Laufs unverändert.
+`SimulationRunner` sammelt anschließend die Produktionskennzahlen.
+
+**Gültigkeit:** Bleibt bei irgendeinem Seed ein Job unfertig, ist der
+gesamte Kandidat ungültig (`valid=False`, Kosten `None`).
+Er kann weder Parent noch global bester Satz werden. Ein solcher
+Zeitlimit-Fall ist von einem technischen Simulationsfehler zu unterscheiden.
+Sind bereits die Standardreferenzen unvollständig, beginnt keine Suche.
 
 <a id="globale-bewertungszahl"></a>
 
-Die globale Bewertung rechnet die vier Zeitkennzahlen relativ zu ihren
-festen Referenzen um. Nacharbeits-, Ausschuss- und Herabstufungsquoten gehen
-direkt ein. Alle Beiträge werden mit den **globalen** Gewichten multipliziert
-und addiert:
+Die globale Bewertung teilt die vier Zeitkennzahlen durch ihre festen
+Referenzen. Nacharbeits-, Ausschuss- und Herabstufungsquoten gehen direkt ein.
+Die Beiträge werden mit den **globalen** Gewichten multipliziert und addiert:
 
 ```text
 Globale Kosten = Summe(umgerechneter Kennzahlwert × globales Gewicht)
@@ -2381,179 +2349,122 @@ Die ausführliche Rechnung steht unter
 
 <a id="mittelwert-über-die-seeds"></a>
 
-Der Vergleichswert eines Gewichtssatzes ist der Mittelwert seiner Seed-Kosten:
+Für einen gültigen Kandidaten zählt der Mittelwert seiner Seed-Kosten:
 
 ```text
 mean_global_cost = Summe(Kosten je Seed) / Anzahl der Seeds
 ```
 
-Ein erfundenes Zahlenbeispiel:
+Ein erfundenes Rechenbeispiel, keine Messung:
 
 | Gewichtssatz | Kosten bei Seed 1 | Kosten bei Seed 2 | Mittelwert |
-| ------------ | ----------------: | ----------------: | ---------: |
-| A            |          `8.65` |          `9.55` |   `9.10` |
-| B            |          `8.90` |          `8.70` |   `8.80` |
+| --- | ---: | ---: | ---: |
+| Parent A | `8.65` | `9.55` | `9.10` |
+| Mutation B | `8.90` | `8.70` | `8.80` |
 
-A ist beim ersten Seed günstiger, B aber im Mittel.
-Deshalb wird B bevorzugt. Die Messpunkte einer 3D-Gewichtslandschaft
-werden nach genau diesem Prinzip bewertet.
-
-**Beispiel: zwei Gewichtssätze mit denselben Seeds vergleichen**
-
-Jeder Zweig ist ein vollständiger Lauf. Seine Kosten gehen nur in den
-Mittelwert seines Gewichtssatzes ein.
-
-```mermaid
----
-config:
-  flowchart:
-    wrappingWidth: 220
-    nodeSpacing: 25
-    rankSpacing: 30
----
-flowchart LR
-    W1["Gewichtssatz 1"] --> A1["Lauf mit Seed 1<br/>→ globale Bewertungszahl"]
-    W1 --> A2["Lauf mit Seed 2<br/>→ globale Bewertungszahl"]
-    A1 --> M1["Mittlere globale Bewertungszahl<br/>für Gewichtssatz 1"]
-    A2 --> M1
-
-    W2["Gewichtssatz 2"] --> B1["Lauf mit Seed 1<br/>→ globale Bewertungszahl"]
-    W2 --> B2["Lauf mit Seed 2<br/>→ globale Bewertungszahl"]
-    B1 --> M2["Mittlere globale Bewertungszahl<br/>für Gewichtssatz 2"]
-    B2 --> M2
-```
+B ist beim ersten Seed schlechter, im Mittel aber besser. Daher wird B
+angenommen. Bereits gültig bewertete Parentkosten werden nicht erneut simuliert.
 
 <a id="4-gewichtssatz-anhand-der-mittleren-produktionsergebnisse-auswählen"></a>
 
-#### 4. Den besten Satz auswählen
+#### 4. Parent und Streuung aktualisieren
 
-`select_best_local_weight_set_across_seeds()` wählt den kleinsten
-Kostenmittelwert der Iteration. Bei Gleichstand gewinnt der erste Satz
-in Eingabereihenfolge, nicht der zuerst fertig simulierte.
+Eine Mutation ist nur erfolgreich, wenn ihr gültiger Kostenmittelwert den
+**aktuellen Parent streng verbessert**. Gleiche Kosten reichen nicht.
 
-`optimize_iteratively()` übernimmt ihn nur, wenn er den bisher besten
-Mittelwert **streng verbessert**. Andernfalls bleibt der bisherige
-Ausgangspunkt erhalten. Die erste Iteration legt das erste beste Ergebnis fest.
+| Mutationsergebnis | Parent | Streuung für den nächsten Versuch |
+| --- | --- | --- |
+| Streng besser | Mutation übernehmen; Erfolglos-Zähler auf `0` | `σ × 1.5` |
+| Gleich, schlechter oder ungültig | Parent behalten; Erfolglos-Zähler um `1` erhöhen | `σ × 1.5^(-1/4)` |
+
+Nach jeder Anpassung wird `σ` auf `[0.000001, 1]` begrenzt.
+Aus `0.1` werden bei Erfolg `0.15`, bei Misserfolg ungefähr `0.09036`.
+Die Regel orientiert sich an einer Erfolgsrate von einem Fünftel:
+Erfolge vergrößern die Streuung, Misserfolge verkleinern sie.
+**Die Bewertung des ersten Startsatzes und der Neustarts zählt nicht als
+Mutationserfolg oder -misserfolg dieser Regel.**
+
+Unabhängig vom Parent wird der **global beste Satz aller bisherigen
+gültigen Bewertungen** gespeichert. Nur eine strenge Verbesserung ersetzt ihn.
 
 <a id="weitere-iterationen-neustart-vorzeitiges-ende-und-rückgabewerte-im-code"></a>
-
 <a id="5-weitere-iteration-ausführen"></a>
 
-#### 5. Schrittweite anpassen und über das Weitersuchen entscheiden
+#### 5. Neustarten oder die Suche beenden
 
-Es gibt eine gemeinsame Schrittweite für alle Gewichte.
-Ihre Anpassung hängt davon ab, **ob** eine Verbesserung gefunden wurde,
-nicht von deren Größe.
+Nach voreingestellt **20 aufeinanderfolgenden erfolglosen Mutationen**
+wird ein **neuer zufälliger Parentkandidat** erzeugt. Seine 22 suchbaren
+Gewichte werden im zulässigen Bereich zufällig gewählt; die drei festen
+Felder bleiben erhalten. Die Streuung wird auf den Anfangswert zurückgesetzt.
 
-| Ergebnis der Iteration                                                     | Was passiert?                                                                                                                                                |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Erster Iterationssieger oder spätere Verbesserung                         | Sieger als neuen besten Satz im RAM übernehmen und an die Verlaufsliste anhängen. `h` halbieren; Rücksetz-Zähler und Abbruch-Zähler auf `0` setzen. |
-| Keine Verbesserung                                                         | Bisher besten Satz im RAM unverändert lassen. Rücksetz-Zähler und Abbruch-Zähler um `1` erhöhen.                                                      |
-| Rücksetz-Zähler erreicht `2` und Abbruchgrenze ist noch nicht erreicht | `h` auf `0.4` setzen; Rücksetz-Zähler auf `0` setzen. Abbruch-Zähler und bester Satz bleiben unverändert.                                          |
-| Abbruch-Zähler erreicht `4`                                             | Suche beenden und besten Satz aus dem RAM in eine Datei speichern. Diese Prüfung erfolgt vor der Schrittweiten-Rücksetzung.                                |
-| Maximale Iterationszahl erreicht                                           | Suche ebenfalls beenden und besten Satz aus dem RAM in eine Datei speichern.                                                                                 |
+Ein Neustart darf schlechter als der globale Bestwert sein:
+Er soll einen anderen Bereich erschließen. Beispiel:
 
-Beispielsweise wird aus `0.4` nach dem ersten Ergebnis `0.2`,
-nach einer weiteren Verbesserung `0.1`.
-Nach einer Rücksetzung auf `0.4` entstehen die breiteren Kandidaten
-**in der nächsten Iteration**. Der Abbruch-Zähler läuft dabei weiter,
-damit erfolglose Rücksetzungen die Suche nicht endlos verlängern.
+```text
+Global bester Satz bisher:              Kosten 8.80
+Neuer gültiger Parent nach Neustart:    Kosten 10.20
+Nächste Mutation:                       Kosten 9.60
 
-**Beispielverlauf: Verbesserung, breiteres Weitersuchen und Abbruch**
-
-Dieser illustrative Verlauf verwendet mehr als zwei Iterationen.
-Er ist keine Messung des aktuellen Weblaufs:
-Verbesserung in Iteration 3, Rücksetzung in 5, Abbruch in 7.
-
-```mermaid
----
-config:
-  flowchart:
-    wrappingWidth: 220
-    rankSpacing: 25
-    nodeSpacing: 20
-    subGraphTitleMargin:
-      top: 10
-      bottom: 20
----
-flowchart TB
-    subgraph Verbesserung["Iteration 3 liefert einen kleineren Mittelwert: 7 statt 8"]
-        direction LR
-        A["<b>Iteration 1</b><br/>Satz mit Mittelwert 8 im RAM merken<br/>Rücksetz-Zähler: 0<br/>Abbruch-Zähler: 0"]
-        B["<b>Iteration 2</b><br/>Kein Mittelwert unter 8<br/>Rücksetz-Zähler: 1<br/>Abbruch-Zähler: 1"]
-        C["<b>Iteration 3</b><br/><b>Satz mit Mittelwert 7 im RAM übernehmen</b><br/>Rücksetz-Zähler: 1 → 0<br/>Abbruch-Zähler: 1 → 0<br/>Schrittweite: 0.2 → 0.1"]
-        A --> B --> C
-    end
-
-    subgraph Grenze["Abbruchgrenze: 4 Iterationen ohne einen Mittelwert unter 7"]
-        direction LR
-        D["<b>Iteration 4</b><br/>Kein Mittelwert unter 7<br/>Rücksetz-Zähler: 1<br/>Abbruch-Zähler: 1"]
-        E["<b>Iteration 5</b><br/>Kein Mittelwert unter 7<br/><b>SCHRITTWEITE ZURÜCKSETZEN bei 2</b><br/>Rücksetz-Zähler: 2 → 0<br/>Abbruch-Zähler: 2 bleibt 2<br/>Schrittweite: 0.1 → 0.4"]
-        F["<b>Iteration 6</b><br/>Kein Mittelwert unter 7<br/>Rücksetz-Zähler: 1<br/>Abbruch-Zähler: 3"]
-        G["<b>Iteration 7</b><br/>Kein Mittelwert unter 7<br/><b>SUCHE BEENDEN bei 4</b><br/>Rücksetz-Zähler: 2<br/>Abbruch-Zähler: 4"]
-        D --> E --> F --> G
-    end
-
-    Verbesserung --> Grenze
-    style Verbesserung fill:transparent,stroke-width:1px
-    style Grenze fill:transparent,stroke-width:2px
+Mutation wird neuer Parent:            9.60 < 10.20
+Global bester Satz bleibt unverändert: 8.80 < 9.60
 ```
+
+Voreingestellt sind höchstens **3 Neustarts**. Auch ihre Bewertungen und die
+erste Startbewertung verbrauchen jeweils einen Platz im **Gesamtbudget von 50
+Kandidatenbewertungen**. Ungültige Bewertungen zählen ebenfalls.
+Ohne gültigen Parent kann nur ein noch zulässiger Neustart weiterhelfen.
+
+Die Suche endet beim ausgeschöpften Budget oder wenn wegen Stagnation bzw.
+eines fehlenden gültigen Parents keine erlaubte Fortsetzung mehr möglich ist.
+Ohne einen einzigen gültigen Satz meldet sie einen eindeutigen Fehler und
+speichert keinen vermeintlich besten Gewichtssatz.
+
+Mit den Vorgaben beträgt der maximale Simulationsumfang:
+
+```text
+2 Standardreferenzläufe + 50 Kandidaten × 2 Optimierungs-Seeds
+= höchstens 102 Simulationen
+```
+
+Es sind **nicht 50 Runden mit mehreren Nachbarn**. Der anschließende
+Steuerungsvergleich auf getrennten Test-Seeds ist darin nicht enthalten.
 
 #### Gewichte speichern und Steuerungen vergleichen
 
-Zurückgegeben werden `best_weights` und `best_mean_global_cost`.
-Die Weboberfläche speichert die gefundenen Gewichte.
-Ein kleinerer Suchkostenmittelwert allein beweist noch keine Verbesserung
-auf neuen Produktionsfällen.
+Eine erfolgreiche Suche liefert den global besten Satz als `best_weights`
+und seine Kosten als `best_mean_global_cost`. Die Weboberfläche speichert
+`heuristic_weights.json` und `optimization_report.json` im Suchlaufordner.
+Eine Tabellenwahl zeigt den gespeicherten Bericht, ohne erneut zu rechnen.
+Auch bereits vorhandene abgeschlossene Berichte bleiben ansehbar.
 
-Unter **„2 · Optimierungsergebnisse“** werden die gespeicherten Suchläufe angezeigt, die zur ausgewählten Fabrikkonfiguration und Bewertung passen. Eine Tabellenzeile zeigt unter anderem Suchkostenwert, maximale Suchrunden, Seeds, Workerzahl und Laufzeit. Durch Anklicken eines Laufs erscheinen dessen gespeicherte Kostenkurve, Produktionskennzahlen und Abweichungen vom ersten Kandidaten. Das funktioniert auch nach einem Neustart, ohne die Suche erneut auszuführen.
+Für den getrennten [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen)
+werden die gewünschten Ergebnisse unter **„Optimierte Heuristiken“** gewählt.
+Erst dieser ausdrücklich gestartete Vergleich prüft die fertigen Steuerungen
+auf gemeinsamen, von der Vorbereitung getrennten Testfällen.
+Ein kleinerer Suchkostenwert allein beweist keine Überlegenheit auf neuen Fällen.
 
-Die Auswahl dient nur zum Ansehen. Die teilnehmenden Gewichtssätze werden separat unter **„5 · Steuerungsvergleich“ → „Optimierte Heuristiken“** gewählt. Dort sind mehrere gespeicherte Ergebnisse gleichzeitig auswählbar. Fehlt bei einem älteren Bericht der Kandidatenverlauf, wird dies angezeigt; es werden keine Graphen aus erfundenen Daten erzeugt.
-
-**Optimierung fortsetzen:** **„Zwischenstand“** bedeutet nur, dass der Suchlauf nicht abgeschlossen ist. Die zusätzliche Tabellenspalte **„Fortsetzen“** zeigt, ob die Wiederaufnahme möglich ist, der Lauf noch aktiv ist oder eine Sperre vorliegt. Unter einem deaktivierten Fortsetzen-Knopf steht der konkrete Grund. **„Zusätzliche Suchrunden“** erweitert das Suchbudget; `0` behält bei einem unterbrochenen Lauf das bisherige Ziel bei. Bei **„Abgeschlossen“** werden weder der Fortsetzen-Knopf noch dieses Eingabefeld angezeigt; eine neue Suche wird ausdrücklich mit **„Gewichtsoptimierung starten“** gestartet. **„Heuristik stoppen“** oben unterbricht einen aktiven Suchlauf. Neue Suchläufe speichern nach fertigen Referenz- und Kandidaten-Seed-Läufen eine `optimization_checkpoint.json`: Referenzergebnisse, Gewichtssätze, fertige Seed-Ergebnisse, bester Satz, Schrittweite, Zähler und Suchzufall. Beim Fortsetzen werden gesicherte Ergebnisse übernommen, nicht erneut simuliert. Noch nicht gesicherte Läufe müssen erneut berechnet werden.
-
-**Programmänderungen prüfen:** Neue Suchsicherungen prüfen die eigentliche Simulations-, Steuerungs- und Bewertungsberechnung getrennt von Webtexten und der technischen Poolverwaltung. Kommentare, Zeilenumbrüche sowie reine Start-/Stoppänderungen verhindern deshalb nicht automatisch die Wiederaufnahme. Die Worker-Erstellung und Fallberechnung bleiben Teil der Prüfung. Bei älteren Sicherungen ohne diese getrennten Prüfdaten wird eine Pooländerung nur akzeptiert, wenn ihr alter Stand aus der lokalen Git-Historie verifiziert werden kann und alle übrigen Simulationsdateien unverändert sind. Ohne diesen Nachweis oder bei geänderter Fachlogik bleibt Fortsetzen gesperrt. Bestehende Sicherungen und Ergebnisse werden durch diese Prüfung nicht verändert.
-
-Auch bei Trainings- und Vergleichsergebnissen zeigt die Oberfläche den Grund, wenn ein unvollständiger Stand nicht fortsetzbar ist. Eine vorübergehende Ressourcensperre wird von einer inkompatiblen Sicherung unterschieden. Abgeschlossene Läufe benötigen keinen Fortsetzen-Knopf.
-
-Ältere unvollständige Berichte ohne Suchsicherung erlauben zusätzliche Runden **ab ihrem gespeicherten besten Gewichtssatz**. Schrittweite, Zähler und Suchzufall starten dabei neu; die Oberfläche nennt diesen Unterschied ausdrücklich. Jede Fortsetzung erhält einen neuen Ordner mit Verweis auf den bisherigen Bericht. Fabrik, Bewertungsziele und feste Referenzen müssen passen; für eine exakte Wiederaufnahme muss auch der relevante Simulations- und Steuerungscode unverändert sein.
-
-Der anschließende [Steuerungsvergleich](#vergleichsergebnisse-im-browser-ansehen)
-wird ausdrücklich gestartet, sobald auch ein passendes fertiges Netz vorhanden ist.
-Er prüft ausschließlich die ausgewählten Steuerungen, Heuristik-Ergebnisse und Netze
-auf getrennten Test-Seeds. Während dieses Vergleichs werden keine Gewichte verändert.
+**Stoppen und fortsetzen:** `optimization_checkpoint.json` in Formatversion
+`2` speichert Referenzen, vollständigen Suchzufall, aktuellen Parent,
+globalen Bestwert, `σ`, Budget- und Neustartzähler sowie fertige bzw. noch
+ausstehende Seed-Ergebnisse. Eine kompatible Sicherung setzt denselben
+Suchlauf im selben Ordner und derselben Tabellenzeile fort. Gesicherte
+Seed-Ergebnisse werden übernommen; ungesicherte Arbeit wird wiederholt.
+Abgeschlossene Läufe zeigen keinen Fortsetzen-Knopf.
 
 <a id="optimierung-starten"></a>
 <a id="0-modell-laden-und-optimierung-starten"></a>
 
 #### Start und technische Einzelheiten
 
-Für den normalen Betrieb genügt die
-[gemeinsame Weboberfläche](#installation-und-start).
-Nach der Fabrikauswahl startet **„Gewichtsoptimierung starten“** die Suche
-mit einem parallelen CPU-Prozesspool. Es läuft dabei keine Fabrikvisualisierung.
-Layout und Code sollten während eines Laufs nicht verändert werden.
+Die [Weboberfläche](#installation-und-start) startet die Suche nach der
+Fabrikauswahl über **„Gewichtsoptimierung starten“**. Es läuft dabei keine
+Fabrikvisualisierung. Fabrik und relevanter Simulations-/Steuerungscode
+sollten während eines Laufs unverändert bleiben.
 
-Das Formular hat drei Register: **„Grundeinstellungen“**, **„Suchverfahren“** und **„Seeds“**. Das Ändern der Eingaben startet keine Simulation. Erst der Startknopf übernimmt die geprüften Einstellungen für einen neuen Lauf. Während dieses Laufs bleiben die Einstellungen fest.
-
-**Einstellbare Suchparameter und Umfang eines Laufs**
-
-##### Suchparameter
-
-Die Bedeutung aller acht Eingabefelder, ihre Vorgaben und Beispiele stehen unter
-[Konfigurationsparameter der Heuristikoptimierung](#konfigurationsparameter-der-heuristikoptimierung)
-im Ablauf der Weboberfläche. Die Einstellungen bestimmen das Suchverfahren;
-gesucht werden weiterhin die 25 lokalen Heuristikgewichte. Die globalen
-Bewertungsgewichte und die Fabrikgeometrie werden dabei nicht optimiert.
-
-Mit den Vorgaben und den 25 Gewichten werden in zwei Iterationen höchstens
-`53 + 54 = 107` unterschiedliche Kandidaten innerhalb ihrer jeweiligen
-Iteration geprüft. Mit den zwei Baseline-Läufen sind das höchstens
-`2 + 107 × 2 = 216` Simulationen für die Suche.
-Andere Suchrunden, Kandidatenzahlen oder Seeds ändern diesen Umfang. Der spätere Steuerungsvergleich ist ein eigener Lauf: Bei zehn gemeinsamen Test-Seeds braucht jede ausgewählte Steuerung zehn Simulationen. Zwei optimierte Heuristiken und zwei Netze ergeben beispielsweise 40 Simulationen, wenn keine weiteren Steuerungen ausgewählt sind.
-Der unten dokumentierte frühere Heuristikbenchmark umfasste 15 Läufe.
-
-**Produktionskennzahlen und globale Kosten im Einzelnen**
+Die einstellbaren Vorgaben stehen unter
+[Konfigurationsparameter der Heuristikoptimierung](#konfigurationsparameter-der-heuristikoptimierung).
+Das Kandidatenbudget und die Seedzahl bestimmen den Umfang; mehr Worker
+ändern nur die Parallelität der Seed-Läufe, nicht das Budget.
 
 ##### Produktionskennzahlen
 
@@ -2618,142 +2529,63 @@ Ein höheres globales Gewicht verstärkt den Einfluss der Kennzahl.
 Steigt nur die Ausschussquote um `0.1`, steigt die Bewertungszahl bei
 Gewicht `4.0` um `0.4`.
 
-**Code-Aufrufe, Prozesspool und Fortschrittsanzeige**
-
 <a id="beteiligte-dateien"></a>
 <a id="technische-einbindung-modellladen-worker-thread-und-fortschrittsanzeige"></a>
-
 <a id="modell-und-hintergrundlauf-vorbereiten"></a>
 
 ##### Zuständigkeiten im Code
 
-Oberfläche und Hintergrundthread laufen im selben Python-Prozess.
-Die Worker des Prozesspools sind eigene Prozesse.
-
-- **Oberfläche:** Startet den Hintergrundthread und liest Fortschritt und
-  Ergebnisse aus `state`.
-- **Hintergrundthread:** Koordiniert Baseline und Suche.
-  Globale Bewertung und Mittelwerte werden hier berechnet, nicht im Pool.
-- **Direkter Modus:** [FactoryLoader.py](sources/SpineML/SimulationExecution/FactoryLoader.py)
-  lädt Layout und Szenario. `SimulationRunner` führt die Policies nacheinander aus.
-- **Paralleler Modus:** `ParallelSimulationRunner` erhält den Modellpfad.
-  Beim ersten Laufstapel startet der Spawn-Pool. Jeder Worker lädt das Modell
-  einmal; jeder Auftrag erhält eine neue Policy, Bridge und Salabim-Umgebung.
-- **Abschluss:** Der Hintergrundthread schließt den Pool auch bei Fehlern.
-  Erst danach meldet er das Ende. Fehler erscheinen in der Oberfläche.
-
-Die zugehörigen Aufrufe im Code:
-
-| Aufruf                                  | Aufgabe im Ablauf                                                                                  |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `_start_optimization()`               | Setzt alte Anzeigeergebnisse zurück und startet den Hintergrundthread.                            |
-| `worker()`                            | Koordiniert Vorbereitung, Baseline, Gewichtssuche und Abschluss.                                   |
-| `create_optimizer()`                  | Erstellt Runner, globale Bewertung und Optimierer; startet noch keine Simulation.                  |
-| `load_layout_and_scenario()`          | Liefert `layout` und `scenario`: direkt bei der Vorbereitung, im Pool einmal beim Workerstart. |
-| `optimizer.optimize_iteratively(...)` | Führt die Schritte 2 bis 5 aus.                                                                   |
+- **Weboberfläche:** Prüft Eingaben, startet den Hintergrundlauf und zeigt
+  gespeicherten Fortschritt und Ergebnisse.
+- **Hintergrundthread:** Koordiniert Referenzen, ES-Zustand, globale
+  Bewertung und Speicherung.
+- **Optimierer:** [LocalHeuristicWeightOptimizer.py](sources/SpineML/Control/HeuristicPolicy/WeightOptimization/LocalHeuristicWeightOptimizer.py)
+  erzeugt nacheinander Kandidaten und entscheidet über Parent, Bestwert,
+  Streuung und Neustarts.
+- **Runner und CPU-Pool:** Führen die unabhängigen Seed-Simulationen eines
+  Kandidaten aus. Jeder Lauf erhält eine frische Policy, Bridge und
+  Salabim-Umgebung; der Pool wird nach Abschluss auch bei Fehlern geschlossen.
 
 Weitere [Zuständigkeiten](#projektstruktur-und-zuständigkeiten) stehen oben.
-Die Suche steht in
-[LocalHeuristicWeightOptimizer.py](sources/SpineML/Control/HeuristicPolicy/WeightOptimization/LocalHeuristicWeightOptimizer.py).
 
 ##### Die Diagramme während der Gewichtssuche lesen
 
-- **Fortschritt:** `progress` meldet Iteration und ursprünglichen Kandidatenindex;
-  die Oberfläche zählt fertige Sätze separat. `Optimization: iteration 1, 9/53 candidates completed` heißt: neun von 53 Sätzen dieser Iteration sind mit
-  allen Seeds geprüft.
-- **X-Achse `Candidate`:** Alle folgenden Diagramme nummerieren Gewichtssätze
-  fortlaufend über alle Iterationen, in Eingabe- statt Fertigstellungsreihenfolge.
-- **Punkte und Linien:** Ein Punkt setzt alle Seed-Ergebnisse voraus.
-  Später eingereichte fertige Sätze warten in der Anzeige auf ihre Vorgänger.
-  Linien verbinden die Eingabereihenfolge; Kandidat `1` bleibt die Vergleichsbasis.
-
-###### Bedeutung der Kostenkurve
-
-Diese Darstellung ordnet die Versuche nach ihrer Kandidatennummer.
-Sie ist kein zweidimensionaler Schnitt durch den Gewichtsraum wie die
-oben gezeigte 3D-Messung.
-
-**Mean global cost** zeigt auf der Y-Achse `mean_global_cost`, also die
-[mittlere Bewertungszahl](#mittelwert-über-die-seeds) je Gewichtssatz.
-„Kosten“ sind hier kein Geldbetrag. Kleiner ist besser.
-
-Die Kurve zeigt alle Versuche, nicht nur Verbesserungen. Sie muss nicht
-stetig sinken; ein schlechterer Versuch ersetzt den besten Satz nicht.
+- **Fortschritt:** Zählt bewertete Gewichtssätze und die zugehörigen
+  Seed-Ergebnisse; eine Kandidatenbewertung benötigt alle Optimierungs-Seeds.
+- **X-Achse `Candidate`:** Fortlaufende Kandidatennummer einschließlich
+  Startsatz und Neustarts, keine Anzahl von Mutationsrunden.
+- **Kostenkurve:** Zeigt die [mittleren globalen Kosten](#mittelwert-über-die-seeds)
+  der gültigen Kandidaten. Schlechtere Versuche dürfen vorkommen; sie
+  verdrängen den global besten Satz nicht. Ungültige Ergebnisse erhalten
+  keine künstlichen Kosten von `0`.
+- **Bedeutung:** Die Kurve zeigt die zeitliche Suchreihenfolge, keinen
+  zweidimensionalen Schnitt durch den Gewichtsraum wie die 3D-Messung.
 
 ###### Einzelne Produktionskennzahlen
 
-**Mean metrics per candidate** zeigt für jede der sieben
-[Kennzahlen](#globale-bewertungszahl) den Seed-Mittelwert mit eigener Y-Skala:
-Zeiten in Stunden, Quoten in Prozent. Kürzere Zeiten können etwa mit mehr
-Ausschuss einhergehen. Die globale Bewertungszahl wägt solche Zielkonflikte ab.
+**Mean metrics per candidate** zeigt die sieben
+[Kennzahlen](#globale-bewertungszahl) im Seed-Mittel mit eigener Y-Skala:
+Zeiten in Stunden, Quoten in Prozent. Weniger Nacharbeit kann etwa mit
+mehr Ausschuss einhergehen; die globale Bewertung wägt die Ziele ab.
 
 ###### Abweichung gegenüber dem ersten Gewichtssatz
 
-**Metric deviation from candidate 1** zeigt Änderungen der Kennzahlmittelwerte:
-Zeiten in relativen Prozent, die drei Quoten getrennt davon in Prozentpunkten.
+**Metric deviation from candidate 1** verwendet den ersten Suchkandidaten
+als feste Vergleichsbasis, nicht den jeweils aktuellen Parent.
 
-- **Vergleichsbasis:** Kandidat `1` ist der erste eingereichte Satz der gesamten
-  Suche, aktuell der Standardgewichtssatz. Er wechselt nicht je Iteration und
-  wird nicht nach Fertigstellungszeit bestimmt.
-- **Zeitkennzahlen:** Für einen Ausgangswert ungleich `0` gilt:
+- Für Zeitkennzahlen mit Ausgangswert ungleich `0` gilt
+  `(Mittelwert − Ausgangswert) / |Ausgangswert| × 100`.
+  Von `10` auf `8` Stunden entspricht `−20 %`.
+- Quoten werden in **Prozentpunkten** verglichen:
+  von `10 %` auf `20 %` entspricht `+10` Prozentpunkten.
+- Bei Zeit-Ausgangswert `0` ist keine relative Änderung definiert;
+  die Anzeige nennt dies, statt einen Wert `0 %` zu erfinden.
+- Negativ bedeutet weniger, positiv mehr. Entscheidend für die Suche
+  bleibt der Kostenmittelwert, nicht eine einzelne Kennzahl.
 
-`Abweichung (%) = (Kennzahlmittelwert − Ausgangswert) / |Ausgangswert| × 100`
-
-- **Zeitbeispiel:** Sinkt die mittlere Produktionsdauer von `10` auf `8`
-  Stunden, ist die Abweichung `(8 − 10) / 10 × 100 = −20 %`.
-- **Quoten:** Prozentwerte werden direkt voneinander abgezogen.
-  Von `0 %` auf `5 %` ergibt `+5` Prozentpunkte;
-  von `10 %` auf `20 %` ergibt `+10` Prozentpunkte, nicht `+100` Prozentpunkte.
-- **Zeit-Ausgangswert `0`:** Dafür ist keine relative Änderung berechenbar.
-  Statt einer Kurve erscheint ein Hinweis im Diagrammtitel, kein künstlicher
-  Wert `0 %`. Quoten ab `0 %` bleiben als Prozentpunktdifferenz darstellbar.
-- **Vorzeichen:** Negativ bedeutet weniger, positiv mehr.
-- **Beurteilung:** Weniger Nacharbeit kann mehr Ausschuss bedeuten.
-  Entscheidend bleibt die [mittlere globale Bewertungszahl](#mittelwert-über-die-seeds).
-  Die unveränderten Rohmittelwerte stehen im [Kennzahlendiagramm](#einzelne-produktionskennzahlen).
-
-Der Ablauf und die Ergebnisreihenfolge sind im direkten und im parallelen
-Modus gleich. Parallel dürfen unabhängige Gewichtssatz-Seed-Paare in anderer
-Reihenfolge fertig werden; der Vergleich wartet auf alle benötigten Ergebnisse.
-Weitere Laufzeitmessungen stehen unter
-[Parallele Optimierung](#parallele-optimierung-mit-mehreren-cpu-prozessen).
-
-Im RAM enthält `best_evaluation` den aktuell besten Gewichtssatz mit seiner
-Bewertung. Die Verlaufsliste `best_solution_memory` enthält den ersten
-Iterationssieger und jede spätere Verbesserung, nicht alle Kandidaten.
-Am Ende wird dieser Verlauf unter `evaluations` zurückgegeben.
-Die Oberfläche zeigt dagegen alle geprüften Sätze.
-
-**Historisch: separater Vergleich nur zwischen Heuristik und Zufall**
-
-<a id="5-gefundenen-gewichtssatz-mit-standardheuristik-und-zufall-vergleichen"></a>
-
-<a id="6-gefundenen-gewichtssatz-mit-standardheuristik-und-zufall-vergleichen"></a>
-
-##### Früherer Heuristikbenchmark
-
-Dieser frühere Benchmark diente getrennten Laufzeit-/Optimierungsversuchen.
-Sein damaliger Helfer ist im heutigen Betriebsprojekt nicht mehr enthalten.
-Die Beschreibung dokumentiert die älteren Messungen, keinen aktuellen Startweg.
-
-Jede dieser Steuerungen wird einmal pro Test-Seed aus
-`TEST_SEEDS = [101, 102, 103, 104, 105]` simuliert:
-
-| Bezeichnung im separaten Benchmark | Verwendete Steuerung                                                                                  |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `Random`                         | [Zufällige Nicht-Warteaktion](#randompolicy-zufällige-vergleichssteuerung); Warten nur als Fallback. |
-| `Heuristic (default)`            | Die heuristische Steuerung mit dem Standardgewichtssatz `HeuristicWeights()`.                       |
-| `Heuristic (optimized)`          | Dieselbe heuristische Steuerung mit dem besten Gewichtssatz aus der Suche.                            |
-
-- **Bedingungen:** Gleiches Layout und Szenario, gleiche Test-Seeds, globale
-  Gewichte und feste Baseline-Referenzen. Der gefundene Gewichtssatz ändert sich nicht.
-- **Ausführung:** 15 Läufe, fünf pro Steuerung. Parallel gehen sie gemeinsam
-  an denselben Pool; direkt laufen sie nacheinander.
-- **Auswertung:** Der Elternprozess berechnet Kosten und Mittelwerte.
-  Die Tabelle zeigt je Steuerung die sieben Kennzahlmittelwerte und die
-  mittlere Bewertungszahl. Diagramme zeigen einzelne Test-Seeds in Eingabereihenfolge.
-- **Urteil:** Der kleinere Kostenmittelwert ist besser. Erst hier zeigt sich,
-  ob `Heuristic (optimized)` die anderen auf diesen Testfällen übertrifft.
+Die [Parallelitätsbeschreibung](#parallele-optimierung-mit-mehreren-cpu-prozessen)
+erklärt, warum bei zwei Optimierungs-Seeds höchstens zwei Worker gleichzeitig
+an einer Kandidatenbewertung arbeiten.
 
 ## SimulationExecution: Simulationsläufe ausführen
 
@@ -2798,7 +2630,8 @@ läuft ohne 3D-Anzeige:
 
 `SimulationRunner(layout, scenario, till=...)` begrenzt die **Simulationszeit**.
 Ohne Grenze läuft die Simulation bis zum regulären Abschluss.
-Unfertige Jobs beim Ende führen zum Fehler, nicht zu einem gültigen Ergebnis.
+Der Abschlussstatus unterscheidet regulär beendete und unvollständige Läufe.
+Für die Gewichtssuche ist ein Lauf mit unfertigen Jobs kein gültiges Ergebnis.
 
 ### Mehrere Läufe beauftragen: `ParallelSimulationRunner.py`
 
@@ -2874,7 +2707,7 @@ Der Runner sammelt Kennzahlen, bewertet sie aber nicht:
   den Kennzahlen eine globale Bewertungszahl.
 - **Gewichtssätze vergleichen:** [`LocalHeuristicWeightOptimizer`](#optimierungsvorgang)
   beauftragt Läufe pro Satz und Seed, bildet den [Kostenmittelwert](#mittelwert-über-die-seeds)
-  und steuert weitere Iterationen.
+  und steuert die folgenden Mutationen und Neustarts.
 - **RL schrittweise ausführen:** [`SpineRLEnv`](#rlpolicy-erste-rl-umgebung)
   steuert den Lauf selbst und wartet an Auswahlpunkten auf `step()`.
   Sie nutzt denselben Modelllader und `collect_global_metrics()`, für diese
@@ -2883,158 +2716,60 @@ Der Runner sammelt Kennzahlen, bewertet sie aber nicht:
 ### Parallele Optimierung mit mehreren CPU-Prozessen
 
 Die parallele Gewichtssuche verwendet die eingestellte Workerzahl.
-`MAX_WORKERS` aus [web_app.py](sources/apps/web_app.py)
-ist deren Obergrenze. Sie wird über [worker_limits.py](sources/apps/_internal/worker_limits.py)
-aus der **logischen CPU-Anzahl des Rechners** ermittelt, auf dem der Webserver läuft.
-Gemeint ist die Zahl der vom Betriebssystem erkannten Verarbeitungseinheiten,
-nicht eine für alle Rechner festgeschriebene Zahl von Prozessoren.
+`MAX_WORKERS` aus [web_app.py](sources/apps/web_app.py) ist deren Obergrenze.
+[worker_limits.py](sources/apps/_internal/worker_limits.py) ermittelt sie aus
+der **logischen CPU-Anzahl des Rechners**, auf dem der Webserver läuft.
 
-**Es gibt keine allgemeine Projektgrenze von 20 Workern.** Auf einem Rechner mit
-acht logischen CPUs sind bis zu acht Worker auswählbar, auf einem Rechner mit
-32 logischen CPUs bis zu 32. Zusätzlich gilt eine technische Einschränkung:
-Der für Optimierung und Vergleich verwendete Python-`ProcessPoolExecutor`
-erlaubt unter Windows höchstens 61 Worker pro Pool. Dort wird die kleinere Zahl
-aus CPU-Anzahl und dieser Bibliotheksgrenze verwendet. Das Netztraining nutzt
-einen anderen Prozessmechanismus und wird im Formular nur durch die erkannte
-CPU-Anzahl begrenzt. Tatsächlich können weniger Trainingsworker laufen, wenn
-weniger Episoden gleichzeitig gesammelt werden.
+Es gibt keine allgemeine Projektgrenze von 20 Workern. Für den verwendeten
+Python-`ProcessPoolExecutor` gilt unter Windows zusätzlich die technische
+Grenze von 61 Workern pro Pool. Verwendet wird die kleinere Zahl aus
+CPU-Anzahl und dieser Grenze. Das Netztraining nutzt einen anderen
+Prozessmechanismus; seine tatsächlich nutzbare Parallelität hängt außerdem
+von der Zahl gleichzeitig gesammelter Episoden ab.
 
 Dabei sind [Hintergrundthread](#modell-und-hintergrundlauf-vorbereiten)
 und Poolprozesse getrennt:
 
-- **Hintergrundthread:** Koordiniert im Oberflächenprozess Baseline und Suche;
-  der separate reine Heuristikbenchmark ist optional.
-- **Worker-Prozesse:** Führen die einzelnen Produktionsläufe aus.
+- **Hintergrundthread:** Koordiniert Referenzen, aktuellen ES-Kandidaten,
+  globale Kostenbewertung und Speicherung.
+- **Worker-Prozesse:** Führen die unabhängigen Fabrikläufe mit den
+  jeweiligen Optimierungs-Seeds aus.
 
-**Beispiel:** 53 Gewichtssätze mit zwei Seeds ergeben `53 × 2 = 106` Aufträge.
-Bei einer gewählten Workerzahl `N` laufen höchstens `N` gleichzeitig.
-Freie Worker übernehmen weitere Aufträge.
+**Beispiel:** Ein Kandidat mit den Seeds `1, 2` braucht zwei Simulationsaufträge.
+Bei vier gewählten Workern können trotzdem nur zwei davon gleichzeitig laufen.
+Die (1+1)-ES bewertet zuerst diesen Satz vollständig und erzeugt erst danach
+den nächsten. Sie füllt den Pool nicht mit einem Stapel zukünftiger Kandidaten.
+Mehr Seeds können entsprechend mehr Worker beschäftigen.
 
-Der Pool bleibt für Baseline und Suche sowie gegebenenfalls den optionalen
-Heuristikbenchmark erhalten. Im normalen Webablauf wird er nach der Suche
-geschlossen; der später gestartete gemeinsame Steuerungsvergleich verwaltet
-eigene begrenzte Worker. Die Phasen warten aufeinander; ebenso jede Iteration
-auf die vorherige Auswertung.
-Nicht alle gewählten Worker sind daher ständig beschäftigt: Bei zwei Seeds
-hat die Baseline nur zwei Aufträge, und am Stapelende können weniger Aufträge
-als Worker übrig sein.
+Der Pool bleibt über Referenzen und Suche erhalten und wird danach geschlossen.
+Der ausdrücklich gestartete Steuerungsvergleich verwaltet eigene Worker.
+Die Phasen warten aufeinander; die Worker müssen nicht ständig ausgelastet sein.
 
-**Rechner der folgenden historischen Messungen:** Der verwendete Intel Core
-i7-13700H hatte 14 physische Kerne und 20 logische Prozessoren. Diese Zahlen
-beschreiben nur diesen Messrechner, nicht die Anforderungen des Werkzeugs.
-Worker sind keinem bestimmten logischen Prozessor fest zugeordnet.
-
-Parallelisierung soll die **Gesamtzeit vieler Läufe** verkürzen.
-Ein einzelner Lauf kann unter Last sogar länger dauern.
-Simulierte Produktionszeit wird in Stunden gemessen, reale Rechenzeit in Sekunden.
+Parallelisierung kann die reale Gesamtzeit verkürzen, garantiert aber keine
+Beschleunigung. Poolstart, Modellladen, Rechnerlast und Speicherbedarf kosten Zeit.
+Simulierte Fabrikzeit wird in Stunden gemessen, reale Rechenzeit in Sekunden.
 
 <a id="rechenzeit-eines-simulationslaufs-messen"></a>
-
-#### Laufstapel mit verschiedenen Workerzahlen messen
-
-**Historischer Messablauf:** Das folgende Werkzeug wurde bei der Bereinigung
-archiviert und gehört nicht mehr zum normalen Projektbetrieb. Die Erklärung,
-der damalige Befehl und die Messdiagramme bleiben als Dokumentation erhalten.
-Die laufende Optimierung verwendet weiterhin den beschriebenen Prozesspool.
-
-[measure_simulation_runtime.py](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/sources/tools/measure_simulation_runtime.py)
-misst denselben Stapel vollständiger Example-5-Läufe mit verschiedenen
-Workerzahlen. Es verwendet Standardgewichte, keine Gewichtssuche.
-
-```console
-.\.venv\Scripts\python.exe sources/tools/measure_simulation_runtime.py --seeds 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 --workers 1 14 20 --output simulation_times.json
-```
-
-Der Befehl prüft dieselben 20 Seed-Läufe mit einem, dann 14, dann 20 Poolprozessen.
-
-- **Gesamtzeit:** Einschließlich Poolstart, Modellladen, Läufen und Poolende.
-  Auch `--workers 1` nutzt einen Poolprozess, nicht den direkten Runner.
-- **Wiederholungen:** `--repeats 2` verdoppelt die Seedliste innerhalb jedes
-  Stapels, nicht die Zahl unabhängiger Gesamtzeitmessungen.
-- **Prüfung:** Alle Kennzahlen je Auftrag müssen exakt zur Referenz passen:
-  ein Poolprozess, falls angefordert, sonst die erste angeforderte Workerzahl.
-- **Bericht:** `--output` speichert Zeiten, Kennzahlen und Prozesse als JSON.
-  `--profile` untersucht zusätzlich den Zeitverbrauch eines direkten Laufs.
-  Dieser zählt nicht zur Stapelzeit.
-
 <a id="gemessener-vergleich-für-example-5"></a>
 
 #### Gemessener Vergleich für Example 5: 20 Läufe
 
-Frühere Messung auf diesem Rechner mit Seeds `1` bis `20` und Standardgewichtssatz:
+Diese bereits vorhandene Messung betrifft **einen festen Stapel von 20
+Standardheuristikläufen** mit Seeds `1–20`, nicht die (1+1)-ES.
+Der Messrechner war ein Intel Core i7-13700H mit 14 physischen Kernen und
+20 logischen Prozessoren. Diese Zahlen sind keine Projektanforderung.
 
 | Poolprozesse | Gesamtzeit inklusive Poolstart und -ende | Beschleunigung gegenüber einem Poolprozess |
-| ------------ | ---------------------------------------: | ------------------------------------------: |
-| `1`        |                              `211.6 s` |                                  `1.00×` |
-| `14`       |                               `42.4 s` |                                  `4.99×` |
-| `20`       |                               `39.2 s` |                                  `5.40×` |
+| --- | ---: | ---: |
+| `1` | `211.6 s` | `1.00×` |
+| `14` | `42.4 s` | `4.99×` |
+| `20` | `39.2 s` | `5.40×` |
 
-Damals wurden die Kennzahlen je Seed auf Gleichheit geprüft.
-Der Rohbericht liegt nicht im Repository. Dies ist keine neue Messung des aktuellen Codes.
-
-**Die `39.2 s` betreffen nur diesen Stapel von 20 Läufen, nicht die
-vollständige Optimierung.**
-
-<a id="vollständige-optimierung-vorher-und-jetzt-vergleichen"></a>
-
-#### Vollständige Optimierung: vorher und jetzt vergleichen
-
-**Historisches Vergleichswerkzeug:** Der folgende Befehl beschreibt den früheren
-Messaufbau. Das Skript ist archiviert; die gemessenen Ergebnisse darunter bleiben
-als frühere Beobachtungen erhalten und sind keine neue Messung des heutigen Codes.
-
-[compare_optimization_runtime.py](https://github.com/ghackenberg/SpineML/blob/fc63fdd082f0c33c85a81920b80190749a2292ea/sources/tools/compare_optimization_runtime.py)
-führt die gesamte Optimierung sequenziell und parallel aus, nacheinander
-in frischen Python-Programmen. Standardmäßig beginnt der sequenzielle Lauf.
-
-```console
-.\.venv\Scripts\python.exe sources/tools/compare_optimization_runtime.py
-```
-
-Beide übernehmen Modell und Parameter der App: Baseline, alle Suchiterationen
-und Testvergleich der drei Steuerungen.
-
-- **Sequenziell:** Der direkte Runner führt einen Lauf nach dem anderen aus.
-- **Parallel:** Der Prozesspool bearbeitet unabhängige Läufe gleichzeitig.
-- **Prüfung:** Konfiguration, Quellstand, Produktions-/Optimierungsergebnisse
-  und Laufanzahl müssen übereinstimmen. Nur dann wird der Zeitvorteil berechnet.
-- **Zeit:** Vom Start des Hintergrundlaufs bis zum geschlossenen Pool.
-  Vorheriger Programmstart und Importe sowie spätere Berichterstellung und
-  JSON-Ausgabe zählen nicht mit.
-- **Bericht:** `optimization_timing_comparison.json` enthält beide Ablaufberichte
-  und den Vergleich. Fertige Teilberichte bleiben bei späteren Fehlern erhalten.
-
-Beim Vergleich von Ausführungsarten dieselben Einstellungen und denselben
-optionalen Benchmark verwenden. Die Historie zeigt Phasen- und Gesamtzeiten;
-der JSON-Download enthält die Berichte. Ein Lauf mit reinem Heuristikbenchmark
-ist nicht dieselbe Arbeitslast wie der normale Weblauf ohne diesen Zusatz.
-
-Während der Messung keine anderen Simulationen oder Optimierungen starten.
-`--order parallel-first` kehrt die CLI-Reihenfolge um.
-
-<a id="gemessene-gesamtzeit-der-vollständigen-optimierung"></a>
-
-#### Gemeldete Gesamtzeit der vollständigen Optimierung
-
-Für `example_5.py` wurden in einem **früheren Webablauf mit automatischem
-reinem Heuristikbenchmark** diese Gesamtzeiten gemeldet, einschließlich
-Baseline, Suche, Testvergleich und Poolende. Sie sind keine Laufzeitmessung
-des heutigen gemeinsamen Vierervergleichs:
-
-| Ausführungsart                                         |   Gesamtzeit | Ungefähr in Minuten |
-| ------------------------------------------------------- | -----------: | -------------------: |
-| `Sequential (previous execution)` – ohne Prozesspool | `4291.7 s` |         `71.5 min` |
-| `Parallel (process pool)` – bis zu 20 Prozesse       | `1399.5 s` |         `23.3 min` |
-
-`4291.7 / 1399.5 ≈ 3.07`: Parallel dauerte dieser Vergleich ungefähr ein Drittel so lange.
-
-Ohne exportierte Rohberichte ließ sich nachträglich nicht prüfen, ob Aufgaben
-und Ergebnisse identisch waren. Der obige Vergleichsbefehl dokumentiert und
-prüft neue Läufe.
-
-**Frühere Einzelmessungen garantieren keine Beschleunigung.** Modell, Umfang
-und Rechnerlast beeinflussen die Zeit. Der Vorteil des 20-Läufe-Stapels gilt
-nicht automatisch für die vollständige Optimierung.
+Die Kennzahlen wurden je Seed auf Gleichheit geprüft. Der Rohbericht liegt
+nicht im Repository; die Werte sind keine neue Messung des aktuellen Codes.
+**Für die neue Gewichtssuche wird daraus keine Gesamtlaufzeit abgeleitet**:
+Bei zwei Optimierungs-Seeds hat ein einzelner ES-Kandidat nur zwei
+parallel ausführbare Läufe.
 
 <a id="rlcontrol-erste-rl-umgebung"></a>
 <a id="rlpolicy-erste-rl-umgebung"></a>
@@ -4890,7 +4625,7 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
 ### 5. Ablauf in der Weboberfläche
 
-Die Weboberfläche hat vier Seiten. Dieser Abschnitt beschreibt für jede Seite die Bedienung, die einstellbaren Parameter und die angezeigten Ergebnisse. Die ausführlichen Dateiformate und internen Terminalbefehle stehen danach getrennt als Nachschlageteil.
+Die Weboberfläche hat vier Seiten. Dieser Abschnitt beschreibt für jede Seite die Bedienung, die einstellbaren Parameter und die angezeigten Ergebnisse. Die Übersicht der gespeicherten Dateien steht danach getrennt als Nachschlageteil.
 
 1. Die Weboberfläche mit dem Befehl aus [Installation und Start](#optimierung-mit-webinterface) starten.
 2. **Auf Seite 1 die Fabrik auswählen**, zum Beispiel Example 5. Diese Auswahl gilt auch auf den Seiten 2 bis 4.
@@ -4924,202 +4659,119 @@ Fabrikauswahl, Einstellungen und Ergebnisse stehen in klar umrahmten Bereichen. 
 
 #### Seite 1: Heuristik optimieren und Ergebnisse ansehen
 
-**Zweck:** Einen lokalen Heuristikgewichtssatz finden, der die ausgewählte Fabrik mit möglichst niedrigen mittleren globalen Kosten steuert. Die Suche verändert die Steuerungsgewichte, nicht Layout oder Ausstattung der Fabrik.
+**Zweck:** Einen lokalen Heuristikgewichtssatz mit möglichst niedrigen mittleren
+globalen Kosten finden. Die Suche verändert die Steuerungsgewichte, nicht
+Layout, Maschinen oder Aufträge. Der [Optimierungsvorgang](#optimierungsvorgang)
+erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 
 ##### Eine Gewichtssuche starten, ansehen und fortsetzen
 
 **1. Einstellungen wählen**
 
-- Die vorausgefüllten Werte aus [web_app.py](sources/apps/web_app.py) sind Vorschläge. Sie können vor dem Start an die jeweilige Fabrik angepasst werden.
-- Mehr Suchrunden, zusätzliche Zufallssätze oder mehr Optimierungs-Seeds können mehr Simulationen und mehr Rechenzeit erfordern.
-- Das Ändern der Eingaben startet noch keine Berechnung.
-- Beim Start werden die Eingaben geprüft und mit dem Suchlauf gespeichert. Die Formulareinstellungen bleiben für diesen Lauf gleich. **Die aktuelle Schrittweite `h` darf der Algorithmus trotzdem wie im Folgenden beschrieben anpassen; ihr eingestellter Anfangswert bleibt gespeichert.**
+- Fabrik und Suchparameter vor dem Start prüfen. Die Vorgaben sind Vorschläge,
+  die an die Fabrik angepasst werden können.
+- Ein größeres Kandidatenbudget oder mehr Optimierungs-Seeds erfordert
+  mehr Simulationen. Mehr Worker ändern nur deren Parallelität.
+- Eingaben allein starten nichts. Der Start übernimmt und speichert sie für
+  diesen Suchlauf. Die aktuelle Streuung `σ` wird anschließend vom Verfahren
+  angepasst; der eingestellte Anfangswert bleibt erhalten.
 
 **2. Gewichtssuche starten**
 
-- Erst **„Gewichtsoptimierung starten“** startet die Berechnung.
-- Salabim simuliert jeden Gewichtssatz mit allen ausgewählten Optimierungs-Seeds. Der CPU-Pool verteilt diese Läufe auf die eingestellten Worker.
-- Für jeden Satz wird der Mittelwert seiner globalen Kosten berechnet. **Ein kleinerer Mittelwert ist besser.**
-- Gesucht werden bessere Heuristikgewichte. **Fabriklayout, Maschinen und Aufträge werden durch die Suche nicht verändert.**
+- **„Gewichtsoptimierung starten“** beginnt mit den Standardreferenzläufen.
+  Diese müssen sämtliche Jobs innerhalb der eingestellten Zeitgrenze beenden.
+- Danach bewertet die Suche jeweils **einen neuen Gewichtssatz mit allen
+  Optimierungs-Seeds**. Dessen Läufe dürfen im CPU-Pool parallel laufen.
+- Nur vollständig beendete Seed-Läufe ergeben einen gültigen Kandidaten.
+  Kleinere mittlere globale Kosten sind besser.
+- Die Suche verwaltet den aktuellen Parent und den global besten Satz getrennt.
+  Eine schlechtere zufällige Neustartbewertung verliert den Bestwert nicht.
 
 **3. Ergebnisse ansehen**
 
-- Unter **„2 · Optimierungsergebnisse“** enthält die Tabelle eine Zeile je gespeichertem Suchlauf.
-- Das Häkchen einer Zeile zeigt die zugehörigen Kostenkurven und Produktionskennzahlen. **Dabei wird die Suche nicht erneut ausgeführt.** Das Entfernen des Häkchens blendet die Anzeige nur aus.
-- Eine erfolgreich abgeschlossene Suche speichert den besten gefundenen Gewichtssatz in `heuristic_weights.json` und den Suchbericht in `optimization_report.json`.
+- Unter **„2 · Optimierungsergebnisse“** steht eine Zeile je Suchlauf.
+- Das Häkchen zeigt gespeicherte Kostenkurven und Kennzahlen; es startet
+  keine neue Suche. Entfernen blendet nur die Anzeige aus.
+- Eine erfolgreiche Suche speichert `heuristic_weights.json` und
+  `optimization_report.json`. Auch vorhandene abgeschlossene Berichte
+  bleiben ansehbar.
+- Ungültige Kandidaten haben keinen Kostenwert und können nicht gewinnen.
+  Ohne gültigen Kandidaten wird kein bester Gewichtssatz ausgegeben.
 
-**4. Eine unterbrochene Suche fortsetzen**
+**4. Stoppen und fortsetzen**
 
-- Den gewünschten **„Zwischenstand“** in der Tabelle auswählen. Ist seine Sicherung mit dem aktuellen Programm und der Fabrik kompatibel, kann **„Optimierung fortsetzen“** die Suche wiederaufnehmen. Bei einer Sperre nennt die Oberfläche den Grund.
-- Bereits gesicherte Kandidaten-Seed-Läufe werden übernommen und nicht erneut simuliert. Noch fehlende Ergebnisse werden berechnet.
-- Stoppen und Fortsetzen aktualisieren **denselben Suchlauf in derselben Tabellenzeile**. Gespeichert wird jeweils der letzte Stand im vorhandenen Laufordner, nicht eine neue Kopie je Unterbrechung. Ältere doppelte Einträge aus Fortsetzungen erscheinen zusammengefasst; ihre Dateien bleiben erhalten. Nur eine ausdrücklich neu gestartete Suche erhält eine neue Zeile.
-- Beim Fortsetzen gelten die gespeicherten Sucheinstellungen, **nicht** die Eingaben für eine neue Suche.
-- Nach dem Fortsetzen wird die Tabellenwahl automatisch aufgehoben: Der Verlauf erscheint oben live und nicht zusätzlich unter der Ergebnistabelle. Gespeicherte Ergebnisse lassen sich weiterhin per Häkchen ansehen.
-- **„Zusätzliche Suchrunden“** erweitert bei einem vollständig gespeicherten Suchzustand das ursprüngliche Rundenziel. `0` bedeutet, dass dieses Ziel unverändert bleibt:
+- **„Heuristik stoppen“** unterbricht den aktiven Suchlauf.
+- Einen geeigneten **„Zwischenstand“** in der Tabelle wählen und
+  **„Optimierung fortsetzen“** verwenden. Bei einer Sperre nennt die
+  Oberfläche den Grund.
+- Die kompatible Suchsicherung übernimmt Referenzen, Parent, globalen
+  Bestwert, Streuung, Zähler und vollständigen Suchzufall. Bereits gesicherte
+  Seed-Ergebnisse bleiben erhalten; noch fehlende werden berechnet.
+- Fortsetzen aktualisiert **denselben Laufordner und dieselbe Tabellenzeile**.
+  Die gespeicherten Sucheinstellungen gelten, nicht die Felder für einen
+  neuen Lauf.
+- **„Zusätzliche Kandidatenbewertungen“** erweitert das ursprüngliche
+  Gesamtbudget. `0` lässt es unverändert:
 
   ```text
-  Ursprüngliches Ziel: 10 Runden, davon 3 bereits fertig.
-
-  Zusätzliche Suchrunden = 0 → bis zum ursprünglichen Ziel von 10 Runden weiterführen.
-  Zusätzliche Suchrunden = 2 → das Gesamtziel auf 12 Runden erhöhen.
+  Ursprüngliches Budget: 50 Kandidaten, davon 17 bereits bewertet.
+  Zusätzliche Kandidatenbewertungen = 0  → Gesamtbudget bleibt 50.
+  Zusätzliche Kandidatenbewertungen = 10 → Gesamtbudget wird 60.
   ```
 
-Ältere Sicherungen ohne vollständigen Suchzustand erlauben nur neue Runden ab dem gespeicherten besten Gewichtssatz. Dafür ist eine Zahl zusätzlicher Runden größer als `0` nötig; Schrittweite, Zähler und Suchzufallsfolge beginnen neu. **Abgeschlossene Läufe benötigen keine Fortsetzung; inkompatible Sicherungen können nicht fortgesetzt werden.**
+- **Abgeschlossene Läufe zeigen keinen Fortsetzen-Knopf.** Eine neue Suche
+  beginnt ausdrücklich über **„Gewichtsoptimierung starten“**.
 
 ##### Konfigurationsparameter der Heuristikoptimierung
 
-**Ein Gewichtssatz enthält die 25 lokalen Heuristikgewichte.** Eine Suchrunde erzeugt mehrere solcher Sätze, simuliert jeden mit allen Optimierungs-Seeds und vergleicht ihre mittleren globalen Kosten. Die folgenden Parameter bestimmen, **wie gesucht wird**; sie sind nicht die gesuchten Gewichte selbst.
+Ein gespeicherter Satz umfasst **25 Heuristikfelder**, davon **22 suchbare**.
+`complete_job_weight`, `wait_action_weight` und `wait_defect_job_weight`
+bleiben auf ihren Startwerten. Die folgenden Felder steuern das Suchverfahren,
+nicht die globale Kostenbewertung.
 
-| Eingabefeld | Vorgabe | Bedeutung und Beispiel |
+| Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
-| **Maximale Suchrunden** | `2` | Höchstens so viele Suchrunden werden durchgeführt. `2` bedeutet maximal zwei Runden; jede prüft mehrere Gewichtssätze mit allen Optimierungs-Seeds. Die Grenze **„Abbrechen nach N erfolglosen Runden“** kann die Suche früher beenden. Es sind nicht nur zwei einzelne Simulationen. |
-| **Parallele CPU-Worker für die Gewichtssuche** | `4`, bei weniger verfügbaren CPUs entsprechend weniger | Höchstens so viele Simulationen laufen gleichzeitig. Ein Worker simuliert jeweils **einen Gewichtssatz mit einem Seed**. Vier Worker bedeuten bis zu vier gleichzeitige Läufe, nicht vier unterschiedliche Seeds. Die Gesamtzahl der Testfälle bleibt unverändert. |
-| **Anfangsschrittweite** | `0.4` | Anfangswert des Betrags `h`, der bei Nachbarvarianten von einem einzelnen Gewicht abgezogen oder dazugezählt wird. Beispiel: Gewicht `0.5` und `h=0.4` ergeben die Varianten `0.1` und `0.9`; die übrigen Gewichte bleiben jeweils gleich. Das ist **keine prozentuale Änderung**. Sobald erstmals ein bester Satz vorliegt oder eine Verbesserung gefunden wird, halbiert die Suche die aktuelle Schrittweite für die nächsten Varianten. |
-| **Zufällige Gewichtssätze pro Runde** | `3` | Zusätzlich zu den Nachbarvarianten entstehen drei vollständige Zufallssätze. Dabei können mehrere Gewichte gleichzeitig anders sein. Gemeint sind **drei Sätze**, nicht drei einzelne Gewichte. Mit `0` entfällt dieser zusätzliche Suchanteil. |
-| **Breiter suchen nach N erfolglosen Runden** | `2` | Zählt Runden ohne Verbesserung seit der letzten Verbesserung oder Schrittweitenrücksetzung. Bei zwei solchen Runden wird `h` wieder auf seinen Anfangswert gesetzt, zum Beispiel von `0.1` auf `0.4`. **Der bisher beste Gewichtssatz bleibt unverändert.** Der gesonderte Zähler für den Abbruch läuft weiter. |
-| **Abbrechen nach N erfolglosen Runden** | `4` | Zählt, wie viele Runden hintereinander keinen besseren Gewichtssatz finden. Bei vier solchen Runden endet die Suche. Der beste bisher gefundene Satz bleibt das Ergebnis. Das Beispiel unten zeigt, wie dieser Zähler funktioniert. |
-| **Optimierungs-Seeds** | `1, 2` | Startwerte für den Zufall in der Fabriksimulation. Bei `1, 2` wird jeder Gewichtssatz zweimal simuliert; der Mittelwert seiner beiden Kosten entscheidet. Vor der Suche entstehen mit denselben Seeds und der Standardheuristik die festen Zeitreferenzen. Die Fabrikkonfiguration bleibt dabei gleich. |
-| **Such-Seed für zufällige Gewichtssätze** | `0` | Startwert für das zufällige Erzeugen zusätzlicher Gewichtssätze, nicht für den Fabrikzufall. Dieselbe Suche mit Such-Seed `0` erzeugt unter gleichen Bedingungen wieder dieselben zufälligen Sätze. `0` ist ein gültiger Startwert und schaltet den Zufall nicht aus. |
+| **Maximale Kandidatenbewertungen** | `50` | Gesamtbudget einschließlich erstem Startsatz, Mutationen und Neustarts. Jeder Satz wird mit allen Optimierungs-Seeds bewertet. |
+| **Parallele CPU-Worker für die Gewichtssuche** | `min(4, Rechnergrenze)` | Höchstens so viele Seed-Läufe gleichzeitig. Bei zwei Seeds können höchstens zwei Worker an einem Kandidaten arbeiten. |
+| **Simulationszeitgrenze je Lauf** | `10000` Stunden | Endliche simulierte Fabrikzeit für jeden Referenz- und Suchlauf, keine realen PC-Sekunden. |
+| **Anfangsstreuung σ** | `0.1` | Absolute Standardabweichung der gemeinsamen normalverteilten Mutation der 22 suchbaren Gewichte; keine Prozentangabe. |
+| **Neustart nach N erfolglosen Mutationen** | `20` | Nach so vielen aufeinanderfolgenden Mutationen ohne strenge Parentverbesserung wird ein zufälliger Neustart versucht. |
+| **Maximale Neustarts** | `3` | Höchstens so viele neue zufällige Ausgangssätze; `0` deaktiviert Neustarts. Ihre Bewertungen verbrauchen Kandidatenbudget. |
+| **Optimierungs-Seeds** | `1, 2` | Fabrikzufall der Referenz- und Kandidatenläufe. Der Mittelwert aller Seed-Kosten entscheidet. |
+| **Such-Seed** | `0` | Getrennter Zufall für Mutationen und Neustarts. `0` ist ein gültiger Seed und schaltet den Zufall nicht aus. |
+
+Mit den Vorgaben entstehen **höchstens 102 Simulationen**:
+`2` zusätzliche Standardreferenzläufe plus `50 × 2` Kandidatenläufe.
+Der spätere Steuerungsvergleich gehört nicht dazu.
 
 ##### Zulässige Eingaben und Gewichtsgrenzen
 
-- Maximale Suchrunden, die Grenze für das breitere Weitersuchen und die Abbruchgrenze sind ganze Zahlen ab `1`. Die Abbruchgrenze muss größer als die Grenze für das breitere Weitersuchen sein.
-- Die Workerzahl wird passend zum jeweiligen Rechner begrenzt, nicht pauschal auf `20`. Maßgeblich sind die logische CPU-Anzahl und gegebenenfalls die [technische Prozesspoolgrenze](#parallele-optimierung-mit-mehreren-cpu-prozessen). Mehr Worker benötigen mehr Arbeitsspeicher und garantieren keine entsprechende Beschleunigung.
-- Die Zahl zufälliger Gewichtssätze ist eine ganze Zahl ab `0`. Seeds sind ganze Zahlen von `0` bis `4294967295`. Die Liste der Optimierungs-Seeds darf nicht leer sein und keine doppelten Einträge enthalten. Die späteren Test-Seeds müssen davon getrennt bleiben.
+- Kandidatenbudget und Neustartschwelle sind positive ganze Zahlen;
+  die maximale Neustartzahl ist eine ganze Zahl ab `0`.
+- Die Simulationszeitgrenze muss endlich und positiv sein.
+- Anfangsstreuung und mutierte Gewichte liegen in `[0.000001, 1]`.
+  Auch die automatische Streuungsanpassung bleibt in diesem Bereich.
+- Die Workerzahl wird durch die logische CPU-Anzahl und gegebenenfalls die
+  [technische Prozesspoolgrenze](#parallele-optimierung-mit-mehreren-cpu-prozessen)
+  begrenzt. Mehr Worker brauchen mehr Speicher und garantieren keine Beschleunigung.
+- Seeds sind ganze Zahlen von `0` bis `4294967295`. Die Optimierungs-Seedliste
+  muss nichtleer und frei von Dopplungen sein. Spätere Test-Seeds bleiben von
+  Such- und Referenz-Seeds getrennt.
 
-Hier sind **zwei unterschiedliche Werte** gemeint:
+##### Optimierungs-Seeds und Such-Seed unterscheiden
 
-- **Gewicht `w`:** bestimmt, wie wichtig ein Kriterium ist. Das geänderte Gewicht bleibt zwischen `0.000001` und `1`.
-- **Schrittweite `h`:** bestimmt nur, **um welchen Betrag** dieses Gewicht verändert wird.
+`1, 2` bedeutet zwei Fabrikläufe **je Gewichtssatz**, nicht zwei verschiedene
+Fabrikkonfigurationen. Die Eingabe `1-5` entspricht fünf Läufen je Satz.
+Zunächst läuft die Standardheuristik mit diesen Seeds für die Zeitreferenzen,
+danach jeder Suchkandidat für seinen Kostenmittelwert.
 
-Beispiel:
+Der Such-Seed bestimmt dagegen die gezogenen Gewichtsänderungen und
+Neustartwerte. Gleiche Einstellungen, Such-Seeds und Programmstände machen
+diese Suchzufallsfolge reproduzierbar. Sie ersetzen nicht die getrennten
+Fabrik-Seeds.
 
-```text
-Gewicht:     w = 0.2
-Schrittweite h = 0.000001
-
-Nach Halbieren:
-h = 0.0000005
-
-Neues Gewicht:
-w + h = 0.2000005
-```
-
-Die **Schrittweite** ist jetzt kleiner als `0.000001`. Das **Gewicht** liegt trotzdem im erlaubten Bereich.
-
-Für die Eingabe der **Anfangsschrittweite** gilt ebenfalls mindestens `0.000001`. Erst während der Suche darf sie durch Halbieren kleiner werden.
-
-Kurz: **Das Gewicht bleibt begrenzt. Die Änderungen daran dürfen immer feiner werden.**
-
-##### Beispiele zu Optimierungs-Seeds und Such-Seed
-
-**Was bedeuten die Optimierungs-Seeds `1, 2`?**
-
-Die Fabrikkonfiguration bleibt gleich. Wir lassen sie mit zwei unterschiedlichen Startwerten für ihren Zufall laufen.
-
-Das passiert an zwei Stellen:
-
-1. **Vor der Suche:** Die Standardheuristik läuft einmal mit Seed `1` und einmal mit Seed `2`. Daraus entstehen die festen Zeitreferenzen für die Kostenberechnung.
-2. **Während der Suche:** Jeder Gewichtssatz wird ebenfalls mit beiden Seeds simuliert. Seine beiden Kostenwerte werden gemittelt.
-
-Beispiel mit erfundenen Kosten:
-
-```text
-Satz A: Seed 1 → 12 Punkte
-        Seed 2 → 10 Punkte
-        Mittelwert → 11 Punkte
-
-Satz B: Seed 1 →  9 Punkte
-        Seed 2 → 11 Punkte
-        Mittelwert → 10 Punkte
-```
-
-**Hier gewinnt Satz B**, weil sein Kostenmittelwert kleiner ist.
-
-Die Eingabe `1-5` bedeutet einfach: Seeds `1, 2, 3, 4, 5` – also fünf Simulationen je Gewichtssatz.
-
-**Was macht der Such-Seed?**
-
-Pro Suchrunde erzeugen wir zusätzlich beispielsweise **drei zufällige Gewichtssätze**. Der Such-Seed bestimmt, welche Zufallswerte dabei entstehen.
-
-```text
-Suche mit Such-Seed 0 starten:
-→ Zufällige Gewichtssätze A, B und C
-
-Dieselbe Suche erneut mit Such-Seed 0 starten:
-→ Wieder dieselben zufälligen Gewichtssätze A, B und C
-```
-
-So können wir die Gewichtssuche unter gleichen Bedingungen wiederholen.
-
-Der Unterschied:
-
-- **Such-Seed:** Zufall beim Erzeugen der Gewichtssätze.
-- **Simulations-Seed:** Zufall innerhalb der Fabriksimulation, beispielsweise bei Defektprüfungen.
-
-##### Bester Gewichtssatz, Schrittweite und Abbruch
-
-**Was bedeutet „Ausgangspunkt“ beim breiteren Weitersuchen?**
-
-**Bei dieser Rücksetzung bleibt der bisher beste Gewichtssatz gleich. Nur die Schrittweite wird zurückgesetzt.**
-
-Mit **„Ausgangspunkt“** ist der Gewichtssatz gemeint, aus dem die nächsten Varianten erzeugt werden.
-
-Beispiel:
-
-```text
-Bisher bester Gewichtssatz: A
-Aktuelle Schrittweite:     0.1
-
-Zwei Runden ohne Verbesserung:
-Gewichtssatz bleibt:       A
-Schrittweite wird wieder:  0.4
-```
-
-Im Beispiel suchen wir also **weiter um denselben besten Satz herum**, aber mit größeren Gewichtsänderungen.
-
-Wird in einer Runde ein besserer Satz B gefunden, wird **B zum neuen Ausgangspunkt**. Entscheidend ist der beste Satz aus **allen bisherigen Runden**, nicht nur aus der letzten Runde.
-
-**Es gibt keine feste, sondern eine maximale Anzahl an Suchrunden.** Es gibt zwei Grenzen:
-
-1. **Maximale Suchrunden**, z. B. `10`: Spätestens nach zehn Runden endet die Suche.
-2. **Maximale aufeinanderfolgende erfolglose Runden**, z. B. `4`: Vier Runden ohne Verbesserung beenden die Suche schon früher.
-
-**Sobald eine der beiden Grenzen erreicht ist, wird beendet und der beste gefundene Gewichtssatz gespeichert.**
-
-**Wie zählt die Abbruchgrenze?**
-
-Wir zählen, **wie viele Runden hintereinander keinen besseren Gewichtssatz finden**.
-
-Beispiel mit Abbruchgrenze `4`, nachdem ein bester Satz gefunden wurde:
-
-```text
-1. Runde ohne Verbesserung → Zähler = 1
-2. Runde ohne Verbesserung → Zähler = 2
-   Schrittweite wird zurückgesetzt, Zähler bleibt 2.
-3. Runde ohne Verbesserung → Zähler = 3
-4. Runde ohne Verbesserung → Zähler = 4 → Suche endet.
-```
-
-**Die größere Schrittweite ist noch keine Verbesserung des Ergebnisses.** Deshalb zählt der Abbruchzähler weiter.
-
-Erst wenn tatsächlich ein besserer Gewichtssatz gefunden wird, beginnt dieser Zähler wieder bei `0`.
-
-**Wann wird die Schrittweite kleiner?**
-
-1. **Nach der ersten Suchrunde:** Der Gewichtssatz mit dem kleinsten Kostenmittelwert wird als bisher bester Satz gespeichert. Die Schrittweite wird halbiert, zum Beispiel von `0.4` auf `0.2`. Mit dieser kleineren Schrittweite werden die Nachbarvarianten der nächsten Runde erzeugt, falls noch eine Runde folgt.
-2. **Bei einer späteren Verbesserung:** Findet eine Runde einen Satz mit niedrigeren mittleren Kosten als der bisher beste Satz, wird dieser neue Satz übernommen. Die aktuelle Schrittweite wird erneut halbiert, zum Beispiel von `0.2` auf `0.1`.
-3. **In beiden Fällen beginnen die zwei Zähler wieder bei `0`:** der Zähler für das breitere Weitersuchen und der Zähler für den Abbruch. Beide zählen danach neue Runden ohne Verbesserung. Gleiche Kosten wie bisher zählen nicht als Verbesserung.
-
-**Was passiert bei der Vorgabe „Maximale Suchrunden = 2“?**
-
-```text
-Runde 1: Kandidaten prüfen, besten Satz speichern, h von 0.4 auf 0.2 halbieren.
-Runde 2: Nachbarvarianten mit h = 0.2 und zusätzliche Zufallssätze prüfen; gegebenenfalls den besten Satz ersetzen.
-Danach:  Suche beenden, weil die zwei erlaubten Runden durchgeführt wurden.
-```
-
-Nach der ersten Runde bleibt hier nur eine weitere Runde. Deshalb können weder zwei erfolglose Runden für die Schrittweitenrücksetzung noch vier erfolglose Runden für den vorzeitigen Abbruch zusammenkommen. **Diese Regeln können erst bei einem größeren Rundenziel greifen.** Die Einstellungen `2` für das breitere Weitersuchen und `4` für den Abbruch bedeuten also nicht, dass die Suche trotz des Rundenziels von zwei Runden weiterläuft.
+Wie Parent, globaler Bestwert, Streuungsanpassung und Neustarts zusammenwirken,
+erklärt der [Suchablauf](#gesamter-optimierungsablauf).
 
 <a id="training-starten"></a>
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>

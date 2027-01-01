@@ -34,11 +34,11 @@ MAX_WORKERS = process_pool_worker_limit()
 SEEDS = [1, 2]
 # Nur für den abschließenden Vergleich, nicht für die Gewichtssuche.
 TEST_SEEDS = [101, 102, 103, 104, 105]
-ITERATIONS = 2
-INITIAL_WEIGHT_STEP = 0.40
-EXPLORATION_CANDIDATES = 3
-RESTART_AFTER_NO_IMPROVEMENT = 2
-STOP_AFTER_NO_IMPROVEMENT = 4
+ITERATIONS = 50
+INITIAL_WEIGHT_STEP = 0.10
+RESTART_AFTER_NO_IMPROVEMENT = 20
+MAX_RESTARTS = 3
+MAX_SIMULATION_TIME = 10000.0
 SEARCH_SEED = 0
 
 # Diese Kennzahlen gehen in die globale Bewertung ein.
@@ -66,9 +66,9 @@ def default_optimization_settings():
         "seeds": list(SEEDS),
         "iterations": ITERATIONS,
         "initial_weight_step": INITIAL_WEIGHT_STEP,
-        "exploration_candidates": EXPLORATION_CANDIDATES,
         "restart_after_no_improvement": RESTART_AFTER_NO_IMPROVEMENT,
-        "stop_after_no_improvement": STOP_AFTER_NO_IMPROVEMENT,
+        "max_restarts": MAX_RESTARTS,
+        "max_simulation_time": MAX_SIMULATION_TIME,
         "search_seed": SEARCH_SEED,
     }
 
@@ -85,21 +85,23 @@ def validate_optimization_settings(settings=None, *, max_workers=None):
         values.update(settings)
     if max_workers is not None:
         values["max_workers"] = max_workers
-    for name in ("max_workers", "iterations", "restart_after_no_improvement", "stop_after_no_improvement"):
+    for name in ("max_workers", "iterations", "restart_after_no_improvement"):
         if type(values[name]) is not int or values[name] < 1:
             raise ValueError(f"{name} muss eine positive ganze Zahl sein.")
     if values["max_workers"] > MAX_WORKERS:
         raise ValueError(f"Workerzahl muss zwischen 1 und {MAX_WORKERS} liegen.")
-    if (type(values["exploration_candidates"]) is not int
-            or values["exploration_candidates"] < 0):
-        raise ValueError("Die Anzahl zufälliger Gewichtssätze muss eine ganze Zahl ab 0 sein.")
-    if values["stop_after_no_improvement"] <= values["restart_after_no_improvement"]:
-        raise ValueError("Die Abbruchgrenze muss größer als die Neustartgrenze sein.")
+    if type(values["max_restarts"]) is not int or values["max_restarts"] < 0:
+        raise ValueError("Die Anzahl der Neustarts muss eine ganze Zahl ab 0 sein.")
     step = values["initial_weight_step"]
     if (isinstance(step, bool) or not isinstance(step, (int, float))
-            or not math.isfinite(step) or not 0 < step <= 1):
-        raise ValueError("Die Anfangsschrittweite muss größer als 0 und höchstens 1 sein.")
+            or not math.isfinite(step) or not 0.000001 <= step <= 1):
+        raise ValueError("Die Anfangsstreuung muss zwischen 0.000001 und 1 liegen.")
     values["initial_weight_step"] = float(step)
+    limit = values["max_simulation_time"]
+    if (isinstance(limit, bool) or not isinstance(limit, (int, float))
+            or not math.isfinite(limit) or limit <= 0):
+        raise ValueError("Die Simulationszeitgrenze muss positiv und endlich sein.")
+    values["max_simulation_time"] = float(limit)
     seed_values = values["seeds"]
     if not isinstance(seed_values, (list, tuple)) or not seed_values:
         raise ValueError("Mindestens ein Simulations-Seed ist erforderlich.")
@@ -180,6 +182,7 @@ def _optimization_configuration(model_file, timing_context="streamlit", *, setti
         "processor": os.environ.get("PROCESSOR_IDENTIFIER"),
         "logical_processors": os.cpu_count(),
         "timing_context": timing_context,
+        "algorithm": "one_plus_one_es",
         **settings,
         "test_seeds": list(TEST_SEEDS),
         "initial_weights": asdict(HeuristicWeights()),
@@ -205,17 +208,28 @@ def global_costs_per_candidate(costs, container=None, *, key=None):
             "Mean global cost": costs,
         }
     )
+    best_costs = []
+    best = None
+    for cost in costs:
+        if cost is not None and (best is None or cost < best):
+            best = cost
+        best_costs.append(best)
+    data["Best so far"] = best_costs
+    data = data.melt(id_vars=["Candidate"], var_name="Curve", value_name="Cost")
     chart = (
         alt.Chart(alt.NamedData(name="optimization_costs"))
-        .mark_line(point=True, color="#f28e2b")
+        .mark_line(point=True)
         .encode(
-            x=alt.X("Candidate:Q", title="Candidate"),
+            x=alt.X("Candidate:Q", title="Bewerteter Gewichtssatz"),
             y=alt.Y(
-                "Mean global cost:Q",
-                title="Mean global cost",
+                "Cost:Q",
+                title="Mittlere globale Kosten",
                 scale=alt.Scale(zero=False),
             ),
-            tooltip=["Candidate:Q", "Mean global cost:Q"],
+            color=alt.Color("Curve:N", title="Verlauf",
+                            scale=alt.Scale(domain=["Mean global cost", "Best so far"],
+                                            range=["#f28e2b", "#249b68"])),
+            tooltip=["Candidate:Q", "Curve:N", "Cost:Q"],
         )
         .interactive(name="optimization_cost_zoom")
         .properties(datasets={"optimization_costs": _chart_records(data)})
@@ -395,10 +409,14 @@ def _collect_baseline_metrics(state, optimizer, *, seeds=None):
     requests = []
     remaining = [seed for seed in seed_values if str(seed) not in saved]
     for seed in remaining:
-        requests.append(SimulationRunRequest(factory, seed))
+        requests.append(SimulationRunRequest(factory, seed,
+                        max_simulation_time=state["settings"]["max_simulation_time"]))
 
     def on_completed(index, result):
         # Nur Statusdaten ändern; dieser Callback läuft im Elternprozess.
+        if result.metrics.unfinished_jobs > 0:
+            raise RuntimeError("Ein Referenzlauf hat die Simulationszeitgrenze ohne vollständigen Abschluss erreicht. "
+                               "Eine größere Grenze oder eine andere Fabrikkonfiguration ist erforderlich.")
         saved[str(remaining[index])] = asdict(result.metrics)
         state["phase"] = f"Referenzläufe: {len(saved)}/{len(seed_values)} abgeschlossen"
         _save_optimization_progress(state)
@@ -426,11 +444,10 @@ def _saved_search_runs(search_state):
     if not search_state:
         return 0
     count = sum(len(item["evaluation"]["metrics_by_seed"]) for item in search_state["history"])
-    # Vollständige Kandidaten stehen bereits im Verlauf. Teilweise fertige
-    # Kandidaten besitzen zusätzliche einzelne Seed-Ergebnisse.
+    # Der offene ES-Kandidat steht noch nicht im Verlauf. Auch direkt nach
+    # seinem letzten Seed-Callback gehören alle Ergebnisse zum Zwischenstand.
     for row in search_state["seed_metrics"]:
-        if any(value is None for value in row):
-            count += sum(value is not None for value in row)
+        count += sum(value is not None for value in row)
     return count
 
 
@@ -456,8 +473,11 @@ def _save_optimization_progress(state):
     saved.update({(item["iteration"], item["candidate"]): item for item in evaluations})
     evaluations = [saved[key] for key in sorted(saved)]
     result = asdict(state["result"]) if state.get("result") is not None else None
-    if result is None and evaluations:
-        best = min((item["evaluation"] for item in evaluations), key=lambda item: item["mean_global_cost"])
+    valid_evaluations = [item["evaluation"] for item in evaluations
+                         if item["evaluation"].get("valid", True)
+                         and item["evaluation"].get("mean_global_cost") is not None]
+    if result is None and valid_evaluations:
+        best = min(valid_evaluations, key=lambda item: item["mean_global_cost"])
         result = {"best_weights": best["weights"], "best_mean_global_cost": best["mean_global_cost"],
                   "best_evaluation": best, "evaluations": []}
     if state.get("cleanup_uncertain"):
@@ -472,7 +492,7 @@ def _save_optimization_progress(state):
         status = "stopping" if state.get("stop_requested") else "in_progress"
     else:
         status = "finished"
-    checkpoint = {"format_version": 1, "configuration": state["configuration"], "settings": state["settings"],
+    checkpoint = {"format_version": 2, "configuration": state["configuration"], "settings": state["settings"],
                   "baseline_metrics": state["baseline_metrics"],
                   "baseline_seed_metrics": state.get("baseline_seed_metrics", {}),
                   "baseline_reference_values": state["baseline_reference_values"],
@@ -603,7 +623,7 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         state["costs"].extend([None] * max(0, global_candidate - len(state["costs"])))
         state["costs"][global_candidate - 1] = evaluation.mean_global_cost
         metrics_by_seed = evaluation.metrics_by_seed
-        if metrics_by_seed:
+        if metrics_by_seed and evaluation.valid:
             state["metrics"].append({
                 "Candidate": global_candidate,
                 "Makespan": _mean_metric(metrics_by_seed, "makespan"),
@@ -641,8 +661,8 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
         # candidate ist der Originalindex; angezeigt wird die Zahl fertiger Gewichtssätze.
         state["candidate"] = len(completed_candidates)
         state["phase"] = (
-            f"Suchrunde {iteration}: "
-            f"{len(completed_candidates)}/{total_candidates} Gewichtssätze geprüft"
+            f"Gewichtssatz {iteration}/{search_settings['iterations']}: "
+            f"{len(completed_candidates)}/{total_candidates} Bewertung abgeschlossen"
         )
 
         # Später fertige Vorgänger geben gepufferte Ergebnisse in Originalreihenfolge frei.
@@ -694,9 +714,9 @@ def _start_optimization(state, model_file, *, max_workers=None, persist_results=
                 seeds=search_settings["seeds"],
                 iterations=search_settings["iterations"],
                 initial_local_weight_step_fraction=search_settings["initial_weight_step"],
-                exploration_candidate_count=search_settings["exploration_candidates"],
                 restart_after_no_improvement=search_settings["restart_after_no_improvement"],
-                stop_after_no_improvement=search_settings["stop_after_no_improvement"],
+                max_restarts=search_settings["max_restarts"],
+                max_simulation_time=search_settings["max_simulation_time"],
                 search_seed=search_settings["search_seed"],
                 progress_callback=progress,
                 resume_state=resumed["resume_state"] if resumed else None,
@@ -873,7 +893,9 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
             "Status": status_labels.get(run.get("status"), "Unbekannt"),
             "Fortsetzen": availability,
             "Bester Suchkostenwert ↓": run.get("best_mean_global_cost"),
-            "Max. Suchrunden": run.get("iterations"),
+            "Verfahren": "(1+1)-ES" if run.get("configuration", {}).get("algorithm") == "one_plus_one_es" else "Gespeicherte Suche",
+            "Max. Bewertungen": (run.get("iterations")
+                                  if run.get("configuration", {}).get("algorithm") == "one_plus_one_es" else None),
             "Optimierungs-Seeds": ", ".join(map(str, run.get("seeds") or [])),
             "Worker": run.get("workers"),
             "Laufzeit (min)": elapsed / 60 if elapsed is not None else None,
@@ -887,7 +909,7 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
                  + "_" + str(st.session_state.get(revision_key, 0)))
     defaults = [index for index, run in enumerate(runs)
                 if run["report_file"] == st.session_state.get(view_key)]
-    formats = {"Bester Suchkostenwert ↓": "{:.4f}", "Max. Suchrunden": "{:.0f}", "Worker": "{:.0f}", "Laufzeit (min)": "{:.2f}"}
+    formats = {"Bester Suchkostenwert ↓": "{:.4f}", "Max. Bewertungen": "{:.0f}", "Worker": "{:.0f}", "Laufzeit (min)": "{:.2f}"}
     selection = st.dataframe(pd.DataFrame(rows).style.format(formats, na_rep="—"),
         hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=table_key,
         selection_default={"selection": {"rows": defaults}})
@@ -904,10 +926,10 @@ def _render_saved_optimization_results(model_file, *, project_root, global_weigh
     run = runs[index]
     st.session_state[view_key] = run["report_file"]
     if run.get("status") in ("in_progress", "failed", "partial", "paused", "interrupted"):
-        additional = st.number_input("Zusätzliche Suchrunden", min_value=0,
+        additional = st.number_input("Zusätzliche Kandidatenbewertungen", min_value=0,
             value=None if "optimization_extra_rounds_" + run["id"] in st.session_state else 0,
             key="optimization_extra_rounds_" + run["id"],
-            help="0 behält bei einem unterbrochenen Lauf das bisherige Rundenziel bei.", disabled=blocked)
+            help="0 behält bei einem unterbrochenen Lauf das bisherige Gesamtbudget bei. Ein positiver Wert fügt entsprechend viele Kandidatenbewertungen hinzu.", disabled=blocked)
         check = optimization_resume_status(run["report_file"], model_file, project_root=project_root,
                     global_weights=global_weights, additional_iterations=int(additional))
         resume = check["resume"]
@@ -1211,26 +1233,28 @@ def _streamlit_app():
     optimization_section = st.container(border=True)
     optimization_settings = default_optimization_settings()
     optimization_blocked = state["running"] or optimization_busy or training_busy or comparison_busy or visualization_busy
-    input_prefix = "optimization_input_" + hashlib.sha256(str(selected_model_path).encode("utf-8")).hexdigest()[:16] + "_"
+    input_prefix = "optimization_es_input_" + hashlib.sha256(str(selected_model_path).encode("utf-8")).hexdigest()[:16] + "_"
     def input_default(name, default):
         return None if input_prefix + name in st.session_state else default
     with optimization_section:
         st.header("1 · Heuristische Optimierung")
+        st.caption("(1+1)-Evolutionsstrategie: Ein neuer Gewichtssatz wird mit dem aktuellen Satz verglichen. "
+                   "Der insgesamt beste gültige Satz bleibt auch bei einem Neustart erhalten.")
         basic, search, randomness = st.tabs(["Grundeinstellungen", "Suchverfahren", "Seeds"])
         with basic:
             first, second = st.columns(2)
-            optimization_settings["iterations"] = first.number_input("Maximale Suchrunden", min_value=1, value=input_default("iterations", int(optimization_settings["iterations"])), key=input_prefix + "iterations", disabled=optimization_blocked)
+            optimization_settings["iterations"] = first.number_input("Maximale Kandidatenbewertungen", min_value=1, value=input_default("iterations", int(optimization_settings["iterations"])), help="Gesamtzahl geprüfter Gewichtssätze einschließlich Start und Neustarts. Jeder Satz benötigt einen Lauf je Optimierungs-Seed.", key=input_prefix + "iterations", disabled=optimization_blocked)
             optimization_settings["max_workers"] = second.number_input("Parallele CPU-Worker für die Gewichtssuche", min_value=1, max_value=MAX_WORKERS, value=input_default("workers", int(optimization_settings["max_workers"])), help="Die Obergrenze richtet sich nach der CPU-Anzahl dieses Rechners und technischen Grenzen des Prozesspools, nicht nach einer festen Projektvorgabe.", key=input_prefix + "workers", disabled=optimization_blocked)
-            st.caption("Jeder Gewichtssatz wird mit allen Optimierungs-Seeds simuliert. Mehr Runden und Seeds erhöhen die Rechenzeit.")
+            optimization_settings["max_simulation_time"] = first.number_input("Simulationszeitgrenze je Lauf (h)", min_value=0.000001, value=input_default("simulation_limit", float(optimization_settings["max_simulation_time"])), format="%.6f", help="Endliche Grenze in simulierten Fabrikstunden für Referenz- und Suchläufe. Ein unvollständiger Suchkandidat kann nicht gewinnen. Referenzläufe müssen vollständig enden.", key=input_prefix + "simulation_limit", disabled=optimization_blocked)
+            st.caption("Das Kandidatenbudget zählt auch verworfene Sätze. Referenzläufe kommen einmal zusätzlich hinzu.")
         with search:
             first, second = st.columns(2)
-            optimization_settings["initial_weight_step"] = first.number_input("Anfangsschrittweite", min_value=0.000001, max_value=1.0, value=input_default("step", float(optimization_settings["initial_weight_step"])), step=0.05, format="%.6f", help="Addierter oder abgezogener Betrag je lokalem Gewicht, kein Prozentsatz.", key=input_prefix + "step", disabled=optimization_blocked)
-            optimization_settings["exploration_candidates"] = second.number_input("Zufällige Gewichtssätze pro Runde", min_value=0, value=input_default("candidates", int(optimization_settings["exploration_candidates"])), key=input_prefix + "candidates", disabled=optimization_blocked)
-            optimization_settings["restart_after_no_improvement"] = first.number_input("Breiter suchen nach N erfolglosen Runden", min_value=1, value=input_default("restart", int(optimization_settings["restart_after_no_improvement"])), help="Setzt die Schrittweite zurück. Der bisher beste Gewichtssatz bleibt erhalten.", key=input_prefix + "restart", disabled=optimization_blocked)
-            optimization_settings["stop_after_no_improvement"] = second.number_input("Abbrechen nach N erfolglosen Runden", min_value=1, value=input_default("stop", int(optimization_settings["stop_after_no_improvement"])), help="Zählt seit der letzten Verbesserung; ein Neustart setzt diesen Zähler nicht zurück.", key=input_prefix + "stop", disabled=optimization_blocked)
+            optimization_settings["initial_weight_step"] = first.number_input("Anfangsstreuung σ", min_value=0.000001, max_value=1.0, value=input_default("step", float(optimization_settings["initial_weight_step"])), step=0.05, format="%.6f", help="Standardabweichung der normalverteilten Gewichtsänderungen, kein fester Betrag und kein Prozentsatz. Größere Werte erlauben weiter entfernte Varianten.", key=input_prefix + "step", disabled=optimization_blocked)
+            optimization_settings["restart_after_no_improvement"] = second.number_input("Neustart nach N erfolglosen Mutationen", min_value=1, value=input_default("restart", int(optimization_settings["restart_after_no_improvement"])), help="Danach beginnt eine neue lokale Suche von einem zufälligen Satz aus. Der globale Bestwert bleibt gespeichert.", key=input_prefix + "restart", disabled=optimization_blocked)
+            optimization_settings["max_restarts"] = first.number_input("Maximale Neustarts", min_value=0, value=input_default("max_restarts", int(optimization_settings["max_restarts"])), help="Zusätzliche Startpunkte neben dem ersten Satz. Ihre Bewertungen zählen zum selben Kandidatenbudget. 0 bedeutet keine Neustarts.", key=input_prefix + "max_restarts", disabled=optimization_blocked)
         with randomness:
             optimization_seed_text = st.text_input("Optimierungs-Seeds", value=input_default("seeds", ", ".join(map(str, optimization_settings["seeds"]))), help="Einzelwerte oder Bereiche, zum Beispiel 1, 2 oder 1-5. Keine zurückgehaltenen Test-Seeds verwenden.", key=input_prefix + "seeds", disabled=optimization_blocked)
-            optimization_settings["search_seed"] = st.number_input("Such-Seed für zufällige Gewichtssätze", min_value=0, max_value=2**32 - 1, value=input_default("search_seed", int(optimization_settings["search_seed"])), help="Bestimmt die Zufallsfolge der Gewichtssuche, nicht den Fabrikzufall.", key=input_prefix + "search_seed", disabled=optimization_blocked)
+            optimization_settings["search_seed"] = st.number_input("Such-Seed für Mutationen und Neustarts", min_value=0, max_value=2**32 - 1, value=input_default("search_seed", int(optimization_settings["search_seed"])), help="Bestimmt die Zufallsfolge der Gewichtssuche, nicht den Fabrikzufall.", key=input_prefix + "search_seed", disabled=optimization_blocked)
         start_optimization = st.button("Gewichtsoptimierung starten", key="optimization_start_" + selected_model_path.stem, type="primary", disabled=optimization_blocked)
     if start_optimization:
         try:
@@ -1255,18 +1279,14 @@ def _streamlit_app():
             if not status_message:
                 status_message = "Gewichtssätze werden geprüft …"
             st.info(status_message)
-            st.write(f"Suchrunde: {state['iteration']}")
-            candidate_number = state["candidate"]
-            total_candidates = state["total_candidates"]
-            if not total_candidates:
-                total_candidates = "?"
-            st.write(
-                f"Fertige Gewichtssätze: {candidate_number} / {total_candidates}"
-            )
-            if state["total_candidates"]:
-                st.progress(
-                    state["candidate"] / state["total_candidates"]
-                )
+            completed_count = len(state["costs"])
+            budget = state["settings"]["iterations"]
+            st.progress(min(1.0, completed_count / budget),
+                        text=f"{completed_count} von {budget} Gewichtssätzen bewertet")
+            search = state.get("search_state") or {}
+            if search:
+                st.caption(f"Aktuelle Streuung σ: {search['step']:.6f} · "
+                           f"Neustarts: {search['restart_count']} / {state['settings']['max_restarts']}")
             if state["costs"]:
                 # Emit charts directly at the same positions: st.empty() here would
                 # blank each chart before replacing it on every one-second refresh.
@@ -1279,10 +1299,13 @@ def _streamlit_app():
                     state["metrics"],
                     key="optimization_live_deviations",
                 )
-                st.caption(
-                    f"Letzter mittlerer Kostenwert: "
-                    f"{state['costs'][-1]:.2f}"
-                )
+                valid_costs = [value for value in state["costs"] if value is not None]
+                if valid_costs:
+                    st.caption(f"Bester mittlerer Kostenwert: {min(valid_costs):.4f}")
+                invalid_count = sum(not item["evaluation"].valid for item in state["candidate_evaluations"])
+                if invalid_count:
+                    st.caption(f"Nicht vollständig abgeschlossene Gewichtssätze: {invalid_count}. "
+                               "Für diese Sätze wird kein gültiger Kostenmittelwert angezeigt.")
             elif state["candidate"]:
                 st.caption(
                     "Fertige Ergebnisse werden in der Reihenfolge der Gewichtssätze angezeigt."

@@ -6,7 +6,7 @@ from typing import Iterable
 
 @dataclass(frozen=True)
 class GlobalSimulationMetrics:
-    """Global metrics of a fully completed simulation run."""
+    """Beobachtete Produktionskennzahlen; ``unfinished_jobs`` markiert Teilstände."""
 
     makespan: float
     total_tardiness: float

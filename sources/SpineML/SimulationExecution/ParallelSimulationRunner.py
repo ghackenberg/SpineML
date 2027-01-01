@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
+import math
 import multiprocessing
 import os
 from pathlib import Path
@@ -38,10 +39,24 @@ class SimulationCleanupError(RuntimeError):
 
 @dataclass(frozen=True)
 class SimulationRunRequest:
-    """Eine Policy-Erstellung und ein Seed für einen Simulationslauf."""
+    """Policy und Seed, optional mit endlicher Grenze und Teilkennzahlen."""
 
     policy_factory: Callable[[int], Policy]
     seed: int
+    max_simulation_time: float | None = None
+    allow_incomplete: bool = False
+
+    def __post_init__(self) -> None:
+        limit = self.max_simulation_time
+        if limit is not None and (
+            isinstance(limit, bool)
+            or not isinstance(limit, (int, float))
+            or not math.isfinite(limit)
+            or limit <= 0
+        ):
+            raise ValueError("max_simulation_time must be positive and finite, or None.")
+        if not isinstance(self.allow_incomplete, bool):
+            raise ValueError("allow_incomplete must be a bool.")
 
 
 @dataclass(frozen=True)
@@ -73,8 +88,18 @@ def _execute_simulation_request(request: SimulationRunRequest) -> SimulationRunR
         raise RuntimeError("Der Simulationsworker wurde noch nicht initialisiert.")
 
     started_at = time.perf_counter()
-    policy = request.policy_factory(request.seed)
-    metrics = _worker_runner.run_policy(policy, request.seed)
+    previous_till = _worker_runner.till
+    try:
+        if request.max_simulation_time is not None:
+            _worker_runner.till = request.max_simulation_time
+        policy = request.policy_factory(request.seed)
+        metrics = _worker_runner.run_policy(
+            policy, request.seed, allow_incomplete=request.allow_incomplete,
+        )
+    finally:
+        # Der prozesslokale Runner wird wiederverwendet; ein begrenzter
+        # Suchlauf darf spätere Legacy-/Baseline-Läufe nicht verändern.
+        _worker_runner.till = previous_till
 
     return SimulationRunResult(
         metrics=metrics,

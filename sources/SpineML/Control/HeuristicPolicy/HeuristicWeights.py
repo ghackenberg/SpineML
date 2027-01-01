@@ -15,9 +15,11 @@ DEFAULT_DEADLINE_DOWNGRADE_SCORE_MIN = DEFAULT_DEADLINE_REWORK_SCORE_MAX
 class HeuristicWeights:
     # Gewichte für die lokale Bewertung der Aktionen.
 
+    # Einzelterm-Gewichte kürzen sich im gewichteten Durchschnitt heraus.
+    # Die Suche behält diese drei Felder deshalb auf ihren Startwerten.
     complete_job_weight: float = 1.0
 
-    # Auch Warteaktionen bleiben als Bewertungsaspekt aktiv.
+    # Warteaktionen werden weiterhin bewertet; dieses Gewicht wird nicht gesucht.
     wait_action_weight: float = 0.1
 
     queue_priority_weight: float = 0.4
@@ -81,8 +83,8 @@ class HeuristicWeights:
     )
 
     def __post_init__(self) -> None:
-        # Alle lokalen weights sind normiert, damit kein Weight allein wegen
-        # seiner Größenordnung andere Teilbewertungen übersteuert.
+        # Zulässiger positiver Parameterbereich; die Gewichtssumme wird hier
+        # nicht auf 1 normiert. Das übernimmt auch nicht die Gewichtssuche.
         for weight_field in fields(self):
             value = float(getattr(self, weight_field.name))
             if not 0.0 < value <= 1.0:

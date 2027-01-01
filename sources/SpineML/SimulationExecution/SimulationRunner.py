@@ -31,8 +31,10 @@ class SimulationRunner:
         self.till = till
         self.last_run_statistics: dict[str, int | float | bool | None] | None = None
 
-    def run_policy(self, policy: Policy, seed: int) -> GlobalSimulationMetrics:
-        """Startet eine Simulation mit dieser Policy und diesem Seed."""
+    def run_policy(
+        self, policy: Policy, seed: int, *, allow_incomplete: bool = False,
+    ) -> GlobalSimulationMetrics:
+        """Startet einen Lauf; unfertige Kennzahlen sind nur explizit erlaubt."""
         # Vor dem Aufbau zurücksetzen, damit auch Fehler keine alten Werte zeigen.
         statistics = {
             "seed": seed,
@@ -45,6 +47,8 @@ class SimulationRunner:
         started = perf_counter()
         env = None
         try:
+            if not isinstance(allow_incomplete, bool):
+                raise ValueError("allow_incomplete must be a bool.")
             sim.yieldless(False)
 
             # Reproduzierbarer Simulations- und Qualitätszufall.
@@ -73,14 +77,15 @@ class SimulationRunner:
             )
             statistics["unfinished_jobs"] = metrics.unfinished_jobs
 
-            # Unfertige Läufe dürfen nicht als gültiges Optimierungsergebnis gelten.
-            if metrics.unfinished_jobs > 0:
+            # Nur ausdrücklich angeforderte Suchläufe dürfen unfertige,
+            # tatsächlich beobachtete Kennzahlen zur Bewertung zurückgeben.
+            if metrics.unfinished_jobs > 0 and not allow_incomplete:
                 raise RuntimeError(
                     "The simulation ended while "
                     f"{metrics.unfinished_jobs} job(s) were still unfinished."
                 )
 
-            statistics["completed"] = True
+            statistics["completed"] = metrics.unfinished_jobs == 0
             return metrics
         finally:
             # Bei Fehlern den letzten verfügbaren Zeitpunkt sichern, ohne die

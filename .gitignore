@@ -5,6 +5,7 @@ __pycache__/
 .training.lock
 rl_runs/
 /tests/
+/factory_configurations/
 .vscode/
 .idea/
 *.docx

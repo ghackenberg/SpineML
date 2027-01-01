@@ -32,16 +32,16 @@ def _example_order(example):
             order.append(int(part))
         else:
             order.append(part)
-    return order
+    return (example["path"].parent.name == "factory_configurations", order)
 
 
 def discover_examples(project_root=None) -> list[dict]:
     """Liest die Beschreibungen der Beispieldateien, ohne sie auszuführen."""
     root = Path(project_root or PROJECT_ROOT).resolve()
-    directory = root / "sources/simulationexamples"
+    directories = (root / "sources/simulationexamples", root / "factory_configurations")
     examples = []
 
-    for path in directory.glob("*.py"):
+    for path in (path for directory in directories for path in directory.glob("*.py")):
         if path.name.startswith("_"):
             continue
         try:

@@ -13,9 +13,10 @@ Die Salabim-Simulation führt die Fertigung aus, eine getrennte Policy trifft
 die Entscheidungen. Über dieselbe Schnittstelle lassen sich Zufallssteuerung,
 Heuristik und ein trainiertes neuronales Netz einsetzen und vergleichen.
 Die Heuristikoptimierung verbessert deren Entscheidungsgewichte, nicht die
-Geometrie oder Ausstattung der Fabrik. Die Oberfläche bietet drei eigenständige
-Beispiele: `example_1.py`, `example_2.py` und `example_5.py`. Sie verwenden
-denselben wiederverwendbaren Steuerungs- und Simulationsaufbau.
+Geometrie oder Ausstattung der Fabrik. Die Oberfläche bietet die Beispiele
+`example_1.py`, `example_2.py`, `example_5.py` und `example_6.py` sowie einen
+Konfigurator für eigene Fabriken. Alle verwenden denselben wiederverwendbaren
+Steuerungs- und Simulationsaufbau.
 
 Der RL-Trainingspfad verwendet **Monte Carlo mit Tianshou REINFORCE**.
 
@@ -38,6 +39,9 @@ Ein Fabrikwechsel allein startet kein Training.
   Gewichte für die ausgewählte Fabrik. Jeder Kandidat wird mit denselben
   Optimierungs-Seeds simuliert; vollständig abgeschlossene Läufe liefern
   seinen Kostenmittelwert. Gesucht werden niedrige globale Produktionskosten.
+- **Fabrik konfigurieren:** Layout, Maschinen, Produkte, Bearbeitungsschritte,
+  Werkzeuge, Aufträge und Puffer im Browser festlegen. Eine statische
+  3D-Vorschau zeigt den Aufbau, bevor eine Produktionssimulation gestartet wird.
 
 ## Inhalt
 
@@ -88,7 +92,8 @@ sources/
 ├── simulationexamples/
 │   ├── example_1.py
 │   ├── example_2.py
-│   └── example_5.py
+│   ├── example_5.py
+│   └── example_6.py
 └── SpineML/
     ├── Configuration/
     ├── Simulation/
@@ -126,7 +131,7 @@ sources/
 
 | Bereich                                                                                                 | Verantwortung                                                                                             |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [apps/web_app.py](sources/apps/web_app.py)                                                               | Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining, Steuerungsvergleich und 3D-Simulation. |
+| [apps/web_app.py](sources/apps/web_app.py)                                                               | Weboberfläche für Fabrikkonfiguration, Heuristikoptimierung, Netztraining, Steuerungsvergleich und 3D-Simulation. |
 | [tools](sources/tools)                                                                                   | Die beiden normalen Startprogramme: Weboberfläche und Simulation mit Visualisierung.                     |
 | [apps/_internal](sources/apps/_internal)                                                                 | Interne Helfer für Websitzung, Optimierung, Netztraining und Vergleich.                                  |
 | [Configuration](sources/SpineML/Configuration)                                                           | Fabrik, Produkte, Operationen, Werkzeuge und Aufträge beschreiben.                                       |
@@ -202,18 +207,19 @@ einer eigenen Fabrikdatei angeben. Hier wird kein Netz trainiert.
 ```
 
 Der Starter öffnet die gemeinsame Oberfläche unter `http://127.0.0.1:8501`.
-Im Browser zuerst die Fabrik auswählen. Die Oberfläche startet auf Buchseite 1
-und verteilt die bestehenden Bereiche auf vier Seiten:
+Im Browser zuerst eine vorhandene Fabrik auswählen oder eine eigene
+konfigurieren. Die Oberfläche startet auf Buchseite 1 und hat fünf Seiten:
 
-- **Seite 1:** **„1 · Heuristische Optimierung“** und **„2 · Optimierungsergebnisse“**.
-- **Seite 2:** **„3 · Passendes neuronales Netz“** und **„4 · Trainingsergebnisse“**.
-- **Seite 3:** **„5 · Steuerungsvergleich“** einschließlich gespeicherter Berichte.
-- **Seite 4:** **„6 · Simulation mit Visualisierung“** zum Beobachten einer ausgewählten Steuerung.
+- **Seite 1:** Fabrikauswahl und Konfigurator mit statischer 3D-Vorschau.
+- **Seite 2:** **„2 · Heuristische Optimierung“** und **„Optimierungsergebnisse“**.
+- **Seite 3:** **„3 · Passendes neuronales Netz“** und **„Trainingsergebnisse“**.
+- **Seite 4:** **„4 · Steuerungsvergleich“** einschließlich gespeicherter Berichte.
+- **Seite 5:** **„5 · Simulation mit Visualisierung“** zum Beobachten einer ausgewählten Steuerung.
 
 Unten wechseln die Zurück-/Weiter-Pfeile die Seite; ein Zähler zeigt die aktuelle
-Seite. Von Seite 4 führt Weiter wieder zu Seite 1. Fabrikauswahl, Einleitung und
+Seite. Von Seite 5 führt Weiter wieder zu Seite 1. Fabrikauswahl, Konfigurator und
 Gesamtübersicht stehen nur auf Seite 1. Die ausgewählte Fabrik gilt auf allen
-vier Seiten. Eingaben und laufende Rechenaufträge bleiben beim
+fünf Seiten. Eingaben und laufende Rechenaufträge bleiben beim
 Seitenwechsel erhalten; das Blättern startet keinen Auftrag.
 
 **Laufende Berechnungen stoppen:** Oben erscheint beim aktiven Auftrag ein roter
@@ -251,9 +257,11 @@ Parallelität der Gewichtssuche. Die Zusammenhänge stehen unter
 
 ## Fabrikkonfiguration
 
-Dieser Abschnitt beschreibt die eigenen Erweiterungen gegenüber dem
-Professorenstand `origin/main`. Die Konfigurationsklassen liegen unter
-[sources/SpineML/Configuration](sources/SpineML/Configuration).
+Die Konfigurationsklassen unter
+[sources/SpineML/Configuration](sources/SpineML/Configuration) beschreiben
+Layout, Maschinen, Produkte, Bearbeitungen, Werkzeuge und Aufträge. Die
+[Fabrikkonfiguration im Browser](#seite-1-fabrik-auswählen-oder-konfigurieren)
+erstellt daraus eine eigene Fabrikdatei; vorhandene Beispiele bleiben unverändert.
 
 ### `Layout.py`
 
@@ -2971,7 +2979,7 @@ Bevor ein Netz lernen kann, muss feststehen, wie es eine Aktion an die
 Simulation übergibt und welche Daten es für diese Auswahl erhält.
 Die folgenden `step()`-Beispiele beschreiben den Trainingspfad.
 Wie ein fertiges Netz ohne diesen Trainingsablauf in der Weboberfläche eingesetzt wird,
-steht unter [Seite 4: Eine Steuerung in der Fabrik beobachten](#seite-4-eine-steuerung-in-der-fabrik-beobachten).
+steht unter [Seite 5: Eine Steuerung in der Fabrik beobachten](#seite-5-eine-steuerung-in-der-fabrik-beobachten).
 
 #### Von der Aktionsanfrage zur ausgeführten Aktion
 
@@ -4180,7 +4188,7 @@ Die folgenden Seed-Werte sind die **Vorgaben des Trainingsformulars**, keine fes
    **Die Prüfung macht das Netz nicht besser – sie zeigt uns, ob das bisherige
    Lernen etwas gebracht hat.**
 
-   Dafür werden echte Salabim-Prüfläufe mit einem eingefrorenen Netzstand ausgeführt. Die Ergebnisse werden gespeichert und nach Auswahl des Trainings per Häkchen unter **„4 · Trainingsergebnisse“** dargestellt: als Kostenkurven je Entwicklungs-Seed und als Tabelle einschließlich Zeitlimit-Abbrüchen. Die dargestellten Kurven verwenden die deterministische Auswahl; zusätzlich werden stochastische Prüfberichte gespeichert.
+   Dafür werden echte Salabim-Prüfläufe mit einem eingefrorenen Netzstand ausgeführt. Die Ergebnisse werden gespeichert und nach Auswahl des Trainings per Häkchen unter **„Trainingsergebnisse“** dargestellt: als Kostenkurven je Entwicklungs-Seed und als Tabelle einschließlich Zeitlimit-Abbrüchen. Die dargestellten Kurven verwenden die deterministische Auswahl; zusätzlich werden stochastische Prüfberichte gespeichert.
 
    Aus diesen Prüfungen wird **nicht gelernt**. Sie ändern weder automatisch die Lernrate noch die Netzgewichte und wählen auch nicht automatisch den besten Zwischenstand aus. Danach lernt das Netz mit den Trainings-Seeds weiter, bis das eingestellte Episodenziel erreicht ist. Das Prüfintervall ist einstellbar; geprüft wird an der nächsten vollständigen Lernphase und am Trainingsende.
 
@@ -4769,18 +4777,22 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
 ### 5. Ablauf in der Weboberfläche
 
-Die Weboberfläche hat vier Seiten. Dieser Abschnitt beschreibt für jede Seite die Bedienung, die einstellbaren Parameter und die angezeigten Ergebnisse. Die Übersicht der gespeicherten Dateien steht danach getrennt als Nachschlageteil.
+Die Weboberfläche hat fünf Seiten: Fabrik festlegen, Heuristik optimieren,
+Netz trainieren, Steuerungen vergleichen und einen Lauf beobachten. Die
+ausgewählte Fabrik bleibt beim Blättern erhalten. Gespeicherte Dateien werden
+anschließend als Nachschlageteil erklärt.
 
 1. Die Weboberfläche mit dem Befehl aus [Installation und Start](#optimierung-mit-webinterface) starten.
-2. **Auf Seite 1 die Fabrik auswählen**, zum Beispiel Example 5. Diese Auswahl gilt auch auf den Seiten 2 bis 4.
-3. Mit den Pfeilen am Seitenende blättern. Von Seite 4 führt der Weiter-Pfeil wieder zu Seite 1. Der Seitenwechsel startet oder beendet keine Berechnung.
+2. **Auf Seite 1 eine Fabrik auswählen oder konfigurieren**, zum Beispiel Example 5. Die übernommene Auswahl gilt auch auf den Seiten 2 bis 5.
+3. Mit den Pfeilen am Seitenende blättern. Von Seite 5 führt der Weiter-Pfeil wieder zu Seite 1. Der Seitenwechsel startet oder beendet keine Berechnung.
 
 | Seite | Aufgabe | Ergebnis |
 | --- | --- | --- |
-| [1 · Heuristikoptimierung](#seite-1-heuristik-optimieren-und-ergebnisse-ansehen) | Heuristikgewichte für die ausgewählte Fabrik suchen. | Gespeicherter bester Gewichtssatz und Suchbericht. |
-| [2 · Neuronale Netze](#seite-2-netz-trainieren-und-trainingsverlauf-ansehen) | Ein neues Netz trainieren oder ein unterbrochenes Training fortsetzen. | Eigenes gespeichertes Modell, Lernkurven und Entwicklungsprüfungen. |
-| [3 · Steuerungsvergleich](#seite-3-steuerungen-vergleichen) | Mehrere ausgewählte Steuerungen auf denselben Testfällen vergleichen. | Kosten und Produktionskennzahlen je Steuerung und Seed. |
-| [4 · Simulation mit Visualisierung](#seite-4-eine-steuerung-in-der-fabrik-beobachten) | Einen einzelnen Lauf mit einer ausgewählten Steuerung im Browser beobachten. | 3D-Fabrikansicht und Kennzahlen dieses einen Laufs. |
+| [1 · Fabrikkonfiguration](#seite-1-fabrik-auswählen-oder-konfigurieren) | Eine vorhandene Fabrik wählen oder eine eigene erstellen und prüfen. | Ausgewählte Fabrikdatei und statische 3D-Vorschau. |
+| [2 · Heuristikoptimierung](#seite-2-heuristik-optimieren-und-ergebnisse-ansehen) | Heuristikgewichte für die ausgewählte Fabrik suchen. | Gespeicherter bester Gewichtssatz und Suchbericht. |
+| [3 · Neuronale Netze](#seite-3-netz-trainieren-und-trainingsverlauf-ansehen) | Ein neues Netz trainieren oder ein unterbrochenes Training fortsetzen. | Eigenes gespeichertes Modell, Lernkurven und Entwicklungsprüfungen. |
+| [4 · Steuerungsvergleich](#seite-4-steuerungen-vergleichen) | Mehrere ausgewählte Steuerungen auf denselben Testfällen vergleichen. | Kosten und Produktionskennzahlen je Steuerung und Seed. |
+| [5 · Simulation mit Visualisierung](#seite-5-eine-steuerung-in-der-fabrik-beobachten) | Einen einzelnen Lauf mit einer ausgewählten Steuerung im Browser beobachten. | 3D-Fabrikansicht und Kennzahlen dieses einen Laufs. |
 
 **Es handelt sich nicht um eine automatisch ablaufende Kette.** Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden. Fertige passende Ergebnisse können direkt wiederverwendet werden. Die Visualisierung mit Zufallssteuerung oder Standardheuristik benötigt weder eine abgeschlossene Optimierung noch ein trainiertes Netz.
 
@@ -4801,7 +4813,71 @@ Fabrikauswahl, Einstellungen und Ergebnisse stehen in klar umrahmten Bereichen. 
 - **Ergebnisse bleiben gespeichert.** Nach einem erneuten Webstart stehen die gespeicherten Läufe der ausgewählten Fabrik wieder in den Ergebnistabellen. Ein Häkchen zeigt die zugehörigen Daten; das Entfernen des Häkchens blendet sie nur aus und löscht keine Dateien.
 - **Das Schließen der verwalteten Websitzung beendet laufende Berechnungen.** Nach dem Schließen des letzten zugehörigen Browser-Tabs stoppt der Webstarter nach etwa acht Sekunden den Server und seine Aufträge. Auch `Strg+C` im Starter-Terminal beendet die Sitzung. Vollständig gespeicherte Ergebnisse und Sicherungen bleiben erhalten.
 
-#### Seite 1: Heuristik optimieren und Ergebnisse ansehen
+#### Seite 1: Fabrik auswählen oder konfigurieren
+
+**Ziel:** Die Fabrik festlegen, für die anschließend optimiert, trainiert und
+verglichen wird. Ein vorhandenes Beispiel kann unverändert verwendet oder
+als Ausgangspunkt für eine eigene Konfiguration übernommen werden.
+
+##### Aufbau und Produktionsdaten festlegen
+
+Eine Startkonfiguration liefert zusammenpassende Vorgaben. Danach lassen sich
+die einzelnen Bereiche bearbeiten:
+
+| Bereich | Was wird festgelegt? |
+| --- | --- |
+| Korridore | Anzahl und Bezeichnungen der Seitenkorridore sowie deren Puffer. |
+| Maschinen | Zuordnung zu Korridor und linker oder rechter Seite, Maschinentyp, erlaubte Werkzeuge, Defektwahrscheinlichkeit und Ein-/Ausgangspuffer. |
+| Produkte | Rohteile, Zwischenprodukte und Endprodukte mit Abmessungen und Gewicht. Ein Bearbeitungsschritt wandelt ein Eingangsprodukt in ein Ausgangsprodukt um. |
+| Bearbeitungen | Eingangsprodukt, Ausgangsprodukt, geeigneter Maschinentyp, benötigtes Werkzeug, Bearbeitungsdauer und Werkzeugverbrauch. |
+| Werkzeuge | Werkzeugtypen, Montage-/Demontagezeit und Standzeit-Einheiten. Der Verbrauch einer Bearbeitung wird von diesen Einheiten abgezogen. |
+| Aufträge | Gewünschtes Endprodukt, Stückzahl, Freigabezeitpunkt und Deadline. Die Stückzahl bestimmt die Zahl der Jobs. Die benötigten Rohteile ergeben sich aus den Herstellungswegen. |
+| Puffer | Getrennte Eingang-/Ausgangskapazitäten der Maschinen; Kapazitäten und Ein-/Auslagerzeiten der Layout- und Korridorlager. Eine Kapazität gilt je zugehörigem Lager und beschreibt die Zahl der gleichzeitig aufnehmbaren Jobs. |
+
+Bei der Freigabe wird das Startprodukt der ersten ermittelten Herstellungsroute
+verwendet. Alternative Bearbeitungen und Maschinen werden ab diesem Zustand angeboten.
+
+**Die Roboterzahl ergibt sich aus dem Aufbau:** Es gibt einen Hauptroboter
+und je einen Korridorroboter für jeden mit Maschinen belegten Korridorarm.
+Sie wird nicht unabhängig von den Korridoren eingestellt.
+
+```text
+2 Korridore, jeweils links und rechts Maschinen
+→ 1 Hauptroboter + 4 Korridorroboter = 5 Roboter
+
+Ein Arm ohne Maschinen
+→ für diesen Arm kein Korridorroboter in der Vorschau
+```
+
+##### Vorschau, Prüfung und Übernahme
+
+1. **Konfiguration bearbeiten:** Die Eingaben beschreiben den Entwurf; sie
+   verändern weder die ausgewählte Fabrikdatei noch gespeicherte Ergebnisse.
+2. **3D-Vorschau ansehen:** Die vorhandene Three.js-Komponente zeigt den
+   konfigurierten Aufbau mit Maschinen, Puffern und Robotern in Ruheposition.
+   Dafür läuft **keine Produktionssimulation**. Es entstehen keine Kosten,
+   Produktionskennzahlen oder trainierten Modelle.
+3. **Konfiguration prüfen:** Namen und Verweise müssen eindeutig und gültig
+   sein. Kapazitäten, Bearbeitungszeiten und Werkzeuglebensdauern müssen positiv,
+   Wahrscheinlichkeiten zwischen `0` und `1` und Zahlen endlich sein. Für die
+   bestellten Produkte muss ein vollständiger Herstellungsweg vom Rohteil über
+   passende Maschinen und Werkzeuge zum Endprodukt bestehen. Unzulässige
+   Angaben werden vor dem Speichern gemeldet.
+4. **„Fabrik speichern und verwenden“:** Eine gültige eigene Konfiguration
+   wird als neue Datei unter `factory_configurations/` gespeichert. Erst die
+   übernommene Datei ist die Grundlage für die folgenden Seiten.
+
+**Vorhandene Fabriken werden nicht überschrieben.** Der Dateiname einer eigenen
+Konfiguration enthält einen Inhaltsfingerabdruck. Ein geänderter Inhalt erhält
+eine neue Datei; derselbe bereits gespeicherte Inhalt verwendet dieselbe Datei.
+Netze, Heuristikgewichte und Ergebnisse bleiben ihrer jeweiligen Fabrik zugeordnet.
+
+Die Prüfung bestätigt einen strukturell möglichen Produktionsweg, nicht einen
+optimalen oder garantiert störungsfreien Ablauf. Das tatsächliche Verhalten
+wird anschließend simuliert. Die Vorschau lässt sich drehen und zoomen; sie
+ist kein frei verschiebbarer CAD-Editor.
+
+#### Seite 2: Heuristik optimieren und Ergebnisse ansehen
 
 **Zweck:** Einen lokalen Heuristikgewichtssatz mit möglichst niedrigen mittleren
 globalen Kosten finden. Die Suche verändert die Steuerungsgewichte, nicht
@@ -4836,7 +4912,7 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 **3. Ergebnisse ansehen**
 
 - Nach **„Gewichtsoptimierung starten“** erscheint unter
-  **„2 · Optimierungsergebnisse“** eine Zeile für den neuen Suchlauf.
+  **„Optimierungsergebnisse“** eine Zeile für den neuen Suchlauf.
   Ohne gespeicherten Suchlauf bleibt die Tabelle leer.
 - Das Häkchen zeigt gespeicherte Kostenkurven und Kennzahlen; es startet
   keine neue Suche. Entfernen blendet nur die Anzeige aus.
@@ -4931,9 +5007,9 @@ erklärt der [Suchablauf](#gesamter-optimierungsablauf).
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>
 <a id="ein-neues-netz-trainieren"></a>
 
-#### Seite 2: Netz trainieren und Trainingsverlauf ansehen
+#### Seite 3: Netz trainieren und Trainingsverlauf ansehen
 
-**Zweck:** Ein neuronales Netz für die ausgewählte Fabrik trainieren und seinen Lernfortschritt beurteilen. Unter **„3 · Passendes neuronales Netz“** wird angezeigt, ob schon ein fertiges passendes Netz vorhanden ist. Es kann auf Seite 3 oder 4 ohne erneutes Training verwendet werden. Trotzdem bleibt das Training eines weiteren neuen Netzes möglich.
+**Zweck:** Ein neuronales Netz für die ausgewählte Fabrik trainieren und seinen Lernfortschritt beurteilen. Unter **„3 · Passendes neuronales Netz“** wird angezeigt, ob schon ein fertiges passendes Netz vorhanden ist. Es kann auf Seite 4 oder 5 ohne erneutes Training verwendet werden. Trotzdem bleibt das Training eines weiteren neuen Netzes möglich.
 
 **Voraussetzung für Training und Netzanwendung:** eine NVIDIA-GPU mit funktionierendem CUDA. Die Fabriksimulationen laufen auf der CPU, das Netz auf der GPU. Es gibt keinen automatischen Wechsel des Netzes auf die CPU.
 
@@ -4943,7 +5019,7 @@ erklärt der [Suchablauf](#gesamter-optimierungsablauf).
 2. **Training starten:** Der Knopf **„Neues Netz trainieren“** prüft und speichert die Einstellungen und startet den Auftrag im Hintergrund. Ein zusätzliches Konsolenfenster wird nicht geöffnet.
 3. **Vorbereitung abwarten:** Zuerst läuft die Standardheuristik mit den eingestellten Referenz-Seeds. Daraus werden die festen Zeitreferenzen für die Kostenberechnung und die Simulationszeitgrenze bestimmt. **Dabei lernt das Netz noch nicht; der Zähler gesicherter Trainingsepisoden steht zunächst auf `0`.**
 4. **Netz trainieren:** Anschließend laufen die Trainingsepisoden. Das Netz lernt aus den abgeschlossenen Episoden; vollständige Lernstände werden als Trainingssicherungen gespeichert.
-5. **Verlauf ansehen:** Unter **„4 · Trainingsergebnisse“** zeigt das Häkchen des Trainings Fortschritt, Laufzeit, Protokoll und Ergebnisse. Die Anzeige aktualisiert sich automatisch. Lernkurven erscheinen nach der ersten gesicherten Lernphase; Ergebnisse der Entwicklungsprüfungen nach deren Abschluss.
+5. **Verlauf ansehen:** Unter **„Trainingsergebnisse“** zeigt das Häkchen des Trainings Fortschritt, Laufzeit, Protokoll und Ergebnisse. Die Anzeige aktualisiert sich automatisch. Lernkurven erscheinen nach der ersten gesicherten Lernphase; Ergebnisse der Entwicklungsprüfungen nach deren Abschluss.
 
 Jedes bewusst neu gestartete Training erhält einen eigenen Modellordner. Bereits vorhandene Modelle werden nicht überschrieben. Stoppen und Fortsetzen aktualisieren dagegen denselben Auftrag und dieselbe Tabellenzeile.
 
@@ -4998,7 +5074,7 @@ Gesichert werden die Netzgewichte und die weiteren zum Fortsetzen benötigten Zu
 | Zuschlag für den unfertigen Jobanteil | `20` | Multipliziert den Anteil der am Episodenende unfertigen Jobs und addiert das Ergebnis zu den Trainingskosten. Beispiel: 10 von 20 Jobs sind unfertig → `20 × (10 / 20) = 10` zusätzliche Kostenpunkte. Bei vollständig beendeten Jobs ist dieser Zuschlag `0`. |
 | Zuschlag bei Simulationszeitlimit | `30` | Addiert den eingestellten Betrag einmal zu den Trainingskosten, wenn die Episode wegen ihrer Simulationszeitgrenze endet. Bei `30` sind dies 30 Kostenpunkte. Der Zuschlag für unfertige Jobs kommt gegebenenfalls noch dazu. Bei einem regulären Ende ohne Zeitlimit wird dieser zusätzliche Betrag nicht berechnet. |
 
-Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 3 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
+Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 4 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
 
 **Register „Seeds“**
 
@@ -5014,7 +5090,7 @@ Die vier **Simulations-Seed-Gruppen** müssen nichtleer, intern ohne Dopplungen 
 
 ##### Trainingsergebnisse ansehen
 
-Unter **„4 · Trainingsergebnisse“** enthält die Tabelle eine Zeile je Training. Sie zeigt **„Abgeschlossen“** oder **„Zwischenstand“**, gesicherte Episoden im Verhältnis zum Ziel, den Prozesszustand und die reale Laufzeit. **„Abgeschlossen“** bedeutet: Das Episodenziel wurde vollständig gelernt und der Webauftrag erfolgreich beendet. Die Episodenzahl allein genügt nicht.
+Unter **„Trainingsergebnisse“** enthält die Tabelle eine Zeile je Training. Sie zeigt **„Abgeschlossen“** oder **„Zwischenstand“**, gesicherte Episoden im Verhältnis zum Ziel, den Prozesszustand und die reale Laufzeit. **„Abgeschlossen“** bedeutet: Das Episodenziel wurde vollständig gelernt und der Webauftrag erfolgreich beendet. Die Episodenzahl allein genügt nicht.
 
 Das Häkchen einer Zeile zeigt die zugehörigen Graphen und Prüfberichte:
 
@@ -5052,7 +5128,7 @@ Abgeschlossene Trainings zeigen keinen Fortsetzen-Knopf. Bei einer inkompatiblen
 <a id="auf-getrennten-test-seeds-vergleichen"></a>
 <a id="steuerungen-auf-getrennten-testfällen-vergleichen"></a>
 
-#### Seite 3: Steuerungen vergleichen
+#### Seite 4: Steuerungen vergleichen
 
 **Ziel:** Ausgewählte fertige Steuerungen auf derselben Fabrik vergleichen. Dabei wird nichts trainiert oder optimiert.
 
@@ -5142,7 +5218,7 @@ Jeder Simulations-Seed zählt bei der Mittelung gleich viel. Berichte sind nur b
 
 <a id="eine-steuerung-in-der-3d-simulation-beobachten"></a>
 
-#### Seite 4: Eine Steuerung in der Fabrik beobachten
+#### Seite 5: Eine Steuerung in der Fabrik beobachten
 
 **Ziel:** Einen einzelnen Fabriklauf im Browser beobachten. Ein abgeschlossener Steuerungsvergleich ist dafür nicht nötig.
 
@@ -5193,6 +5269,7 @@ Three.js `0.188.0` ist mit [MIT-Lizenz](sources/apps/_internal/visualization/ass
 
 ```text
 sources/simulationexamples/example_5.py        → Fabriklayout und Aufträge
+factory_configurations/<Name>__<Inhalt>.py     → Eigene gespeicherte Fabrikkonfiguration
 trained_models/monte-carlo/<Modell>/           → Netz, Sicherungen und Lernprotokolle
 rl_runs/training_jobs/<Modell>/               → Startplan, Auftragsstatus und technische Protokolle
 rl_runs/optimization/<Suchlauf>/              → Gewichte, Suchsicherung und Suchbericht

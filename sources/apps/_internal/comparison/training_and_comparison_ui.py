@@ -557,7 +557,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
     @st.fragment(run_every=5)
     def training_results():
         with st.container(border=True):
-            st.header("4 · Trainingsergebnisse")
+            st.header("Trainingsergebnisse")
             try:
                 current_jobs = training_controller.training_jobs(project_root=root)
                 current_models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
@@ -1255,7 +1255,7 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
     @st.fragment(run_every=5)
     def results():
         with st.container(border=True):
-            st.header("5 · Steuerungsvergleich")
+            st.header("4 · Steuerungsvergleich")
             selection = None
             if model_file is not None:
                 try:

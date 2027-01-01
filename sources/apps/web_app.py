@@ -1022,6 +1022,12 @@ def _streamlit_app():
         st.warning(f"Der Status eines laufenden Auftrags ist nicht geklärt: {error}")
     examples = factory_catalog.discover_examples(project_root=root)
     if not examples:
+        @st.fragment(run_every=5)
+        def wait_for_examples():
+            if factory_catalog.discover_examples(project_root=root):
+                st.rerun()
+
+        wait_for_examples()
         st.error("Keine unterstützte Beispiel-Fabrikkonfiguration gefunden.")
         return
     example_by_path = {}
@@ -1093,6 +1099,8 @@ def _streamlit_app():
 
     @st.fragment(run_every=5)
     def workflow_status():
+        if page == 1 and factory_catalog.discover_examples(project_root=root) != examples:
+            st.rerun()
         try:
             nets = factory_catalog.list_trained_models(selected_model_path, project_root=root, global_weights=global_weights)
             saved_weights, _ = factory_catalog.reuse_saved_weights(selected_model_path, project_root=root, global_weights=global_weights)

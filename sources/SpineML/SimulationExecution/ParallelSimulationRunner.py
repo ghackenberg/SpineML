@@ -70,12 +70,29 @@ class SimulationRunResult:
 
 # Jeder Prozess verwendet seinen eigenen Runner.
 _worker_runner: SimulationRunner | None = None
+_worker_stop = None
+
+
+class _InterruptiblePolicy(Policy):
+    """Check the pool's cancellation signal before each simulation decision."""
+
+    def __init__(self, policy, stop):
+        self.policy = policy
+        self.stop = stop
+
+    def make_decision(self, observation):
+        if self.stop.is_set():
+            raise SimulationStoppedError("Simulation angehalten.")
+        return self.policy.make_decision(observation)
 
 
 # Lädt einmal pro Worker-Prozess Layout und Szenario
 # und erstellt dessen eigenen Runner.
-def _initialize_simulation_worker(model_file: str) -> None:
-    global _worker_runner
+def _initialize_simulation_worker(model_file: str, stop=None) -> None:
+    global _worker_runner, _worker_stop
+    _worker_stop = stop
+    if stop is not None and stop.is_set():
+        return
 
     layout, scenario = load_layout_and_scenario(model_file)
     _worker_runner = SimulationRunner(layout, scenario)
@@ -84,6 +101,8 @@ def _initialize_simulation_worker(model_file: str) -> None:
 # Erstellt die Policy und führt einen Simulationslauf mit dem Runner dieses Workers aus.
 # Gibt Produktionskennzahlen, Laufzeit und die PID des Worker-Prozesses zurück.
 def _execute_simulation_request(request: SimulationRunRequest) -> SimulationRunResult:
+    if _worker_stop is not None and _worker_stop.is_set():
+        raise SimulationStoppedError("Simulation vor dem Start angehalten.")
     if _worker_runner is None:
         raise RuntimeError("Der Simulationsworker wurde noch nicht initialisiert.")
 
@@ -93,6 +112,8 @@ def _execute_simulation_request(request: SimulationRunRequest) -> SimulationRunR
         if request.max_simulation_time is not None:
             _worker_runner.till = request.max_simulation_time
         policy = request.policy_factory(request.seed)
+        if _worker_stop is not None:
+            policy = _InterruptiblePolicy(policy, _worker_stop)
         metrics = _worker_runner.run_policy(
             policy, request.seed, allow_incomplete=request.allow_incomplete,
         )
@@ -122,12 +143,18 @@ def _terminate_owned_pool_workers(workers, deadline, failures) -> None:
                         text=True, errors="replace", check=False,
                         timeout=max(0.001, deadline - time.monotonic()),
                     )
+                    # Zwischen is_alive und taskkill kann der Worker regulär enden.
+                    # Den Prozesshandle prüfen, unabhängig vom Windows-Sprachpaket.
+                    if result.returncode == 128:
+                        worker.join(timeout=max(0.0, min(0.25, deadline - time.monotonic())))
+                        if not worker.is_alive() and worker.exitcode == 0:
+                            continue
                     if result.returncode != 0:
                         failures.append(f"Worker {worker.pid}: taskkill {result.returncode}: "
                                         f"{result.stdout or ''} {result.stderr or ''}".strip())
                 except (OSError, subprocess.SubprocessError) as error:
                     failures.append(f"Worker {worker.pid}: Baumterminierung fehlgeschlagen: {error}")
-            elif _IS_WINDOWS and not alive:
+            elif _IS_WINDOWS and not alive and worker.exitcode != 0:
                 # Nach einem unerwartet verstorbenen Launcher ist eine
                 # nachträgliche PID-Suche weder sicher noch ausreichend.
                 failures.append(f"Worker {worker.pid} war vor der Baumterminierung bereits beendet")
@@ -167,6 +194,8 @@ class ParallelSimulationRunner:
         self._executor: ProcessPoolExecutor | None = None
         self._closed = False
         self._stop_event = threading.Event()
+        self._worker_stop = None
+        self._submitted = set()
         self._cleanup_complete = True
         self._cleanup_error: SimulationCleanupError | None = None
 
@@ -215,6 +244,28 @@ class ParallelSimulationRunner:
             workers = tuple(processes.values())
         manager = getattr(executor, "_executor_manager_thread", None)
         deadline = time.monotonic() + _STOP_CLEANUP_SECONDS
+
+        # Abbruch an der nächsten Entscheidung. Den normalen Poolabschluss
+        # verwenden, sobald alle laufenden Aufträge ihre Antwort gesendet haben.
+        if self._worker_stop is not None:
+            self._worker_stop.set()
+            for future in self._submitted:
+                future.cancel()
+            pending = [future for future in self._submitted if not future.done()]
+            if pending:
+                wait(pending, timeout=_STOP_CLEANUP_SECONDS / 2)
+            if (not failures and all(f.done() for f in self._submitted)
+                    and not getattr(executor, "_broken", False)):
+                executor.shutdown(wait=False, cancel_futures=True)
+                if manager is not None:
+                    manager.join(timeout=max(0.0, deadline - time.monotonic()))
+                if ((manager is None or not manager.is_alive())
+                        and all(not w.is_alive() and w.exitcode == 0 for w in workers)):
+                    self._executor = None
+                    self._submitted.clear()
+                    self._cleanup_complete = True
+                    return
+                failures.append("Reguläres Ende der Simulationsworker nicht bestätigt")
 
         # Der Broken-Pool-Manager würde nach dem ersten toten Worker die
         # übrigen Launcher direkt terminieren. Seine eigene Shutdown-Sperre
@@ -315,11 +366,12 @@ class ParallelSimulationRunner:
             if self._stop_event.is_set():
                 stop()
             if self._executor is None:
+                self._worker_stop = multiprocessing.get_context("spawn").Event()
                 self._executor = ProcessPoolExecutor(
                     max_workers=self.max_workers,
                     mp_context=multiprocessing.get_context("spawn"),
                     initializer=_initialize_simulation_worker,
-                    initargs=(str(self.model_path),),
+                    initargs=(str(self.model_path), self._worker_stop),
                 )
                 self._cleanup_complete = False
             # Übergibt jeden Simulationsauftrag an den Pool.
@@ -330,6 +382,7 @@ class ParallelSimulationRunner:
                 # der Future macht das Ergebnis nach Abschluss abrufbar.
                 future = self._executor.submit(_execute_simulation_request, request)
                 futures[future] = index
+                self._submitted.add(future)
 
             # Nicht unbegrenzt in as_completed() warten: Eine UI-Pause wird
             # auch dann bemerkt, wenn kein einziger Seed zeitnah fertig wird.
@@ -356,6 +409,7 @@ class ParallelSimulationRunner:
         ordered_results = []
         for index in range(len(batch)):
             ordered_results.append(results[index])
+        self._submitted.clear()
         return tuple(ordered_results)
 
     def close(self) -> None:

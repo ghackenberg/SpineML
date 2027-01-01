@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 .training.lock
 rl_runs/
+/tests/
 .vscode/
 .idea/
 *.docx

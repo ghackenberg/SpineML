@@ -231,8 +231,9 @@ ein erneuter Start nötig.
 
 Heuristikoptimierung
 und Netztraining können in beliebiger Reihenfolge, aber nicht gleichzeitig gestartet werden.
-Ein passendes fertiges Netz oder passende gespeicherte Heuristikgewichte
-stehen für die Auswahl im Steuerungsvergleich bereit. Dort können mehrere
+Ein passendes fertiges Netz oder nach einer Gewichtssuche gespeicherte
+Heuristikgewichte können im Steuerungsvergleich ausgewählt werden. Dort
+können mehrere
 Heuristik-Ergebnisse und Netze gemeinsam verglichen werden. Berechnungen starten
 erst über den jeweiligen roten Startknopf.
 
@@ -2565,14 +2566,16 @@ nicht enthalten.
 
 #### Gewichte speichern und Steuerungen vergleichen
 
-Eine erfolgreiche Suche liefert den global besten Satz als `best_weights`
+Nach dem ausdrücklichen Start über **„Gewichtsoptimierung starten“** wird
+ein neuer Suchlauf angelegt. Eine erfolgreiche Suche liefert den global
+besten Satz als `best_weights`
 und seine Kosten als `best_mean_global_cost`. Die Weboberfläche speichert
 `heuristic_weights.json` und `optimization_report.json` im Suchlaufordner.
 Eine Tabellenwahl zeigt den gespeicherten Bericht, ohne erneut zu rechnen.
 
-Ein Gewichtssatz gilt für die zugehörigen Auswahl- und Bewertungsregeln.
-Werden diese Regeln geändert, müssen die Gewichte erneut optimiert und auf
-getrennten Test-Seeds geprüft werden.
+Gespeicherte Gewichte gehören zur Fabrikkonfiguration und zu den
+Bewertungsbedingungen ihres Suchlaufs. Die Weboberfläche bietet sie nur für
+diese Fabrik zur Auswahl an.
 
 Für den getrennten [Steuerungsvergleich](#auf-getrennten-test-seeds-vergleichen)
 werden die gewünschten Ergebnisse unter **„Optimierte Heuristiken“** gewählt.
@@ -4832,7 +4835,9 @@ erklärt die (1+1)-Evolutionsstrategie und ihre Bewertung.
 
 **3. Ergebnisse ansehen**
 
-- Unter **„2 · Optimierungsergebnisse“** steht eine Zeile je Suchlauf.
+- Nach **„Gewichtsoptimierung starten“** erscheint unter
+  **„2 · Optimierungsergebnisse“** eine Zeile für den neuen Suchlauf.
+  Ohne gespeicherten Suchlauf bleibt die Tabelle leer.
 - Das Häkchen zeigt gespeicherte Kostenkurven und Kennzahlen; es startet
   keine neue Suche. Entfernen blendet nur die Anzeige aus.
 - Eine erfolgreiche Suche speichert `heuristic_weights.json` und

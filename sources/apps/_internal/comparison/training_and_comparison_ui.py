@@ -487,7 +487,7 @@ def render_training_stage(model_file, *, optimization_state=None, cpu_workers=2,
     from SpineML.SimulationExecution.FactoryIdentity import model_file_matches
 
     with st.container(border=True):
-        st.header("3 · Passendes neuronales Netz")
+        st.header("2 · Passendes neuronales Netz")
         root = SOURCES_DIRECTORY.parent
         try:
             models = factory_catalog.list_trained_models(model_file, project_root=root, global_weights=global_weights)
@@ -1255,7 +1255,7 @@ def render_control_comparison(report_path: Path | None = None, *, model_file=Non
     @st.fragment(run_every=5)
     def results():
         with st.container(border=True):
-            st.header("4 · Steuerungsvergleich")
+            st.header("3 · Steuerungsvergleich")
             selection = None
             if model_file is not None:
                 try:

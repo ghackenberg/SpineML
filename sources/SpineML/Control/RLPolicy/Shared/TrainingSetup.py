@@ -56,7 +56,7 @@ def load_app_configuration() -> dict:
 
 
     return {
-        # Dateiname der Fabrikkonfiguration, z. B. "example_5.py"; lädt die Fabrik hier noch nicht.
+        # Dateiname der Fabrikkonfiguration, z. B. "example_0.py"; lädt die Fabrik hier noch nicht.
         "model_file": configuration["EXAMPLE_FILE"],
         # Seeds für die Referenzläufe mit der Standardheuristik, z. B. [1, 2].
         "baseline_seeds": list(configuration["SEEDS"]),

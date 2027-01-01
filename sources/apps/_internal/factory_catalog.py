@@ -32,16 +32,16 @@ def _example_order(example):
             order.append(int(part))
         else:
             order.append(part)
-    return (example["path"].parent.name == "factory_configurations", order)
+    return order
 
 
 def discover_examples(project_root=None) -> list[dict]:
     """Liest die Beschreibungen der Beispieldateien, ohne sie auszuführen."""
     root = Path(project_root or PROJECT_ROOT).resolve()
-    directories = (root / "sources/simulationexamples", root / "factory_configurations")
+    directory = root / "sources/simulationexamples"
     examples = []
 
-    for path in (path for directory in directories for path in directory.glob("*.py")):
+    for path in directory.glob("*.py"):
         if path.name.startswith("_"):
             continue
         try:
@@ -128,8 +128,6 @@ def reuse_saved_weights(model_file, *, project_root=None, global_weights=None):
 
 def _saved_model_order(path, root):
     priority = 1
-    if path.parent.name == "mc_masked_baseline_1000":
-        priority = 0
     if path.parent.parent in (root / "rl_runs/training", root / "trained_models/monte-carlo"):
         try:
             job = _read_json(root / "rl_runs/training_jobs" / path.parent.name / "execution.json")

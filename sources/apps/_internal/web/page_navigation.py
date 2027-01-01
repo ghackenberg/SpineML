@@ -12,32 +12,27 @@ from copy import deepcopy
 _PAGE_KEY = "book_page"
 _INPUTS_KEY = "_book_page_inputs"
 _PAGE_LABELS = {
-    1: "Fabrikkonfiguration",
-    2: "Heuristikoptimierung",
-    3: "Neuronale Netze",
-    4: "Steuerungsvergleich",
-    5: "Simulation mit Visualisierung",
+    1: "Heuristikoptimierung",
+    2: "Neuronale Netze",
+    3: "Steuerungsvergleich",
+    4: "Simulation mit Visualisierung",
 }
 _PAGE_COUNT = len(_PAGE_LABELS)
-# Scalar configurator widgets are cached here. Its data_editor widgets use
-# factory_config_editor_ instead; their readonly event state is not restorable.
-# The configurator keeps the edited tables in its own non-widget draft.
 _INPUT_PREFIXES = {
-    1: ("factory_config_input_", "factory_config_form_"),
-    2: ("optimization_es_input_", "optimization_input_", "optimization_extra_rounds_"),
-    3: ("training_form_", "training_choice_"),
-    4: ("comparison_controls_", "comparison_heuristics_", "comparison_models_"),
-    5: ("visualization_input_",),
+    1: ("optimization_es_input_", "optimization_input_", "optimization_extra_rounds_"),
+    2: ("training_form_", "training_choice_"),
+    3: ("comparison_controls_", "comparison_heuristics_", "comparison_models_"),
+    4: ("visualization_input_",),
 }
 _INPUT_KEYS = {
     1: frozenset(("factory_picker",)),
-    4: frozenset(("comparison_cpu_workers",)),
+    3: frozenset(("comparison_cpu_workers",)),
 }
 
 
 def _validate_page(page: int) -> int:
     if type(page) is not int or not 1 <= page <= _PAGE_COUNT:
-        raise ValueError("Die Buchseite muss zwischen 1 und 5 liegen.")
+        raise ValueError("Die Buchseite muss zwischen 1 und 4 liegen.")
     return page
 
 
@@ -49,7 +44,7 @@ def _is_page_input(page: int, key) -> bool:
 
 
 def current_book_page(st) -> int:
-    """Return the active page (1..5), initializing invalid or absent state."""
+    """Return the active page (1..4), initializing invalid or absent state."""
     page = st.session_state.get(_PAGE_KEY)
     if type(page) is not int or not 1 <= page <= _PAGE_COUNT:
         page = 1

@@ -82,6 +82,43 @@ class SpineActionGenerator(ActionGenerator):
             copies.append(copied)
         return copies
 
+    def release_operation_sequences(self, start_product, target_product, layout_id, model):
+        """Complete feasible operations for one raw-material choice, without duplicate machine variants."""
+        if start_product == target_product:
+            return [[]]
+        if "machines_by_id" in model and layout_id is not None:
+            sequences = (route["operation_sequence"] for route in
+                         self._operation_machine_routes(start_product, target_product, layout_id, model))
+        else:
+            # Small standalone numerical examples may omit the machine model.
+            # Real simulation snapshots always contain it and take the strict branch.
+            sequences = self.calculate_operation_sequences_between(start_product, target_product, model)
+        result, seen = [], set()
+        for sequence in sequences:
+            key = tuple(sequence)
+            if key not in seen:
+                seen.add(key)
+                result.append(list(sequence))
+        return result
+
+    def release_start_products(self, target_product, layout_id, model):
+        """All raw products with a complete manufacturable path to this target."""
+        operations = model["operations_by_id"]
+        products = model.get("product_types_by_id")
+        if products is not None and target_product not in products:
+            raise ValueError(f"Unbekanntes Auftragsprodukt: {target_product!r}.")
+        produced = {operation["produces_product_type_id"] for operation in operations.values()}
+        if target_product not in produced:
+            # An order may directly request an existing raw product without machining.
+            return [target_product]
+        possible = list(products or {})
+        for operation in operations.values():
+            product = operation["consumes_product_type_id"]
+            if product not in possible:
+                possible.append(product)
+        return [product for product in possible if product not in produced
+                and self.release_operation_sequences(product, target_product, layout_id, model)]
+
     def remaining_routes_for_job(self, job: dict, model: dict) -> list[dict]:
         """Liefert vollständige technisch mögliche Restfolgen, ohne eine davon auszuwählen."""
         target_product = job.get("target_product_type_id", job.get("target_product_type_name"))
@@ -99,6 +136,7 @@ class SpineActionGenerator(ActionGenerator):
         fixed_operation = None
         fixed_machine = None
         rework_operation = None
+        release_starts = None
 
         if job["general_state"] == "defect":
             if not self.rework_is_technically_possible(job):
@@ -114,13 +152,10 @@ class SpineActionGenerator(ActionGenerator):
                 fixed_machine = selected_machine
                 rework_operation = selected_operation
         elif current_product == "unconfigured":
-            # Dieselbe Eingangsproduktwahl wie in der angebotenen release_job-Aktion.
-            operation_sequences = self.calculate_operation_sequences(target_product, model)
-            if not operation_sequences:
-                current_product = target_product
-            else:
-                first_operation = model["operations_by_id"][operation_sequences[0][0]]
-                current_product = first_operation["consumes_product_type_id"]
+            # Vor der Freigabe bleiben sämtliche möglichen Rohproduktwahlen offen.
+            release_starts = self.release_start_products(target_product, job["layout_id"], model)
+            if not release_starts:
+                raise ValueError(f"Für {target_product!r} gibt es keinen ausführbaren Herstellungsweg.")
 
         if current_product == target_product and rework_operation is None:
             return []
@@ -133,16 +168,26 @@ class SpineActionGenerator(ActionGenerator):
                 fixed_operation = selected_operation
                 fixed_machine = selected_machine
 
-        route_options = self._operation_machine_routes(
-            current_product, target_product, job["layout_id"], model,
-            first_operation_id=rework_operation,
-        )
+        if release_starts is None:
+            route_options = self._operation_machine_routes(
+                current_product, target_product, job["layout_id"], model,
+                first_operation_id=rework_operation,
+            )
+        else:
+            route_options = []
+            for start_product in release_starts:
+                route_options.extend(self._operation_machine_routes(start_product, target_product, job["layout_id"], model))
         routes = []
+        seen_routes = set()
         for route in route_options:
             if fixed_operation is not None and route["next_operation_id"] != fixed_operation:
                 continue
             if fixed_machine is not None and route["next_machine_id"] != fixed_machine:
                 continue
+            key = (tuple(route["operation_sequence"]), tuple(route["machine_sequence"]))
+            if key in seen_routes:
+                continue
+            seen_routes.add(key)
             routes.append({
                 "operation_sequence": list(route["operation_sequence"]),
                 "machine_sequence": list(route["machine_sequence"]),
@@ -229,9 +274,9 @@ class SpineActionGenerator(ActionGenerator):
         if current_state["general_state"] == "defect":
             return self.create_defect_actions_for_job(observation)
 
-        # Ein noch nicht freigegebener Job erhält eine Freigabeaktion.
+        # Jedes ausführbare Rohprodukt erhält einen eigenen Freigabekandidaten.
         if not current_state["released"]:
-            actions.append(self.create_release_job_action(observation))
+            actions.extend(self.create_release_job_actions(observation))
 
         # Für den Job wird zusätzlich eine Warteaktion angeboten.
         actions.extend(self.create_wait_actions_for_job(observation))
@@ -643,27 +688,19 @@ class SpineActionGenerator(ActionGenerator):
             }
         ]
 
-    # Erzeugt die Freigabeaktion mit ProcessingState, Freigabezeit und Startstore.
-    # Beispiel: Ein nicht freigegebener Job erhält eine release_job-Aktion für den Startstore.
-    def create_release_job_action(self, observation: PolicyObservation) -> dict:
+    # Erzeugt je ausführbarem Rohprodukt eine Freigabe mit demselben Payloadformat.
+    def create_release_job_actions(self, observation: PolicyObservation) -> list[dict]:
         current_state = self.current_state(observation)
         model = self.model(observation)
-        operation_sequences = self.calculate_operation_sequences(current_state["target_product_type_id"], model)
-
-        if len(operation_sequences) == 0:
-            processing_state = current_state["target_product_type_id"]
-        else:
-            first_operation_sequence = operation_sequences[0]
-            first_operation_id = first_operation_sequence[0]
-            processing_state = model["operations_by_id"][first_operation_id][
-                "consumes_product_type_id"
-            ]
-
+        target_product = current_state["target_product_type_id"]
+        starts = self.release_start_products(target_product, current_state.get("layout_id"), model)
+        if not starts:
+            raise ValueError(f"Für {target_product!r} gibt es keinen ausführbaren Herstellungsweg.")
         release_time = max(
             current_state["time"],
             current_state["earliest_start_time"],
         )
-        return {
+        return [{
             "action_type": "release_job",
             "payload": {
                 "processing_state": processing_state,
@@ -671,7 +708,11 @@ class SpineActionGenerator(ActionGenerator):
                 "target_store_id": current_state["start_store_id"],
                 "released": True,
             },
-        }
+        } for processing_state in starts]
+
+    def create_release_job_action(self, observation: PolicyObservation) -> dict:
+        """Compatibility entry point; normal policy selection uses all candidates."""
+        return self.create_release_job_actions(observation)[0]
 
     # Erzeugt die Warteaktion für einen Job.
     # Beispiel: Das Ergebnis ist {"action_type": "wait_job", "payload": {}}.

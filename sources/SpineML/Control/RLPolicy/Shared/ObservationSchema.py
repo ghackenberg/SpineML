@@ -346,7 +346,7 @@ CONFIGURATION_TABLES = {
 
 # Verbindet die Maschinenkonfiguration in machines mit dem aktuellen Zustand in objects.
 # Die Konfiguration bleibt während eines Laufs gleich; der Zustand kann sich verändern.
-# Beispiel aus example_5.py, vor der Zahlenkodierung; gekürzte Zeilen:
+# Schematisches Beispiel vor der Zahlenkodierung; gekürzte Zeilen:
 # Konfigurationszeile in machines:
 # {
 #     "machine_id": "Near basic",

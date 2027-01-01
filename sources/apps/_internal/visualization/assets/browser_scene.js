@@ -124,15 +124,13 @@ function createViewer(THREE, host) {
     const now = performance.now();
     const duration = lastUpdate ? Math.max(100, Math.min(900, now - lastUpdate)) : 0;
     lastUpdate = now;
-    clock.textContent = value.preview === true ? "Fabrikvorschau · Noch nicht simuliert"
-      : Number.isFinite(value.time) ? `3D-Fabrik · ${value.time.toFixed(2)} h` : "3D-Fabrik";
+    clock.textContent = Number.isFinite(value.time) ? `3D-Fabrik · ${value.time.toFixed(2)} h` : "3D-Fabrik";
     if (!Array.isArray(value.objects) || !value.objects.length) {
       for (const entry of boxes.values()) { scene.remove(entry.mesh); entry.mesh.material.dispose(); }
       boxes.clear();
       if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); grid = null; }
       bounds = null;
-      message.textContent = value.preview === true ? "Die Vorschau erscheint nach gültigen Layoutangaben."
-        : "Die Fabrikansicht erscheint nach dem Start der Simulation.";
+      message.textContent = "Die Fabrikansicht erscheint nach dem Start der Simulation.";
       message.style.display = "block";
       return;
     }
@@ -141,7 +139,7 @@ function createViewer(THREE, host) {
       const changed = first || JSON.stringify(bounds) !== JSON.stringify(value.bounds);
       bounds = value.bounds;
       if (changed) {
-        if (first || value.preview === true) fit();
+        if (first) fit();
         if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
         const span = Math.max(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], 6) * 1.3;
         grid = new THREE.GridHelper(span, 20, 0xc5cfdc, 0xe2e8f0);

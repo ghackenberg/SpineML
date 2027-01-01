@@ -15,12 +15,11 @@ SIMULATION_EXAMPLES_DIRECTORY = SOURCES_DIRECTORY / "simulationexamples"
 
 # Alte Dateinamen bleiben fuer gespeicherte Einstellungen auffindbar.
 OLD_EXAMPLE_NAMES = {
-    "compact_factory.py": "example_1.py",
-    "two_corridor_factory.py": "example_2.py",
-    "mixed_production_factory.py": "example_5.py",
+    "example-0.py": "example_0.py",
     "example-1.py": "example_1.py",
     "example-2.py": "example_2.py",
-    "example-5.py": "example_5.py",
+    "example-3.py": "example_3.py",
+    "example-4.py": "example_4.py",
 }
 
 
@@ -28,7 +27,7 @@ def _resolve_model_path(model_file: str | Path) -> Path:
     """Findet die angegebene Datei oder sucht ihren Namen im Beispielordner."""
     path = Path(model_file)
     if path.suffix != ".py":
-        raise ValueError("Bitte den vollständigen Dateinamen angeben, z. B. example_5.py.")
+        raise ValueError("Bitte den vollständigen Dateinamen angeben, z. B. example_0.py.")
     if not path.is_file():
         local_example = path.parent == Path(".") or path.parent.resolve() == SIMULATION_EXAMPLES_DIRECTORY
         if local_example and path.name in OLD_EXAMPLE_NAMES:

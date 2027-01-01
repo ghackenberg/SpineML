@@ -7,8 +7,8 @@ from pathlib import Path
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", nargs="?", default="example_5.py",
-                        help="Fabrikdatei, z. B. example_1.py, example_2.py oder example_5.py.")
+    parser.add_argument("model", nargs="?", default="example_0.py",
+                        help="Fabrikdatei, z. B. example_0.py bis example_4.py.")
     args = parser.parse_args(argv)
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

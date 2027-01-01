@@ -72,6 +72,20 @@ def _route_capacities(layout, scenario):
 
             maximum = 0
 
+            # Vor der Freigabe werden alle technisch möglichen Startprodukte
+            # gemeinsam gezeigt, nicht nur die Folgen eines einzelnen Starts.
+            initial_routes = 0
+            for start_product in generator.release_start_products(target, layout.name, model):
+                for sequence in generator.calculate_operation_sequences_between(start_product, target, model):
+                    combinations = 1
+                    for operation_id in sequence:
+                        combinations *= machine_choices[operation_id]
+                    if sequence:
+                        initial_routes += combinations
+                        if combinations:
+                            longest = max(longest, len(sequence))
+            maximum = max(maximum, initial_routes)
+
 
             for product_id in model["product_types_by_id"]:
                 sequences = generator.calculate_operation_sequences_between(product_id, target, model)
@@ -129,12 +143,12 @@ def _route_capacities(layout, scenario):
     return capacity, longest
 
 
-def _action_capacity(job_count, route_pairs, machine_count):
+def _action_capacity(job_count, route_pairs, machine_count, start_product_count=1):
 
     action_limits = {
 
 
-        "release_job": 1,
+        "release_job": max(1, start_product_count),
         "wait_job": 1,
         "complete_job": 1,
 
@@ -224,9 +238,16 @@ def observation_capacities(layout, scenario):
 
     max_routes, max_route_steps = _route_capacities(layout, scenario)
 
+    model = ConfigurationObjectObserver.build_policy_configuration_model(
+        PRODUCT_TYPES, OPERATION_TYPES, MACHINES, TOOL_TYPES, CORRIDORS, LAYOUTS, ORDERS, SCENARIOS,
+    )
+    generator = SpineActionGenerator()
+    start_product_count = max((len(generator.release_start_products(order.product_type.name, layout.name, model))
+                               for order in scenario.orders if order.quantity > 0), default=1)
+
 
     return {
-        "max_actions": _action_capacity(job_count, route_pairs, len(machines)),
+        "max_actions": _action_capacity(job_count, route_pairs, len(machines), start_product_count),
 
         "max_entities": job_count + len(machines) + robot_count,
 
@@ -332,7 +353,7 @@ class RLObservationEncoder:
 
 
         # Dictionary mit Tabellenbeschreibungen, noch ohne tatsächliche Zustandsdaten.
-        # Beispiel aus example_5.py:
+        # Schematisches Beispiel mit frei gewählten Kapazitäten:
         # self.tables = {
         #     "objects": {
         #         "capacity": 43,
@@ -434,7 +455,7 @@ class RLObservationEncoder:
     # Beschreibt für das Netz, welche Maske zu jeder Tabelle gehört und welche Kennungsfelder
     # im Kontext oder in Kandidaten auf welche Kennungsspalten der Entitätstabellen verweisen.
     # Enthält Namen und Spaltenpositionen, keine tatsächlichen Objektkennungen oder Zustandswerte.
-    # Konkrete Rückgabe für example_5.py, gekürzt; Spaltenpositionen beginnen bei 0:
+    # Schematische Rückgabe, gekürzt; Spaltenpositionen beginnen bei 0:
     # result = {
     #     "tables": {
     #         "objects": {"mask": "objects_mask"},

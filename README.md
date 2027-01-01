@@ -13,20 +13,19 @@ Die Salabim-Simulation führt die Fertigung aus, eine getrennte Policy trifft
 die Entscheidungen. Über dieselbe Schnittstelle lassen sich Zufallssteuerung,
 Heuristik und ein trainiertes neuronales Netz einsetzen und vergleichen.
 Die Heuristikoptimierung verbessert deren Entscheidungsgewichte, nicht die
-Geometrie oder Ausstattung der Fabrik. Die Oberfläche bietet die Beispiele
-`example_1.py`, `example_2.py`, `example_5.py` und `example_6.py` sowie einen
-Konfigurator für eigene Fabriken. Alle verwenden denselben wiederverwendbaren
-Steuerungs- und Simulationsaufbau.
+Geometrie oder Ausstattung der Fabrik. Die Oberfläche bietet fünf
+Fabrikbeispiele: `example_0.py` bis `example_4.py`. Alle verwenden denselben
+wiederverwendbaren Steuerungs- und Simulationsaufbau.
 
 Der RL-Trainingspfad verwendet **Monte Carlo mit Tianshou REINFORCE**.
 
 Die [Trainingsanleitung](#installation-und-start) beschreibt den Start mit neuen Gewichten.
 
-Das aktuelle [Monte-Carlo-Modell mit 1.000 Episoden](trained_models/monte-carlo/mc_masked_baseline_1000)
-ist bereits für `example_5.py` trainiert und wird dort wiederverwendet.
-In derselben Oberfläche können neue Netze mit frei gewähltem Episodenziel und
-einstellbaren Lernparametern trainiert werden. Jedes neue Netz wird separat gespeichert.
-Ein Fabrikwechsel allein startet kein Training.
+In der Oberfläche können neue Netze für die ausgewählte Fabrik mit frei
+gewähltem Episodenziel und einstellbaren Lernparametern trainiert werden.
+Jedes neue Netz wird separat gespeichert. Ein vorhandenes Netz wird nur
+angeboten, wenn Fabrik und Datenaufbereitung passen. Ein Fabrikwechsel allein
+startet kein Training.
 
 - **Steuerung austauschen:** Die `SimulationBridge` verbindet den
   Salabim-Simulationskern mit einer Policy. Die Policy erhält Zustandsdaten und
@@ -39,9 +38,6 @@ Ein Fabrikwechsel allein startet kein Training.
   Gewichte für die ausgewählte Fabrik. Jeder Kandidat wird mit denselben
   Optimierungs-Seeds simuliert; vollständig abgeschlossene Läufe liefern
   seinen Kostenmittelwert. Gesucht werden niedrige globale Produktionskosten.
-- **Fabrik konfigurieren:** Layout, Maschinen, Produkte, Bearbeitungsschritte,
-  Werkzeuge, Aufträge und Puffer im Browser festlegen. Eine statische
-  3D-Vorschau zeigt den Aufbau, bevor eine Produktionssimulation gestartet wird.
 
 ## Inhalt
 
@@ -90,10 +86,11 @@ sources/
 │       ├── training/
 │       └── comparison/
 ├── simulationexamples/
+│   ├── example_0.py
 │   ├── example_1.py
 │   ├── example_2.py
-│   ├── example_5.py
-│   └── example_6.py
+│   ├── example_3.py
+│   └── example_4.py
 └── SpineML/
     ├── Configuration/
     ├── Simulation/
@@ -131,7 +128,7 @@ sources/
 
 | Bereich                                                                                                 | Verantwortung                                                                                             |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [apps/web_app.py](sources/apps/web_app.py)                                                               | Weboberfläche für Fabrikkonfiguration, Heuristikoptimierung, Netztraining, Steuerungsvergleich und 3D-Simulation. |
+| [apps/web_app.py](sources/apps/web_app.py)                                                               | Weboberfläche für Fabrikauswahl, Heuristikoptimierung, Netztraining, Steuerungsvergleich und 3D-Simulation. |
 | [tools](sources/tools)                                                                                   | Die beiden normalen Startprogramme: Weboberfläche und Simulation mit Visualisierung.                     |
 | [apps/_internal](sources/apps/_internal)                                                                 | Interne Helfer für Websitzung, Optimierung, Netztraining und Vergleich.                                  |
 | [Configuration](sources/SpineML/Configuration)                                                           | Fabrik, Produkte, Operationen, Werkzeuge und Aufträge beschreiben.                                       |
@@ -192,12 +189,12 @@ Installation und eine kleine GPU-Berechnung prüfen:
 ### Normale Simulation
 
 ```powershell
-.\.venv-reinforce\Scripts\python.exe sources/tools/start_simulation.py example_5.py
+.\.venv-reinforce\Scripts\python.exe sources/tools/start_simulation.py example_0.py
 ```
 
 Die Fabrikdatei definiert `layout` und `scenario`; der Starter lädt sie
 und führt die Simulation mit Visualisierung und Standardheuristik aus.
-Alternativ `example_1.py`, `example_2.py` oder den Pfad
+Alternativ `example_1.py` bis `example_4.py` oder den Pfad
 einer eigenen Fabrikdatei angeben. Hier wird kein Netz trainiert.
 
 ### Optimierung mit Webinterface
@@ -207,19 +204,18 @@ einer eigenen Fabrikdatei angeben. Hier wird kein Netz trainiert.
 ```
 
 Der Starter öffnet die gemeinsame Oberfläche unter `http://127.0.0.1:8501`.
-Im Browser zuerst eine vorhandene Fabrik auswählen oder eine eigene
-konfigurieren. Die Oberfläche startet auf Buchseite 1 und hat fünf Seiten:
+Im Browser zuerst die Fabrik auswählen. Die Oberfläche startet auf Buchseite 1
+und hat vier Seiten:
 
-- **Seite 1:** Fabrikauswahl und Konfigurator mit statischer 3D-Vorschau.
-- **Seite 2:** **„2 · Heuristische Optimierung“** und **„Optimierungsergebnisse“**.
-- **Seite 3:** **„3 · Passendes neuronales Netz“** und **„Trainingsergebnisse“**.
-- **Seite 4:** **„4 · Steuerungsvergleich“** einschließlich gespeicherter Berichte.
-- **Seite 5:** **„5 · Simulation mit Visualisierung“** zum Beobachten einer ausgewählten Steuerung.
+- **Seite 1:** Fabrikauswahl, **„1 · Heuristische Optimierung“** und **„Optimierungsergebnisse“**.
+- **Seite 2:** **„2 · Passendes neuronales Netz“** und **„Trainingsergebnisse“**.
+- **Seite 3:** **„3 · Steuerungsvergleich“** einschließlich gespeicherter Berichte.
+- **Seite 4:** **„4 · Simulation mit Visualisierung“** zum Beobachten einer ausgewählten Steuerung.
 
 Unten wechseln die Zurück-/Weiter-Pfeile die Seite; ein Zähler zeigt die aktuelle
-Seite. Von Seite 5 führt Weiter wieder zu Seite 1. Fabrikauswahl, Konfigurator und
+Seite. Von Seite 4 führt Weiter wieder zu Seite 1. Fabrikauswahl, Einleitung und
 Gesamtübersicht stehen nur auf Seite 1. Die ausgewählte Fabrik gilt auf allen
-fünf Seiten. Eingaben und laufende Rechenaufträge bleiben beim
+vier Seiten. Eingaben und laufende Rechenaufträge bleiben beim
 Seitenwechsel erhalten; das Blättern startet keinen Auftrag.
 
 **Laufende Berechnungen stoppen:** Oben erscheint beim aktiven Auftrag ein roter
@@ -259,9 +255,25 @@ Parallelität der Gewichtssuche. Die Zusammenhänge stehen unter
 
 Die Konfigurationsklassen unter
 [sources/SpineML/Configuration](sources/SpineML/Configuration) beschreiben
-Layout, Maschinen, Produkte, Bearbeitungen, Werkzeuge und Aufträge. Die
-[Fabrikkonfiguration im Browser](#seite-1-fabrik-auswählen-oder-konfigurieren)
-erstellt daraus eine eigene Fabrikdatei; vorhandene Beispiele bleiben unverändert.
+Layout, Maschinen, Produkte, Bearbeitungen, Werkzeuge und Aufträge.
+Die Fabrikauswahl im Browser verändert diese Dateien nicht.
+
+Die Tabelle beschreibt das jeweils über `layout` und `scenario` ausgewählte
+Paar, nicht sämtliche in einer Datei definierten Varianten:
+
+| Beispiel | Layout / Szenario | Korridore | Maschinen | Jobs |
+| --- | --- | ---: | ---: | ---: |
+| `example_0.py` | Layout 1 / Scenario 1 | 1 | 2 | 10 |
+| `example_1.py` | Layout 1 / Scenario 1 | 2 | 6 | 10 |
+| `example_2.py` | Layout 2 / Scenario 3 | 3 | 8 | 2 |
+| `example_3.py` | Layout 1 / Scenario 1 | 3 | 6 | 70 |
+| `example_4.py` | Layout 1 / Scenario 1 | 8 | 64 | 20 |
+
+Die Beispiele behalten ihre Produktnamen, Bearbeitungen und Materialflussgraphen.
+Start-/Endlager und Maschinenpuffer sind unbegrenzt; die Korridorpuffer verwenden
+die im jeweiligen Beispiel festgelegten Kapazitäten. In diesen Beispielen ist
+die Defektwahrscheinlichkeit der Maschinen `0`. Das Operationsfeld `p` bleibt
+als Konfigurationsangabe erhalten, löst aber keine Maschinendefekte aus.
 
 ### `Layout.py`
 
@@ -442,9 +454,8 @@ festgelegt und der Job direkt ins Startlager gelegt. Jetzt entscheidet die Polic
 - **Jobprozess:** Führt Freigabe, Warten, Defektstrategie und Abschluss aus.
   Er trifft keine eigenen Steuerungsentscheidungen.
 
-**Beispiel aus `example_5.py`:** Die Steuerung wählt die Operation
-`Rough blank A` (Schruppen) auf der Maschine `Near basic`. Aus dem Rohteil
-`Blank A` wird bei erfolgreicher Bearbeitung ein `Base body` (Grundkörper).
+**Schematisches Beispiel:** Die Steuerung wählt `Bearbeitung A` auf
+`Maschine A`. Aus `Rohteil A` wird bei erfolgreicher Bearbeitung `Produkt B`.
 
 ```mermaid
 ---
@@ -455,11 +466,11 @@ config:
     nodeSpacing: 20
 ---
 flowchart TD
-    A["1. Steuerung wählt die nächste Verarbeitung<br/>Operation: Rough blank A (Schruppen)<br/>Maschine: Near basic"]
-    B["2. Roboter speichert die empfangene Auswahl am Job<br/>selected_operation: Rough blank A<br/>selected_machine: Near basic"]
-    C["3. Job ist auf Near basic geladen<br/>Steuerung wählt process_machine_job"]
-    D["4. Maschine führt die Bearbeitung aus<br/>Near basic schruppt den Job"]
-    E["5. Maschine schreibt das erfolgreiche Ergebnis in die Jobdaten<br/>processing_state: Base body (Grundkörper)<br/>general_state: intact<br/>selected_operation = None<br/>selected_machine = None"]
+    A["1. Steuerung wählt die nächste Verarbeitung<br/>Operation: Bearbeitung A<br/>Maschine: Maschine A"]
+    B["2. Roboter speichert die empfangene Auswahl am Job<br/>selected_operation: Bearbeitung A<br/>selected_machine: Maschine A"]
+    C["3. Job ist auf Maschine A geladen<br/>Steuerung wählt process_machine_job"]
+    D["4. Maschine führt die Bearbeitung aus<br/>Maschine A bearbeitet den Job"]
+    E["5. Maschine schreibt das erfolgreiche Ergebnis in die Jobdaten<br/>processing_state: Produkt B<br/>general_state: intact<br/>selected_operation = None<br/>selected_machine = None"]
 
     A -->|"Auswahl über die Bridge an den Roboter"| B
     B -->|"Transport und Maschinen-Pick"| C
@@ -522,7 +533,7 @@ ist der Inhalt des Salabim-`State`-Objekts angegeben; `.get()` liest ihn.
 
 | Attribut               | Startwert          | Bedeutung                                           | Wer ändert den Wert und wann?                                                                                                                                |
 | ---------------------- | ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `processing_state`   | `"unconfigured"` | Aktueller Produkttyp, etwa `"Blank A"`.           | `release_job` setzt den Startprodukttyp. Nach Erfolg setzt die Maschine den Ausgangsprodukttyp der Operation; bei Defekt bleibt der bisherige Typ erhalten. |
+| `processing_state`   | `"unconfigured"` | Aktueller Produkttyp, etwa `"Rohteil A"`.           | `release_job` setzt den Startprodukttyp. Nach Erfolg setzt die Maschine den Ausgangsprodukttyp der Operation; bei Defekt bleibt der bisherige Typ erhalten. |
 | `selected_operation` | `None`           | Gewähltes `OperationType`-Objekt.                | Job oder Roboter übernehmen die Auswahl aus der Aktion der Steuerung.                                                                                        |
 | `selected_machine`   | `None`           | Gewähltes `Machine`-Objekt als Bearbeitungsziel. | Job oder Roboter übernehmen die Auswahl aus der Aktion der Steuerung.                                                                                        |
 
@@ -929,9 +940,9 @@ Beobachtungen enthalten Zustandsdaten und IDs statt Laufzeitobjekten.
 Die Policy benennt Jobs, Operationen, Maschinen und Stores, ohne sie direkt
 zu verändern. Erst die Bridge ersetzt IDs durch Objektreferenzen.
 
-**Beispiel: Die Policy wählt die Maschine `Near basic`.**
+**Schematisches Beispiel: Die Policy wählt `Maschine A`.**
 
-1. Die Policy gibt `selected_machine_id: "Near basic"` im Payload zurück.
+1. Die Policy gibt `selected_machine_id: "Maschine A"` im Payload zurück.
 2. Die Bridge findet das konfigurierte `Machine`-Objekt in `machines_by_id`.
 3. Sie ersetzt `selected_machine_id` durch `selected_machine` mit diesem
    Objekt. Der Roboter kann die Auswahl damit am Job speichern.
@@ -944,9 +955,9 @@ Ein ausdrücklich übergebenes `None` bleibt `None`.
 
 | ID-Angabe                                   | Was bezeichnet sie?                                                                      |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `selected_machine_id: "Near basic"`       | Die konfigurierte Maschine, die für die Bearbeitung ausgewählt wurde.                  |
-| `target_id: "SimMachine:Near basic:left"` | Die ausführende Maschinenkomponente, wenn eine Aktion an diese Maschine geschickt wird. |
-| `target_store_id: "Near basic in"`        | Den Eingangspuffer, in dem ein Job abgelegt oder aus dem er aufgenommen werden soll.     |
+| `selected_machine_id: "Maschine A"`       | Die konfigurierte Maschine, die für die Bearbeitung ausgewählt wurde.                  |
+| `target_id: "SimMachine:Maschine A:left"` | Die ausführende Maschinenkomponente, wenn eine Aktion an diese Maschine geschickt wird. |
+| `target_store_id: "Maschine A in"`        | Den Eingangspuffer, in dem ein Job abgelegt oder aus dem er aufgenommen werden soll.     |
 
 ### Zustände melden und Aktionen empfangen
 
@@ -1168,8 +1179,16 @@ Die erste zutreffende Zeile bestimmt die Aktionen:
 | `general_state == "defect"` und `recovery_in_progress == True`                      | `wait_job`                                                                                                                                                                                                                |
 | Job defekt, keine laufende Nacharbeit und Defektschwere unter `0.001` oder ab `0.6` | `job_scrap`                                                                                                                                                                                                               |
 | Job defekt, keine laufende Nacharbeit und `0.001 <= defect_severity < 0.6`            | `job_rework_on_alternative_machine` für gefundene Alternativmaschinen;`job_rework_on_defect_machine`, wenn die [Verfügbarkeitsprüfung](#nacharbeitskandidaten) erfolgreich ist;`downgrade_product` und `wait_job` |
-| `released == False`                                                                   | `release_job` und `wait_job`                                                                                                                                                                                            |
+| `released == False`                                                                   | Ein `release_job` je technisch möglichem Roh-Startprodukt und `wait_job`.                                                                                                                                                 |
 | Sonst                                                                                   | `wait_job`                                                                                                                                                                                                                |
+
+`create_release_job_actions()` bietet jedes unterschiedliche Roh-Startprodukt
+einmal an. Dafür muss ein vollständiger Herstellungsweg mit passenden Maschinen
+und Werkzeugen zum Zielprodukt existieren. Die gewählte Freigabe setzt dieses
+Startprodukt als Zustand des Jobs; nachfolgende Bearbeitungen werden von dort
+aus angeboten. Eine fehlende Route wird nicht durch ein bereits fertiges
+Zielprodukt ersetzt. Ist das Ziel selbst ein Rohprodukt, ist keine Bearbeitung
+zur Freigabe erforderlich.
 
 #### Main-Roboter
 
@@ -1358,9 +1377,9 @@ gesamte Route.
 
 1. **Operationsfolgen finden:**
    `calculate_operation_sequences_between()` sucht vom aktuellen zum
-   Zielprodukttyp. Bei der Freigabe nutzt `create_release_job_action()`
-   stattdessen `calculate_operation_sequences()`, das vom Zielprodukt
-   rückwärts sucht.
+   Zielprodukttyp. Vor der Freigabe sucht `release_start_products()`
+   vom Ziel rückwärts nach Rohprodukten und prüft, welche davon über
+   vollständige, technisch ausführbare Wege zum Ziel führen.
 2. **Passende Maschinen zuordnen:**
    `calculate_machine_sequences_from_operation_sequence()` prüft für jede
    Operation:
@@ -1378,6 +1397,10 @@ gesamte Route.
    ausgeschusterte, herabgestufte, unkonfigurierte und bereits fertige Jobs
    keine normale Route. Für die übrigen Jobs werden Operations- und
    Maschinenfolgen kombiniert.
+
+Die Rest-Routendaten einer noch nicht freigegebenen Anfrage umfassen die
+möglichen Roh-Startprodukte gemeinsam. Nach der Freigabe enthalten sie nur
+die Routen ab dem tatsächlich gewählten Produktzustand.
 
 <a id="nacharbeitskandidaten"></a>
 
@@ -1439,7 +1462,7 @@ from SpineML.Control.RandomPolicy.RandomPolicy import RandomPolicy
 from SpineML.SimulationExecution.FactoryLoader import load_layout_and_scenario
 from SpineML.SimulationExecution.SimulationRunner import SimulationRunner
 
-layout, scenario = load_layout_and_scenario("example_5.py")
+layout, scenario = load_layout_and_scenario("example_0.py")
 runner = SimulationRunner(layout, scenario)
 metrics = runner.run_policy(RandomPolicy(seed=101), seed=101)
 ```
@@ -1772,6 +1795,8 @@ xychart-beta
 - **Abbildung mit `normalize_ratio()`:**
   `normalize_ratio(freie Plätze, Gesamtkapazität) = freie Plätze / Gesamtkapazität`.
 - **Beispiel:** Zwei von zehn Plätzen frei: `0.2`; acht von zehn: `0.8`.
+- **Unbegrenzter Puffer:** Sind Kapazität und freie Kapazität positiv
+  unendlich, ist der Teilwert `1.0`. Es wird nicht `inf / inf` gerechnet.
 - **Wertebereich:** `[0, 1]` bei positiver, endlicher Kapazität und gültiger Belegung.
 - **Verwendung:** [Ablegen](#ablegen-place_main_robot-und-place_corridor_arm_robot).
 
@@ -1821,8 +1846,11 @@ Teilwert `0`. Ohne passende Dispatchregel liefert `evaluate_action()` den Score 
 
 ###### Ermittlung der Routenzeit
 
-`estimate_release_processing_time()` ermittelt Operationsfolgen zum Zielprodukt,
-addiert je Route die konfigurierten Operationsdauern und mittelt die Routenzeiten.
+`estimate_release_processing_time()` berücksichtigt nur technisch mögliche
+Operationsfolgen **ab dem Startprodukt des jeweiligen Freigabekandidaten**.
+Es addiert je Folge die konfigurierten Operationsdauern und mittelt diese
+Zeiten. Dieselbe Operationsfolge zählt einmal, auch wenn mehrere passende
+Maschinenkombinationen existieren.
 
 Beispiel:
 
@@ -1830,6 +1858,9 @@ Beispiel:
 - Route B: Zwei Operationen mit Dauer `4` und `8` ergeben insgesamt `12`.
 - Der Rohwert für die Freigabe ist `(8 + 12) / 2 = 10`.
 - Daraus entsteht der Teilwert `inverse_scale(10) = 1 / 11 ≈ 0.091`.
+
+Ein Freigabekandidat für ein anderes Rohprodukt wird mit dessen eigenen
+Operationsfolgen bewertet, nicht mit dem Durchschnitt aller Rohprodukte.
 
 Der Mittelwert bewertet die Freigabe, wählt keine Route aus und enthält keine
 Transport- oder Wartezeiten.
@@ -2747,7 +2778,7 @@ Simulationskern. Nur die Aktionsauswahl unterscheidet sich.
 
 ### Modell laden: `FactoryLoader.py`
 
-[`load_layout_and_scenario("example_5.py")`](sources/SpineML/SimulationExecution/FactoryLoader.py)
+[`load_layout_and_scenario("example_0.py")`](sources/SpineML/SimulationExecution/FactoryLoader.py)
 liefert `layout` (Fabrikaufbau) und `scenario` (Produktionsaufträge):
 
 1. `_resolve_model_path()` findet die Python-Datei.
@@ -2979,7 +3010,7 @@ Bevor ein Netz lernen kann, muss feststehen, wie es eine Aktion an die
 Simulation übergibt und welche Daten es für diese Auswahl erhält.
 Die folgenden `step()`-Beispiele beschreiben den Trainingspfad.
 Wie ein fertiges Netz ohne diesen Trainingsablauf in der Weboberfläche eingesetzt wird,
-steht unter [Seite 5: Eine Steuerung in der Fabrik beobachten](#seite-5-eine-steuerung-in-der-fabrik-beobachten).
+steht unter [Seite 4: Eine Steuerung in der Fabrik beobachten](#seite-4-eine-steuerung-in-der-fabrik-beobachten).
 
 #### Von der Aktionsanfrage zur ausgeführten Aktion
 
@@ -3048,54 +3079,34 @@ Wie die Belohnung berechnet wird, folgt getrennt in
 
 #### Vom DecisionRequest zur numerischen Netzeingabe
 
-**Encoding bedeutet hier: Die bereitgestellten Daten werden nach festen Regeln
-in Zahlenarrays umgerechnet.** Dabei wird weder eine Aktion ausgewählt noch
-ein Netz trainiert.
+**Encoding bedeutet: vorhandene Fabrikdaten nach festen Regeln in Zahlen
+umrechnen.** Der Encoder wählt keine Aktion, berechnet keine heuristischen
+Scores und lernt keine Netzgewichte.
 
-Wir verfolgen durchgehend die **erste Entscheidungsanfrage aus Example 5
-mit Simulations-Seed `1`**. Sie wurde mit dem tatsächlichen Encoder geprüft.
-Die Simulation wurde nur bis zu dieser Anfrage ausgeführt und danach
-geschlossen. Die folgenden Ausschnitte sind zur Lesbarkeit gekürzt; kodiert
-wurde die vollständige Anfrage.
+Die folgenden Ausschnitte sind **schematische, verkleinerte Beispiele**.
+Sie erklären das Format und sind keine Messdaten eines Fabrikbeispiels.
 
-**Was kommt an?**
-
-Ein `DecisionRequest` enthält drei Teile:
-
-- `observation`: die Fabrikdaten und die ID des Objekts, das eine Aktion braucht.
-- `candidates`: die angebotenen Aktionen in ihrer Listenreihenfolge.
-- `selected_actions`: bereits in derselben Auswahlrunde vorgemerkte Aktionen.
-
-Eine **ID** ist eine Kennung, etwa `"Housing batch A:0"`. Der **Payload**
-enthält die Angaben zu einer Aktion, beispielsweise Freigabezeit und Zielstore.
-Ein **Store** ist ein Lager oder Puffer.
-
-Die ursprüngliche Anfrage sieht als gekürztes Dictionary so aus:
+Ein `DecisionRequest` enthält die Fabrikdaten, die angebotenen Aktionen
+und bereits in derselben Auswahlrunde vorgemerkte Aktionen:
 
 ```python
 request_als_dict = {
     "observation": {
-        "current_object_id": "Housing batch A:0",
+        "current_object_id": "Job A",
         "simulation_configuration_snapshot": {
             "time": 0,
+            "policy_trigger_sender_ids": ["Job A"],
             "simulation_object_states_by_id": {
-                "Housing batch A:0": {
-                    "released": False,
-                    "completed_time": None,
-                    "queue_priority": 0,
-                    "general_state": "intact",
-                    "processing_state": "unconfigured",
-                },
-                # 42 weitere Objektzustände sind hier ausgelassen.
+                "Job A": {"released": False, "completed_time": None},
+                # Weitere Objektfelder und Fabrikdaten sind ausgelassen.
             },
-            # Weitere Fabrikdaten und die 43 auslösenden Objekt-IDs.
         },
     },
     "candidates": (
         {
             "action_type": "release_job",
             "payload": {
-                "processing_state": "Blank A",
+                "processing_state": "Rohteil A",
                 "release_time": 0,
                 "target_store_id": "start",
                 "released": True,
@@ -3103,640 +3114,296 @@ request_als_dict = {
         },
         {"action_type": "wait_job", "payload": {}},
     ),
-    "selected_actions": (
-        # 18 weitere vorgemerkte Aktionen sind hier ausgelassen.
-        {"target_id": "Main robot", "action_type": "wait_main_robot", "payload": {}},
-    ),
+    "selected_actions": (),
 }
 ```
 
-Der aktuelle Job ist noch nicht freigegeben. Kandidat `0` würde ihn freigeben;
-Kandidat `1` bedeutet Warten. Die 19 vorgemerkten Aktionen wurden in dieser
-ersten Auswahlrunde bereits automatisch übernommen.
+Eine **ID** ist der Name eines bestimmten Objekts, etwa `"Job A"`.
+Der **Payload** enthält die Angaben einer Aktion. `selected_actions` ist
+hier leer; ansonsten stehen dort die schon vorgemerkten Aktionen dieser
+Auswahlrunde, nicht die gesamte Aktionsgeschichte.
 
-**Wichtig:** `encode()` erhält den vollständigen `DecisionRequest`,
-nicht das gekürzte Dictionary aus der Darstellung.
+Die drei Teile werden folgendermaßen zugeordnet:
+
+- `request.observation` → `context` und die Fabriktabellen in `entities`.
+- `request.candidates` → `candidates`.
+- `request.selected_actions` → `entities["selected_actions"]`.
+
+| Gruppe der kodierten Beobachtung | Inhalt |
+| --- | --- |
+| `context` | Ein 1D-Vektor: Simulationszeit, aktuelles Objekt und auslösende Objekt-IDs. |
+| `entities` | Getrennte 2D-Matrizen für Objektzustände, Stores, Konfigurationen, Rest-Routen und vorgemerkte Aktionen; zusätzlich eine Zeilenmaske je Tabelle. |
+| `candidates` | `features` enthält eine Zahlenzeile je angebotenem Aktionskandidaten; `mask` kennzeichnet echte Kandidaten und Auffüllplätze. |
 
 #### Kodierregeln
 
-Die Umrechnung erfolgt in den folgenden sechs Schritten. Die jeweilige
-Feldregel wird direkt dort erklärt, wo sie angewendet wird.
-
 ##### 1. SpineRLEnv empfängt die Anfrage
 
-`SpineRLEnv._next_transition()` empfängt die Anfrage aus der Simulation.
-Die Variable `value` enthält diesen `DecisionRequest`. Dann wird aufgerufen:
+Die Simulation übermittelt einen `DecisionRequest` an `SpineRLEnv`.
+Dort wird der Encoder aufgerufen:
 
 ```python
 self._observation = self.encoder.encode(value)
 ```
 
-`self.encoder` ist das
-[RLObservationEncoder](sources/SpineML/Control/RLPolicy/Shared/RLObservationEncoder.py)-Objekt
-der Umgebung. 
+`value` ist die ursprüngliche Anfrage. `encode()` gibt das Dictionary mit
+den fertigen Zahlenarrays zurück. Dieses wird in `self._observation`
+gespeichert und später dem Actor übergeben. Hier wird nichts an die
+Simulation zurückgeschickt.
 
-##### 2. RLObservationEncoder ordnet die Rohdaten zu
+##### 2. RLObservationEncoder ordnet die Rohdaten und bereitet Arrays vor
 
-`RLObservationEncoder` bereitet die Daten vor. **Er kodiert nicht selbst
-jeden einzelnen Wert**, sondern verwendet dafür später `FieldEncoder`.
-
-`_source_rows(request)` gibt zwei Dictionaries zurück:
+Innerhalb von `RLObservationEncoder._encode()` geschieht zunächst:
 
 ```python
 snapshot, rows = self._source_rows(request)
-```
-
-- **`snapshot`** enthält die ursprünglichen Fabrikdaten aus der Anfrage.
-- **`rows`** ordnet die Daten in Gruppen. Die Werte dieser Gruppen sind
-  wiederum Dictionaries, noch keine Zahlenmatrizen.
-
-So sieht `rows` für unser Example-5-Beispiel gekürzt aus:
-
-```python
-rows = {                                 # Äußeres Dictionary
-    "objects": {                         # Dictionary der Objekte
-        "Housing batch A:0": {           # Dictionary für einen einzelnen Job
-            "released": False,
-            "completed_time": None,
-            # Weitere Felder dieses Jobs.
-        },
-        # Weitere Objekte mit ihren jeweiligen Dictionaries.
-    },
-    "stores": {                          # Dictionary der Stores
-        "start": {                       # Dictionary für einen einzelnen Store
-            "store_id": "start",
-            "count": 0,
-            # Weitere Felder dieses Stores.
-        },
-        # Weitere Stores mit ihren jeweiligen Dictionaries.
-    },
-    # Weitere Gruppen: products, operations, machines, tools,
-    # corridors, layouts, orders, scenarios, configuration_maxima,
-    # routes und selected_actions. Auch sie sind Dictionaries.
-}
-```
-
-**`objects` und `stores` sind hier also Schlüssel im Dictionary `rows`.**
-Ihre Werte sind jeweils weitere Dictionaries:
-
-- `rows["objects"]` enthält die Rohdaten aller Objekte.
-- `rows["objects"]["Housing batch A:0"]` enthält die Felder dieses einen Jobs.
-- `rows["stores"]["start"]` enthält die Felder des Stores `start`.
-
-Erst später kodiert `FieldEncoder` die Einträge. `RLObservationEncoder`
-trägt die Ergebnisse in die Zahlenmatrizen unter `entities` ein:
-
-```text
-rows["objects"] → kodieren → result["entities"]["objects"]
-Rohdaten-Dictionary          2D-Zahlenmatrix
-```
-
-Die Rohdaten bleiben dabei Dictionaries; die Zahlenmatrizen werden separat
-gefüllt. Es entstehen keine Datenbanktabellen oder separaten Dateien.
-
-Derselbe Store kann in mehreren Objektbeschreibungen vorkommen. Über seine
-ID wird er trotzdem nur einmal in `rows["stores"]` aufgenommen.
-Widersprüchliche Angaben zum selben Store führen zu einem Fehler.
-
-**Die Rohdaten sind jetzt geordnet. Als Nächstes wird die Ausgabe vorbereitet.**
-
-`_source_rows()` ist damit fertig und kehrt zu `RLObservationEncoder._encode()`
-zurück. Dort folgen diese beiden Aufrufe aufeinander:
-
-```python
-# In RLObservationEncoder._encode():
-
-# 1. Rohdaten aus der Anfrage in Dictionaries ordnen:
-snapshot, rows = self._source_rows(request)
-
-# 2. Ergebnis-Dictionary mit zunächst nur Nullen vorbereiten:
 result = self.empty_observation()
 ```
 
-**`empty_observation()` ist also eine weitere Hilfsmethode desselben
-`RLObservationEncoder`.** Sie erstellt keine neuen Fabrikdaten und startet
-keine neue Episode. Sie bereitet nur den Speicherplatz für die kodierte
-Ausgabe vor.
-
-„Empty“ bedeutet hier **noch mit Nullen gefüllt**, nicht ein leeres
-Dictionary `{}`. Der Aufbau von `result` sieht für Example 5 gekürzt so aus:
-
-```python
-import numpy as np
-
-result = {
-    "context": np.zeros(55, dtype=np.float32),
-    "entities": {
-        "objects": np.zeros((43, 1597), dtype=np.float32),
-        "objects_mask": np.zeros(43, dtype=np.int8),
-        "stores": np.zeros((35, 2609), dtype=np.float32),
-        "stores_mask": np.zeros(35, dtype=np.int8),
-        # Weitere vorbereitete Tabellen und ihre Zeilenmasken.
-    },
-    "candidates": {
-        "features": np.zeros((37, 141), dtype=np.float32),
-        "mask": np.zeros(37, dtype=np.int8),
-    },
-}
-```
-
-`np.zeros()` legt ein Zahlenarray an und füllt es mit Nullen. Die Größen
-stammen aus der Fabrikkonfiguration und dem Produktionsfall, nicht aus
-einer frei gewählten Anzahl.
-
-Die Bibliothek NumPy stellt diese Arrays bereit. Werte verwenden `float32`
-(32-Bit-Zahlen), Zeilenmasken `int8` mit den Werten `0` oder `1`.
-
-**Was haben wir bis hierher?**
-
-- `snapshot` enthält weiterhin die ursprünglichen Fabrikdaten.
-- `rows["objects"]` enthält die Zustandsdaten aller Objekte, nicht die
-  ganze Entscheidungsanfrage. Weitere Gruppen in `rows` enthalten Stores,
-  Konfigurationen, Routen und vorgemerkte Aktionen.
-- `result` ist das separate Ergebnis-Dictionary. Seine Zahlenarrays sind
-  vorbereitet, enthalten aber noch nur Nullen.
-
-Die ursprüngliche Anfrage ist dabei nicht verschwunden. Insbesondere steht
-in `request.observation.current_object_id` weiterhin, **für welches Objekt
-gerade eine Aktion gewählt werden soll**. Die Objektzustände in `rows`
-beschreiben dagegen alle Objekte.
-
-**Jetzt füllen wir zuerst den bereits vorhandenen Teil `result["context"]`.**
+Das sind drei verschiedene Dictionaries:
 
 ```text
-result["context"]     → 55 Nullen       ← Diesen Teil füllen wir jetzt.
-result["entities"]    → Null-Matrizen   ← Kommt danach.
-result["candidates"]  → Null-Matrix und Maske ← Kommt danach.
+snapshot → die Fabrikdaten aus request.observation
+
+rows → Rohdaten nach Tabellen geordnet, noch nicht kodiert:
+    objects         → {"Job A": {...}, "Maschine A": {...}, ...}
+    stores          → {"start": {...}, ...}
+    products        → {"Rohteil A": {...}, ...}
+    operations      → {"Bearbeitung A": {...}, ...}
+    weitere Konfigurationstabellen
+    routes          → Rest-Routen der Jobs
+    selected_actions → bereits vorgemerkte Aktionen
+
+result → vorbereitetes Ergebnis:
+    context
+    entities
+    candidates
+    Alle Zahlenplätze und Zeilenmasken stehen zunächst auf 0.
 ```
 
-Für `result["context"]` braucht `FieldEncoder` drei Angaben zusammen:
-die Zeit, die ID des aktuellen Objekts und die IDs der auslösenden Objekte.
+`_source_rows()` prüft die Anfrage und ordnet ihre Daten zu. Derselbe Store
+wird anhand seiner ID nur einmal aufgenommen. `empty_observation()` stellt
+den benötigten Speicher als NumPy-Arrays bereit; es führt keine zusätzliche
+Simulation aus.
 
-**Ein Rohdaten-Dictionary namens `context` gibt es bisher noch nicht.**
-Es wurde nicht von `_source_rows()` zurückgegeben und liegt auch nicht
-fertig in `snapshot`.
-
-**`RLObservationEncoder` erstellt es jetzt selbst in seiner Methode
-`_encode()`.** Die Zeit und die Absender-IDs liest er aus `snapshot`;
-die aktuelle Objekt-ID aus `request.observation`. Diese drei vorhandenen
-Angaben fasst er unter dem neuen Variablennamen `context` zusammen:
+**Danach erstellt RLObservationEncoder den Kontext separat** aus `snapshot`
+und der aktuellen Objekt-ID der Anfrage:
 
 ```python
-# Weiter in RLObservationEncoder._encode():
-# Dieses Dictionary wird erst mit dieser Zuweisung neu angelegt.
 context = {
-    "time": snapshot["time"],  # aus snapshot
-
-    # aus request.observation:
+    "time": snapshot["time"],
     "current_object_id": request.observation.current_object_id,
-
-    # aus snapshot:
-    "policy_trigger_sender_ids": snapshot["policy_trigger_sender_ids"],
 }
+if "policy_trigger_sender_ids" in snapshot:
+    context["policy_trigger_sender_ids"] = snapshot["policy_trigger_sender_ids"]
 ```
 
-Im Beispiel sind das die Zeit `0`, die ID `"Housing batch A:0"` und die
-43 Objekt-IDs, die diese erste Anfrage ausgelöst haben.
+`context` ist an dieser Stelle noch ein Dictionary mit ursprünglichen
+Werten. `state_version` und `policy_trigger_event_ids` dienen dagegen nur
+der technischen Zustellung und Gültigkeitsprüfung; sie werden nicht als
+Netzeingaben kodiert.
 
-**Es kommen dabei keine neuen Fabrikdaten hinzu.** `context` ist nur die
-Rohdatensammlung für den Ausgabeplatz `result["context"]`. Im nächsten
-Schritt kodiert `FieldEncoder` dieses Dictionary. Sein Zahlenvektor ersetzt
-dann die 55 Nullen in `result["context"]`.
+##### 3. FieldEncoder rechnet die Werte nach dem Schema um
 
-##### 3. FieldEncoder kodiert den gesamten Kontext
+Die Zuständigkeiten sind getrennt:
 
-Der Aufruf im `RLObservationEncoder` lautet:
+- `ObservationSchema.py` **beschreibt** die Felder und ihre Regeln.
+- `RLObservationEncoder` **stellt** Kontext, Tabellenzeilen und Kandidaten zusammen.
+- `FieldEncoder` **wendet** die jeweiligen Regeln auf deren Werte an.
+
+Für den Kontext lautet der Aufruf:
 
 ```python
 result["context"] = self.fields.encode(self.context_schema, context, "context")
 ```
 
-- `self.fields` ist das `FieldEncoder`-Objekt.
-- `context` ist das gesamte Dictionary aus Schritt 2.
-- `self.context_schema` enthält seine Feldbeschreibung aus
-  [ObservationSchema.py](sources/SpineML/Control/RLPolicy/Shared/ObservationSchema.py).
+`self.context_schema` verweist auf `CONTEXT_FIELDS` aus
+`ObservationSchema.py`. `FieldEncoder` bekommt das Kontext-Dictionary
+zusammen mit dieser Beschreibung und verarbeitet seine Felder in der
+Reihenfolge des Schemas.
 
-**ObservationSchema beschreibt die Regeln. FieldEncoder führt die Umrechnung aus.**
-Für den ganzen Kontext gibt es **einen** Aufruf von `FieldEncoder.encode()`.
-Innerhalb dieses Aufrufs geht `_write()` die Felder in Schema-Reihenfolge durch.
+**Schlüssel und Wert haben unterschiedliche Aufgaben:**
 
-<a id="gemeinsame-feldbeschreibung-statt-ausgewählter-merkmale"></a>
+```python
+"current_object_id": "Job A"
+# Schlüssel           Wert
+```
 
-Die unterstützten Feldformen begegnen uns dabei an folgenden Stellen:
+Der Schlüssel `current_object_id` bestimmt, welche Regel und welche
+Zahlenspalten zu verwenden sind. Die Regel sagt hier: **ID aus dem
+Objektverzeichnis**. Kodiert wird der Wert `"Job A"`.
 
-| Feldtyp | Angabe im Schema | Bedeutung der Angabe | Beispiel aus Example 5 |
-| --- | --- | --- | --- |
-| Zahlenfeld | `float` | Das Feld enthält eine Zahl. Sie wird nach der festen Zahlenregel skaliert. Auch ganze Zahlen sind erlaubt. | `time`, `queue_priority` |
-| Wahrheitswert | `bool` | Das Feld enthält `True` oder `False`. Diese Werte werden als `1` beziehungsweise `0` kodiert. | `released` |
-| Kategorie | Tupel erlaubter Werte | Nennt die zulässigen Kategorien. Der ausgewählte Wert erhält seinen eigenen One-hot-Platz. | `general_state`, `action_type` |
-| ID | `id_from` | Nennt das ID-Verzeichnis, aus dem die Zahlenkennung nachgeschlagen wird, z. B. `"objects"`. | `current_object_id` |
-| Datensatz | Dictionary mit beschriebenen Unterfeldern | Legt für jedes Unterfeld den Namen und seine Kodierregel fest. Die Reihenfolge bestimmt, wie die Zahlenabschnitte hintereinander stehen. | `context`, Objektzeile, `payload` |
-| Geordnete Liste | `items` und `max_length` | **`items`** beschreibt, wie ein einzelner Listeneintrag kodiert wird. **`max_length`** nennt den Kapazitätsschlüssel, hier `"max_tools"` für fünf Plätze. | `tool_type_names` |
-| ID-zu-Wert-Dictionary | `keys_from`, `values` und `max_length` | **`keys_from`** nennt das ID-Verzeichnis der Schlüssel, hier `"tools"`. **`values`** beschreibt die zugeordneten Werte, hier `float`. **`max_length`** nennt den Kapazitätsschlüssel, hier `"max_tools"`. | `remaining_life_units_by_tool` |
-| ID-Sammlung | `members_from` und `max_length` | **`members_from`** nennt das Verzeichnis der möglichen IDs, hier `"objects"`. Pro ID wird nur die Mitgliedschaft mit `1` oder `0` markiert. **`max_length`** nennt den Kapazitätsschlüssel, hier `"max_entities"` für 43 Plätze. | `policy_trigger_sender_ids` |
-
-Diese Schema-Angaben sind **Anweisungen für `FieldEncoder`**, keine
-zusätzlichen Zustandsdaten der Fabrik. Bei `max_length` steht der Name eines
-Kapazitätswerts, nicht direkt die Anzahl der Plätze.
-
-**Zuerst die beiden Kennzeichnungen**
-
-Jedes beschriebene Feld beginnt mit zwei Zahlen:
+Angenommen, das Objektverzeichnis enthält genau diese drei IDs:
 
 ```text
-present → Ist das Feld vorhanden?
-known   → Ist sein Wert gesetzt, also nicht None?
+Job A → 1 / 4 = 0.25
+Job B → 2 / 4 = 0.50
+Job C → 3 / 4 = 0.75
 ```
 
-Auch der ganze Kontext ist ein Datensatz und beginnt deshalb mit `[1, 1]`.
-Danach folgen die Zahlenabschnitte seiner drei Felder.
+Die sortierten `N` IDs erhalten die Kennungen `(i + 1) / (N + 1)`.
+Bei drei IDs ist der Nenner deshalb `4`. Die Kennungen liegen zwischen
+`0` und `1`; `0` bleibt für nicht belegte Kennungen frei. Sie sind feste
+Kennungen, keine Scores, Entfernungen oder gelernten Merkmale.
 
-<a id="zahlen-fehlende-werte-und-masken"></a>
-
-**Das Zahlenfeld time**
-
-Im Schema steht für `time` der Typ `float`. Auch ganze Zahlen wie `0`
-sind als Eingabewert erlaubt. Ein Zahlenfeld hat fünf Spalten:
+Damit ergibt sich für dieses einzelne Feld:
 
 ```text
-[vorhanden, bekannt, skalierter Wert, positiv unendlich, negativ unendlich]
+[1, 1, 0.25]
+ │  │    └─ Zahlenkennung von Job A
+ │  └────── Wert bekannt
+ └───────── Feld vorhanden
 ```
 
-Die Formel `x / (1 + abs(x))` begrenzt den Zahlenbereich mathematisch auf
-Werte zwischen `−1` und `1`. Große Beträge werden zusammengedrückt,
-nicht abgeschnitten. `abs(x)` steht nur im Nenner; das Vorzeichen von `x`
-bleibt erhalten:
+Die Verzeichnisse werden beim ersten Kodieren aufgebaut und danach
+beibehalten. Verweise auf dieselbe ID im selben Verzeichnis erhalten
+denselben Zahlenwert. Objekte und Stores haben getrennte Verzeichnisse;
+gleiche Namen müssen dort nicht dieselbe Zahl erhalten.
+
+**Ein tatsächlicher Ausschnitt aus Example 0:** In der ersten
+Freigabeanfrage lautet die Objekt-ID `"Order 1.1:0"`. Der Encoder schreibt
+für dieses Feld folgende drei Zahlen in den Kontext:
 
 ```text
-0  →  0 / (1 + 0) = 0       → [1, 1, 0,    0, 0]
-1  →  1 / (1 + 1) = 0.5     → [1, 1, 0.5,  0, 0]
-−3 → −3 / (1 + 3) = −0.75   → [1, 1, −0.75, 0, 0]
+"current_object_id": "Order 1.1:0"
+→ context[7:10] = [1, 1, 0.25]
 ```
 
-Für unsere Anfrage ist `time=0`, also wird `[1, 1, 0, 0, 0]` eingetragen.
-Diese Umrechnung wird nicht gelernt; es werden keine Mittelwerte oder
-Standardabweichungen aus Trainingsdaten berechnet.
+Das bedeutet ebenfalls: Feld vorhanden, Wert bekannt, feste Zahlenkennung
+des Jobs. Dies ist nur der Ausschnitt dieses Feldes, nicht der ganze Kontext.
 
-Sonderfälle werden ausdrücklich behandelt:
+**Welche Feldbeschreibungen gibt es?**
+
+| Angabe im Schema | Bedeutung |
+| --- | --- |
+| `float` | Zahlenwert, beispielsweise eine Zeit oder Kapazität. |
+| `bool` | Wahrheitswert `True` oder `False`. |
+| Tupel erlaubter Werte | Zustandskategorie; genau der passende Kategorieplatz wird `1`, die anderen bleiben `0` (one-hot). |
+| `id_from` | Wert ist eine ID aus dem genannten Verzeichnis. |
+| Dictionary mit Unterfeldern | Jedes Unterfeld wird nach seiner eigenen Beschreibung kodiert. |
+| `items` und `max_length` | Geordnete Liste: `items` beschreibt einen Eintrag; `max_length` nennt die vorbereitete Kapazität. |
+| `keys_from`, `values` und `max_length` | ID-zu-Wert-Dictionary: `keys_from` nennt das ID-Verzeichnis; `values` beschreibt den zugehörigen Wert; `max_length` begrenzt die vorbereiteten Plätze. |
+| `members_from` und `max_length` | ID-Sammlung: ein Ja/Nein-Platz je möglicher ID, keine geordnete Liste von Zahlenkennungen. |
+
+**Zahlen werden begrenzt, nicht abgeschnitten.** Für endliche Werte gilt
+`x / (1 + abs(x))`. Das Ergebnis liegt mathematisch strikt zwischen `−1` und `1`.
+Nur im Nenner wird der Betrag verwendet; das Vorzeichen bleibt erhalten:
+`3 → 0.75`, `−3 → −0.75` und `0 → 0`.
+
+| Einzelnes Feld | Kodierung |
+| --- | --- |
+| Zahl `1` | `[1, 1, 0.5, 0, 0]` |
+| Zahl `0` | `[1, 1, 0, 0, 0]` |
+| `+inf` | `[1, 1, 1, 1, 0]` |
+| `−inf` | `[1, 1, −1, 0, 1]` |
+| `None` bei erlaubtem unbekanntem Zahlenwert | `[1, 0, 0, 0, 0]` |
+| Fehlendes Zahlenfeld, sofern erlaubt | `[0, 0, 0, 0, 0]` |
+| Boolean `False` / `True` | `[1, 1, 0]` / `[1, 1, 1]` |
+| Kategorie `"defect"` bei `("intact", "defect", "scrap")` | `[1, 1, 0, 1, 0]` |
+
+Die fünf Spalten eines Zahlenfeldes bedeuten:
+`present, known, Zahlenwert, positiv unendlich, negativ unendlich`.
+So kann eine unbegrenzte Kapazität dargestellt werden, ohne einen
+unendlichen Wert an das Netz zu übergeben. `NaN` wird abgelehnt.
+
+**Fehlender Schlüssel ist nicht dasselbe wie Wert None:**
+
+```python
+{}                        # Schlüssel fehlt: nur mit allow_missing erlaubt.
+{"completed_time": None}  # Schlüssel vorhanden, Wert nicht gesetzt: allow_none nötig.
+{"completed_time": 0}     # Schlüssel vorhanden, bekannter Zahlenwert 0.
+{"released": False}       # Schlüssel vorhanden, bekannter Wahrheitswert False.
+```
+
+`allow_missing=True` sagt `FieldEncoder`: **Der Schlüssel darf fehlen.**
+`allow_none=True` sagt: **Der Schlüssel darf den Wert None enthalten.**
+Die Erlaubnisse sind unabhängig und fügen keine zusätzlichen Zahlenspalten
+hinzu. Pflichtangaben einer angebotenen Aktion werden zusätzlich geprüft.
+Erlaubte Sondertexte wie `"unconfigured"` haben eigene Ja/Nein-Spalten.
+
+**Wie werden mehrere Werte angeordnet?**
 
 ```text
-+inf → [1, 1,  1, 1, 0]  # positiv unendlich
-−inf → [1, 1, −1, 0, 1]  # negativ unendlich
-NaN  → Fehlermeldung
+Datensatz:
+    Schema: zuerst released, dann queue_priority
+    Eingabe: {"queue_priority": 1, "released": True}
+    Ausgabeabschnitte: [1, 1 | 1, 1, 1 | 1, 1, 0.5, 0, 0]
+    → Datensatzkennzeichnungen | released | queue_priority
+
+Geordnete Liste mit drei vorbereiteten Plätzen:
+    Eingabe [1, 0]
+    → erster Platz: Zahl 1, zweiter Platz: Zahl 0, dritter Platz: nur Nullen
+    → beide vorhandenen Zahlen behalten ihre Reihenfolge.
+
+ID-zu-Wert-Dictionary:
+    Verzeichnis: Werkzeug A, Werkzeug B, Werkzeug C
+    Eingabe: {"Werkzeug B": 2}
+    → Platz A bleibt leer; Platz B enthält kodierte ID und Wert 2;
+      Platz C bleibt leer. Die Einfügereihenfolge bestimmt keinen Platz.
+
+ID-Sammlung mit members_from:
+    Verzeichnis: Job A, Job B, Job C
+    Eingabe: ["Job C", "Job A", "Job A"]
+    Ergebnis: [1, 1 | 1, 0, 1]
+    → Sammlung vorhanden/bekannt | A enthalten, B nicht, C enthalten
 ```
 
-Echtes Unendlich und `NaN` werden damit nicht als Zahlen an das Netz
-weitergegeben. `1` und `−1` sind normale endliche Eingabewerte.
+`|` trennt hier nur lesbare Abschnitte und wird nicht gespeichert.
+Auch Datensätze und Listen haben eigene `present`-/`known`-Kennzeichnungen.
+Die Zahlenabschnitte werden ohne Trennzeichen hintereinander geschrieben.
 
-<a id="wie-text-ids-und-ihre-verweise-kodiert-werden"></a>
+##### 4. Tabellen und Kandidaten füllen
 
-**Die ID current_object_id**
+Nach dem Kontext kodiert `RLObservationEncoder` jede Rohdatenzeile in
+`rows` mit `FieldEncoder` und schreibt sie in die passende Ergebnismatrix.
+Die Tabellenzeilen werden nach ihren Schlüsseln sortiert; die Zahlenspalten
+folgen dem Schema. Kandidaten behalten dagegen ihre Angebotsreihenfolge,
+damit der spätere Index dieselbe Aktion bezeichnet.
 
-Im Schema verweist `id_from="objects"` auf das Objektverzeichnis.
-`RLObservationEncoder` legt dieses Verzeichnis beim ersten Kodieren an:
-Er sortiert die vorhandenen Objekt-IDs mit `sorted` und vergibt ihre Kennungen
-nach `(i + 1) / (N + 1)`. `i` beginnt bei null, `N` zählt die registrierten IDs.
-
-In Example 5 gibt es 43 Objekt-IDs. `"Housing batch A:0"` ist der
-16. Eintrag, also an Position `i=15`:
+Für jede echte Zeile wird ihre Zeilenmaske `1`. Auffüllzeilen bleiben `0`.
+Beispiel mit zwei angebotenen Aktionen und vier vorbereiteten Plätzen:
 
 ```text
-Kennung = (15 + 1) / (43 + 1)
-        = 16 / 44
-        ≈ 0.36363637
-
-Kodierter Feldabschnitt:
-[1, 1, 0.36363637]
+candidates["mask"] = [1, 1, 0, 0]
+                     │  │  └─── zwei leere Auffüllplätze
+                     └──┴────── zwei echte Aktionskandidaten
 ```
 
-Der Nenner `44` bedeutet nicht, dass es 44 Objekte gibt. Die Regel verwendet
-`N+1`, damit die Kennungen zwischen `0` und `1` liegen. Die Kennung bewertet
-den Job nicht und wird nicht trainiert. Gezählt werden die tatsächlich
-registrierten IDs, nicht die maximal vorbereiteten Zeilen.
+Ein leerer Store ist trotzdem eine echte Storezeile: Seine Belegung ist
+`0`, seine Zeilenmaske `1`. Die Zeilenmaske ist weder eine Feldkennzeichnung
+noch die zusätzliche Wartemaske des Actors.
 
-`FieldEncoder` schlägt diese vorbereitete Kennung nach. Alle Objektverweise
-auf `"Housing batch A:0"` verwenden dieselbe Kennung. Objektzustände können
-sich ändern, ohne dass die Kennung neu vergeben wird. Stores und Werkzeuge
-haben eigene Verzeichnisse; IDs aus verschiedenen Verzeichnissen werden
-nicht miteinander gleichgesetzt. Eine unbekannte ID führt zu einem Fehler.
+##### 5. Die fertige Beobachtung an den Actor übergeben
 
-Der Kontext enthält nicht noch einmal den ganzen Jobzustand. Seine ID
-verweist auf die passende Zeile der Objekttabelle:
-
-```text
-ID im Kontext:                  0.36363637
-ID in Objektzeile 15:           0.36363637
-Zustandsdaten in dieser Zeile:  Housing batch A:0
-```
-
-**Die ID-Sammlung policy_trigger_sender_ids**
-
-Hier steht im Schema `members_from="objects"`. Das heißt:
-**Für jede Objekt-ID wird nur markiert, ob sie in der gelieferten Sammlung
-enthalten ist.** `max_length="max_entities"` verweist auf die Kapazität `43`.
-
-In dieser ersten Anfrage sind alle 43 Objekte enthalten:
-
-```text
-[1, 1]        # Sammlung vorhanden und bekannt
-43-mal die 1  # Jedes der 43 Objekte ist enthalten.
-```
-
-Wäre eine ID nicht enthalten, stünde an ihrem festen Mitgliedschaftsplatz
-`0`. Reihenfolge und Wiederholungen in der gelieferten Sammlung ändern
-diese Kennzeichnung nicht. Das sind keine 43 skalaren ID-Kennungen,
-sondern 43 Ja/Nein-Angaben.
-
-**Der fertige Kontextvektor**
-
-Die vier Abschnitte werden direkt hintereinander geschrieben. Dasselbe
-Ergebnis lässt sich mit NumPy so darstellen:
+Das von `encode()` zurückgegebene Dictionary enthält jetzt NumPy-Arrays:
 
 ```python
-import numpy as np
-
-context_vector = np.array(
-    [1, 1]                    # Ganzes Kontext-Dictionary
-    + [1, 1, 0, 0, 0]         # time
-    + [1, 1, 16 / 44]         # current_object_id
-    + [1, 1] + [1] * 43,      # policy_trigger_sender_ids
-    dtype=np.float32,
-)
-```
-
-Das sind **`2 + 5 + 3 + 2 + 43 = 55` Zahlen in einem 1D-Vektor**.
-NumPy zeigt dafür die Form `(55,)` an. Die gezeigten Dezimalwerte sind
-teilweise gerundet; gespeichert wird mit `float32`.
-
-<a id="entitäten-aktuelles-objekt-und-aktionen"></a>
-
-##### 4. FieldEncoder kodiert die Entitätstabellen zeilenweise
-
-Jetzt werden die Einträge aus `rows` kodiert. **Ein Aufruf verarbeitet eine
-ganze Zeile**, zum Beispiel die Daten eines Jobs oder Stores:
-
-```python
-for name, table in self.tables.items():
-    for index, key in enumerate(sorted(rows[name])):
-        source = rows[name][key]
-        result["entities"][name][index] = self.fields.encode(
-            table["fields"], source, name,
-        )
-        result["entities"][name + "_mask"][index] = 1
-```
-
-Innerhalb jeder Zeile kodiert `FieldEncoder` die Felder nach ihrer
-Beschreibung. Beim Job `"Housing batch A:0"` entstehen unter anderem:
-
-| Feld | Rohwert | Zahlenabschnitt |
-| --- | --- | --- |
-| `released` | `False` | `[1, 1, 0]` |
-| `queue_priority` | `0` | `[1, 1, 0, 0, 0]` |
-| `completed_time` | `None` | `[1, 0, 0, 0, 0]` |
-| `general_state` | `"intact"` | `[1, 1, 1, 0, 0]` |
-| `processing_state` | `"unconfigured"` | `[1, 1, 0, 1, 0]` |
-
-- **Boolean:** `False → 0`, `True → 1`, jeweils hinter `present` und `known`.
-- **None:** `allow_none=True` erlaubt einen vorhandenen Schlüssel ohne
-  gesetzten Wert. Der Schlüssel `completed_time` darf beim Job aber nicht fehlen.
-- **Kategorie:** Bei `general_state` stehen nach den beiden Kennzeichnungen
-  drei One-hot-Plätze für `intact`, `defect` und `scrap`.
-- **ID-Sonderwert:** `processing_state` enthält normalerweise eine Produkt-ID.
-  Für `unconfigured` und `defect` gibt es zusätzliche Kennzeichnungsspalten.
-
-**Listen und ID-zu-Wert-Dictionaries**
-
-Dieselbe Anfrage enthält für die Maschine `"SimMachine:Near basic:left"`:
-
-```python
-tool_type_names = ["Roughing tool", "Milling tool", "Drill tool"]
-
-remaining_life_units_by_tool = {
-    "Roughing tool": 48,
-    "Milling tool": 32,
-    "Drill tool": 28,
-}
-```
-
-Beide werden zu **1D-Zahlenabschnitten der Maschinenzeile**. Gerundet:
-
-**`tool_type_names` → 17 Zahlen**
-
-```python
-tool_type_names_encoded = np.array([
-    1, 1,                    # Liste vorhanden und bekannt
-    1, 1, 0.83333331,         # Roughing tool
-    1, 1, 0.33333334,         # Milling tool
-    1, 1, 0.16666667,         # Drill tool
-    0, 0, 0,                 # Freier Platz
-    0, 0, 0,                 # Freier Platz
-], dtype=np.float32)
-```
-
-**`remaining_life_units_by_tool` → 42 Zahlen**
-
-```python
-remaining_life_units_by_tool_encoded = np.array([
-    1, 1,                                    # Dictionary vorhanden und bekannt
-    1, 1, 0.16666667, 1, 1, 0.96551722, 0, 0, # Drill tool: 28
-    1, 1, 0.33333334, 1, 1, 0.96969700, 0, 0, # Milling tool: 32
-    0, 0, 0, 0, 0, 0, 0, 0,                  # Kein Eintrag für Polishing tool
-    0, 0, 0, 0, 0, 0, 0, 0,                  # Kein Eintrag für Precision tool
-    1, 1, 0.83333331, 1, 1, 0.97959185, 0, 0, # Roughing tool: 48
-], dtype=np.float32)
-```
-
-**Routen**
-
-Eine Route des aktuellen Jobs enthält diese beiden geordneten Folgen:
-
-```python
-operation_sequence = [
-    "Rough blank A", "Basic housing milling", "Housing finishing",
-]
-machine_sequence = ["Near basic", "Near basic", "Near finishing"]
-```
-
-Die Namen werden über das Operations- beziehungsweise Maschinenverzeichnis
-in ID-Kennungen umgerechnet. Die Reihenfolge bleibt erhalten. Jede Folge
-ergibt hier **11 Zahlen**: zwei Kennzeichnungen für die Liste und drei
-Zahlen je ID. Die Feldabschnitte der Routenzeile sehen gerundet so aus:
-
-```python
-operation_sequence_encoded = np.array([
-    1, 1,                    # Liste vorhanden und bekannt
-    1, 1, 0.76923078,         # Rough blank A
-    1, 1, 0.23076923,         # Basic housing milling
-    1, 1, 0.46153846,         # Housing finishing
-], dtype=np.float32)
-
-machine_sequence_encoded = np.array([
-    1, 1,                    # Liste vorhanden und bekannt
-    1, 1, 0.69230771,         # Near basic
-    1, 1, 0.69230771,         # Near basic erneut
-    1, 1, 0.84615386,         # Near finishing
-], dtype=np.float32)
-```
-
-Die vollständige Routenzeile hat **37 Zahlen**. Hinzu kommen die
-Jobkennung und die beiden Restanzahlen. Beide Anzahlen sind hier `3`
-und werden zu `3 / (1 + 3) = 0.75`:
-
-```python
-route_encoded = np.concatenate([
-    np.array([1, 1], dtype=np.float32),             # Ganzer Datensatz
-    np.array([1, 1, 0.36363637], dtype=np.float32),  # Housing batch A:0
-    operation_sequence_encoded,                   # 11 Zahlen
-    machine_sequence_encoded,                     # 11 Zahlen
-    np.array([1, 1, 0.75, 0, 0], dtype=np.float32),  # 3 Operationen
-    np.array([1, 1, 0.75, 0, 0], dtype=np.float32),  # 3 Maschineneinsätze
-])
-```
-
-Die Routen werden vor der Kodierung vom ActionGenerator bereitgestellt.
-Der Encoder übernimmt alle Alternativen und ihre Restanzahlen in `routes`;
-er sucht keinen besten Weg aus.
-
-**Übrige Tabellen und Zeilenmasken**
-
-Konfigurationstabellen und `selected_actions` werden durch dieselbe Schleife
-kodiert. `machines` enthält Maschinenkonfigurationen, `objects` die laufenden
-Zustände. `selected_actions` enthält nur die vorgemerkten Aktionen dieser
-Auswahlrunde.
-
-Ein tatsächlich vorhandener Eintrag bekommt Zeilenmaske `1`. Auch der
-leere Store `"start"` mit `count=0` ist eine echte Zeile. Unbenutzte vorbereitete
-Zeilen bleiben null und bekommen Maske `0`; sie sind keine fehlerhaften Datensätze.
-
-##### 5. FieldEncoder kodiert die angebotenen Aktionen
-
-Die zwei Kandidaten behalten ihre Reihenfolge:
-`0 → release_job`, `1 → wait_job`. Jeder Kandidat wird als ganze Zeile kodiert:
-
-```python
-for index, action in enumerate(request.candidates):
-    result["candidates"]["features"][index] = self.fields.encode(
-        self.candidate_schema, action, "candidate",
-    )
-    result["candidates"]["mask"][index] = 1
-```
-
-`action_type` ist eine Kategorie mit 16 möglichen Werten:
-
-```text
-release_job → [1, 1, 1, 0, ...]
-wait_job    → [1, 1, 0, 1, ...]
-```
-
-Nach `present` und `known` folgen 16 One-hot-Plätze. Der Feldabschnitt hat
-deshalb 18 Zahlen. `...` kürzt hier nur die weiteren Plätze ab.
-
-Der **Payload** wird wie ein Dictionary mit Unterfeldern kodiert:
-
-| Kandidat | Feld | Zahlenabschnitt |
-| --- | --- | --- |
-| Freigeben | `released=True` | `[1, 1, 1]` |
-| Freigeben | `release_time=0` | `[1, 1, 0, 0, 0]` |
-| Warten | `released` fehlt | `[0, 0, 0]` |
-| Warten | `release_time` fehlt | `[0, 0, 0, 0, 0]` |
-
-`allow_missing=True` erlaubt einen fehlenden Schlüssel; `allow_none=True`
-würde dagegen einen vorhandenen Schlüssel mit Wert `None` erlauben.
-Für `release_time` ist `None` nicht erlaubt. Außerdem prüft
-`RLObservationEncoder` die Pflichtfelder je Aktion: Eine Freigabe braucht
-`release_time`, eine Warteaktion nicht.
-
-Der leere Payload `{}` macht die Warteaktion **nicht** zur Auffüllzeile.
-Beide Aktionen sind angeboten und bekommen Belegungsmaske `1`:
-
-```python
-# Zwei echte Kandidaten, danach 35 unbenutzte Plätze:
-np.array([1, 1] + [0] * 35, dtype=np.int8)
-```
-
-Eine Kandidatenzeile hat `2 + 18 + 121 = 141` Zahlen für Datensatz,
-Aktionstyp und Payload. Bei `selected_actions` kommen drei Zahlen für
-`target_id` dazu: insgesamt 144.
-
-Die Belegungsmaske sagt nur, welche Zeilen vorhanden sind. Die zusätzliche
-**Wartemaske des Actors** kann die angebotene Warteaktion später sperren,
-weil auch eine andere gültige Aktion möglich ist.
-
-<a id="wie-daraus-die-vollständige-netzeingabe-entsteht"></a>
-
-##### 6. SpineRLEnv speichert das fertige Ergebnis
-
-`encode()` gibt das gefüllte Ergebnis zurück. `SpineRLEnv` speichert es mit
-der bereits gezeigten Zuweisung:
-
-```python
-self._observation = self.encoder.encode(value)
-```
-
-<a id="dasselbe-beispiel-nach-der-kodierung"></a>
-
-Gekürzt sieht das Dictionary so aus. `...` lässt nur lange Zahlenarrays
-aus der Darstellung weg:
-
-```text
 self._observation = {
-    "context": context_vector,              # 1D: 55 Zahlen
+    "context": context_vector,       # 1D-Array
     "entities": {
-        "objects": array([[...], ...]),     # 43 × 1597
-        "objects_mask": array([...]),       # 43 Werte
-        "stores": array([[...], ...]),      # 35 × 2609
-        "stores_mask": array([...]),        # 35 Werte
-        # Weitere Tabellen und ihre Zeilenmasken.
+        "objects": object_matrix,    # eine kodierte Objektzeile pro echtem Objekt
+        "objects_mask": object_mask,
+        "stores": store_matrix,
+        "stores_mask": store_mask,
+        # Weitere Tabellen und ihre Zeilenmasken ...
     },
     "candidates": {
-        "features": array([[...], ...]),    # 37 × 141
-        "mask": array([1, 1, 0, ..., 0]),    # 37 Werte
+        "features": candidate_matrix,
+        "mask": candidate_mask,
     },
 }
 ```
 
-**`context` ist ein 1D-Vektor. Die Entitäts- und Kandidatentabellen sind
-getrennte 2D-Matrizen mit eigenen 1D-Masken.** Sie werden nicht zu einem
-einzigen großen Zahlenvektor zusammengeklebt.
+Die Variablennamen stehen hier für die fertigen Arrays, nicht für weitere
+Rohdaten. Wertearrays verwenden `float32`, Zeilenmasken `int8` mit `0` oder
+`1`. Ihre Größen werden aus der Fabrik und dem Produktionsfall bestimmt
+und mit dem Netz gespeichert; es gibt keine universelle feste Zeilen- oder
+Spaltenzahl für alle Fabriken.
 
-| Daten aus der Anfrage | Stelle im Ergebnis |
-| --- | --- |
-| `request.observation` | `context` und die Fabriktabellen in `entities` |
-| `request.selected_actions` | `entities["selected_actions"]` mit Zeilenmaske |
-| `request.candidates` | `candidates["features"]` und `candidates["mask"]` |
-
-Die Anfrage enthält also Rohdaten; `self._observation` enthält die fertige
-Netzeingabe. Bei dieser Kodierung wird keine neue Aktion ausgewählt.
-
-#### Konkrete Eingabeformen für Example 5
-
-Die Formen geben die vorbereiteten Plätze an, nicht die aktuelle Belegung.
-In unserer Anfrage sind beispielsweise zwei von 37 Kandidatenplätzen und
-19 von 43 Plätzen für vorgemerkte Aktionen belegt.
-
-| Eingabefeld                          | Form           | Inhalt                                |
-| ------------------------------------ | -------------- | ------------------------------------- |
-| `context`                          | `(55,)`      | Kontextvektor                         |
-| `entities["objects"]`              | `(43, 1597)` | Laufende Objektzustände              |
-| `entities["stores"]`               | `(35, 2609)` | Stores und ihre Inhalte               |
-| `entities["products"]`             | `(8, 25)`    | Produktkonfigurationen                |
-| `entities["operations"]`           | `(12, 27)`   | Operationskonfigurationen             |
-| `entities["machines"]`             | `(12, 59)`   | Maschinenkonfigurationen              |
-| `entities["tools"]`                | `(5, 20)`    | Werkzeugkonfigurationen               |
-| `entities["corridors"]`            | `(3, 61)`    | Korridorkonfigurationen               |
-| `entities["layouts"]`              | `(1, 31)`    | Layoutkonfiguration                   |
-| `entities["orders"]`               | `(8, 26)`    | Auftragskonfigurationen               |
-| `entities["scenarios"]`            | `(1, 31)`    | Szenariokonfiguration                 |
-| `entities["configuration_maxima"]` | `(1, 22)`    | Konfigurationsmaxima                  |
-| `entities["selected_actions"]`     | `(43, 144)`  | Vorgemerkte Aktionen                  |
-| `entities["routes"]`               | `(3024, 37)` | Rest-Routen aller Jobs                |
-| `candidates["features"]`           | `(37, 141)`  | Zahlenzeilen der angebotenen Aktionen |
-| `candidates["mask"]`               | `(37,)`      | Belegungsmaske der Kandidaten         |
-
-Wertearrays verwenden `float32`, Zeilenmasken `int8` mit `0` oder `1`.
-Die Arraygrößen stammen aus der Fabrikkonfiguration und dem Produktionsfall.
-Ungültige Daten führen zu einem Fehler, nicht zu stillen Datenverlusten.
-**Der Encoder rechnet Daten um; er trainiert kein Netz.**
+Unbekannte IDs, fehlende Pflichtfelder und zu viele Einträge führen zu
+einem Fehler statt zu stillen Datenverlusten. `network_schema` beschreibt
+die Masken und ID-Verbindungen zwischen den Eingabegruppen. Der Actor
+bekommt damit die Zahlen und die feste Beschreibung ihrer Verbindungen.
 
 <a id="netz-und-gespeicherte-modelle"></a>
 
@@ -3747,8 +3414,10 @@ wandelt die NumPy-Arrays mit `torch.as_tensor(..., device=self.device)` in
 PyTorch-Tensoren um. Beim CUDA-Training liegen sie auf der GPU.
 Zahlen werden als Gleitkommawerte, Masken als `True`/`False` verarbeitet.
 
-Ein **Batch** enthält `B` Beobachtungen. Die Formen sind dann beispielsweise
-`(B, 55)` für den Kontext und `(B, 43, 1597)` für die Objekte.
+Ein **Batch** enthält `B` Beobachtungen. Aus einem Kontextvektor mit `C`
+Zahlen wird die Form `(B, C)`. Eine Objekttabelle mit `N` vorbereiteten Zeilen
+und `F` Zahlenspalten erhält die Form `(B, N, F)`. Die konkreten Werte für
+`C`, `N` und `F` hängen von der Fabrik und der Kodierung ab.
 
 Der Actor hat **eigene gelernte Encoder**, also kleine neuronale Teilnetze:
 
@@ -3860,7 +3529,7 @@ available_actions = [
     {  # Platz 0: Job freigeben
         "action_type": "release_job",
         "payload": {
-            "processing_state": "Blank A",
+            "processing_state": "Rohteil A",
             "release_time": 0,
             "target_store_id": "start",
             "released": True,
@@ -3970,56 +3639,24 @@ Dabei erledigen die Hüllen ihre Zusatzaufgaben:
   `step()`. Dazu gehören Simulation, Aktionsauswahl und Wartezeiten –
   **nicht das anschließende Lernen**.
 
-  **Tatsächliches Messergebnis:** Die erste protokollierte Episode des
-  Trainings `mc_masked_baseline_1000` lief mit Worker `1` und Simulations-Seed
-  `2`. Sie schloss 24 von 24 Jobs ab. Quelle: erster Eintrag in
-  [`episodes.jsonl`](trained_models/monte-carlo/mc_masked_baseline_1000/episodes.jsonl).
-
-  ```text
-  In der simulierten Fabrik vergingen:                 863 Stunden
-  Auf dem damaligen Trainingsrechner dauerte der Lauf: 90.2343 Sekunden
-
-  episode_elapsed_seconds = 90.2343022999994  # Reale Episodenlaufzeit auf dem Rechner [Sekunden]
-  simulation_time         = 863.0             # Simulationsuhr am Episodenende [simulierte Stunden]
-  ```
-
-  Das sind ungefähr 1 Minute und 30 Sekunden reale Laufzeit für diese
-  einzelne Episode, keine feste Dauer für alle Episoden.
-
   **`episode_summary` ist der Abschlussbericht dieser einen Episode als
   JSON-Text.** Er enthält die Zusatzinfos der Umgebung und die von
-  `_EpisodeInfo` ergänzten Angaben.
+  `_EpisodeInfo` ergänzten Angaben:
 
-  **Die beiden Zeit-Schlüssel haben unterschiedliche Bedeutungen und Einheiten:**
+  - **`episode_elapsed_seconds`:** Reale Episodenlaufzeit auf dem Rechner
+    in Sekunden. Im gespeicherten Episodenprotokoll heißt sie `elapsed_seconds`.
+  - **`simulation_time`:** Stand der simulierten Fabrikuhr am Episodenende
+    in Stunden, nicht Sekunden Rechenzeit. Im Episodenprotokoll heißt dieses
+    Feld `simulation_end_time`.
+  - **`training_worker_number` und `worker_pid`:** Worker-Nummer und
+    Prozess-ID des Workers. Die Prozess-ID ist eine technische Laufzeitangabe.
+  - **`episode_seed`:** Simulations-Seed dieser Episode.
+  - **Kosten, Kennzahlen und Endgrund:** Ergebnis der abgeschlossenen
+    Episode einschließlich fertiger und unfertiger Jobs.
 
-  - **`episode_elapsed_seconds` → reale Episodenlaufzeit in Sekunden.**
-    Hier: ungefähr 90 Sekunden auf dem Trainingsrechner. Im gespeicherten
-    Episodenprotokoll heißt dieses Feld `elapsed_seconds`.
-  - **`simulation_time` → Stand der simulierten Fabrikuhr am Episodenende
-    in Stunden.** Hier: 863 simulierte Stunden seit Simulationsbeginn,
-    **nicht 863 Sekunden Rechenzeit**. Im gespeicherten Episodenprotokoll
-    heißt dieses Feld `simulation_end_time`.
+  Reale Laufzeit und simulierte Fabrikzeit werden unabhängig voneinander
+  gemessen. Keine dieser Angaben bedeutet eine feste Dauer für alle Episoden.
 
-  Gekürzter Ausschnitt mit den protokollierten Werten dieser Episode,
-  unter den Feldnamen aus den Abschlussinfos:
-
-  ```json
-  {
-    "training_worker_number": 1,
-    "episode_seed": 2,
-    "episode_elapsed_seconds": 90.2343022999994,
-    "simulation_time": 863.0,
-    "global_cost": 15.47543059743043,
-    "metrics": {
-      "completed_jobs": 24,
-      "unfinished_jobs": 0
-    }
-  }
-  ```
-
-  `training_worker_number` ist die Worker-Nummer. Die Prozess-ID
-  (`worker_pid`) wird ebenfalls von `_EpisodeInfo` ergänzt, ist aber im
-  gespeicherten Episodenprotokoll nicht enthalten und deshalb hier ausgelassen.
 
   **Während der Episode:** `episode_summary = ""`
 
@@ -4294,7 +3931,7 @@ $$
 K_{\mathrm{Training}} = K_{\mathrm{global}} + \lambda_{\mathrm{unfertig}} \cdot \frac{U}{N} + \lambda_{\mathrm{Abbruch}} \cdot I_{\mathrm{Zeitlimit}}
 $$
 
-Die beiden Zuschläge werden vor einem neuen Training im Webformular eingestellt. Sie werden mit dem Lauf gespeichert und beim Fortsetzen unverändert übernommen. Das mitgelieferte Example-5-Netz und die folgenden Rechenbeispiele verwenden die Vorgaben `20` und `30`.
+Die beiden Zuschläge werden vor einem neuen Training im Webformular eingestellt. Sie werden mit dem Lauf gespeichert und beim Fortsetzen unverändert übernommen. Die folgenden schematischen Rechenbeispiele verwenden die Vorgaben `20` und `30`.
 
 $$
 R_{\mathrm{Ende}} = \frac{1}{1 + K_{\mathrm{Training}}}
@@ -4344,35 +3981,29 @@ Da die Globalkosten nicht negativ sind und bei einem Zeitlimit mindestens ein Jo
 \boxed{\overline{K}_{\mathrm{Ref}} < \lambda_{\mathrm{Abbruch}} + \frac{\lambda_{\mathrm{unfertig}}}{N_{\mathrm{gesamt}}}}
 ```
 
-###### 3. Anwendung auf Example 5 mit den Vorgaben 20 und 30
+###### 3. Schematisches Rechenbeispiel mit den Vorgaben 20 und 30
 
-Bei [Example 5](sources/simulationexamples/example_5.py) mit 24 Jobs ergaben die
-[zehn Referenzläufe der Standardheuristik](trained_models/monte-carlo/mc_masked_baseline_1000/manifest.json)
-im Mittel 11,9875 Punkte. Mit den Strafgewichten 30 für das Zeitlimit und
-20 für den Anteil unfertiger Jobs ergibt sich
-
-```math
-11{,}9875 < 30 + \frac{20}{24}
-```
+Angenommen, eine Fabrik hat zehn Jobs und ihre mittleren Referenzkosten
+betragen zwölf Punkte. Das sind Beispielwerte, keine Messung eines
+tatsächlichen Trainingslaufs. Mit den Zuschlägen `20` und `30` gilt:
 
 ```math
-\boxed{11{,}9875 < 30{,}8333}
+12 < 30 + \frac{20}{10} = 32
 ```
 
-✅ **Die Bedingung ist erfüllt.**
-
-Damit wird selbst ein Zeitlimit-Abbruch mit nur einem unfertigen Job und
-theoretischen Globalkosten von null schlechter bewertet als der
-durchschnittliche heuristische Referenzwert.
+Die Bedingung ist erfüllt: Selbst ein Zeitlimit mit nur einem unfertigen
+Job und Produktionskosten von null liegt dann über dem mittleren
+heuristischen Referenzwert. Für ein konkretes Training müssen dessen
+tatsächliche Referenzkosten und Jobzahl eingesetzt werden.
 
 ###### 4. Anwendung auf andere Fabriklayouts
 
-Für dieses Rechenbeispiel gelten in allen vier Zeilen dieselben Zuschläge `20` und `30`. Bei einem neuen Training können andere Werte eingestellt werden. Die Fabriken B, C und D
-sind fiktive Rechenbeispiele.
+Für die folgenden fiktiven Rechenbeispiele gelten dieselben Zuschläge `20`
+und `30`. Bei einem neuen Training können andere Werte eingestellt werden.
 
 | Fabrik | Referenzkosten | Jobs | Untergrenze der Abbruchkosten | Bedingung |
 |---|---:|---:|---:|:---:|
-| Example 5 | 11,99 | 24 | 30,83 | ✅ |
+| Fabrik A | 12 | 10 | 32,00 | ✅ |
 | Fabrik B | 25 | 50 | 30,40 | ✅ |
 | Fabrik C | 35 | 100 | 30,20 | ❌ |
 | Fabrik D | 50 | 200 | 30,10 | ❌ |
@@ -4777,22 +4408,21 @@ Die Fabriksimulationen laufen dagegen auf der CPU in getrennten Worker-Prozessen
 
 ### 5. Ablauf in der Weboberfläche
 
-Die Weboberfläche hat fünf Seiten: Fabrik festlegen, Heuristik optimieren,
-Netz trainieren, Steuerungen vergleichen und einen Lauf beobachten. Die
-ausgewählte Fabrik bleibt beim Blättern erhalten. Gespeicherte Dateien werden
+Die Weboberfläche hat vier Seiten: Heuristik optimieren, Netz trainieren,
+Steuerungen vergleichen und einen Lauf beobachten. Die Fabrikauswahl steht
+auf Seite 1 und bleibt beim Blättern erhalten. Gespeicherte Dateien werden
 anschließend als Nachschlageteil erklärt.
 
 1. Die Weboberfläche mit dem Befehl aus [Installation und Start](#optimierung-mit-webinterface) starten.
-2. **Auf Seite 1 eine Fabrik auswählen oder konfigurieren**, zum Beispiel Example 5. Die übernommene Auswahl gilt auch auf den Seiten 2 bis 5.
-3. Mit den Pfeilen am Seitenende blättern. Von Seite 5 führt der Weiter-Pfeil wieder zu Seite 1. Der Seitenwechsel startet oder beendet keine Berechnung.
+2. **Auf Seite 1 eine Fabrik auswählen**, zum Beispiel Example 0. Die Auswahl gilt auch auf den Seiten 2 bis 4.
+3. Mit den Pfeilen am Seitenende blättern. Von Seite 4 führt der Weiter-Pfeil wieder zu Seite 1. Der Seitenwechsel startet oder beendet keine Berechnung.
 
 | Seite | Aufgabe | Ergebnis |
 | --- | --- | --- |
-| [1 · Fabrikkonfiguration](#seite-1-fabrik-auswählen-oder-konfigurieren) | Eine vorhandene Fabrik wählen oder eine eigene erstellen und prüfen. | Ausgewählte Fabrikdatei und statische 3D-Vorschau. |
-| [2 · Heuristikoptimierung](#seite-2-heuristik-optimieren-und-ergebnisse-ansehen) | Heuristikgewichte für die ausgewählte Fabrik suchen. | Gespeicherter bester Gewichtssatz und Suchbericht. |
-| [3 · Neuronale Netze](#seite-3-netz-trainieren-und-trainingsverlauf-ansehen) | Ein neues Netz trainieren oder ein unterbrochenes Training fortsetzen. | Eigenes gespeichertes Modell, Lernkurven und Entwicklungsprüfungen. |
-| [4 · Steuerungsvergleich](#seite-4-steuerungen-vergleichen) | Mehrere ausgewählte Steuerungen auf denselben Testfällen vergleichen. | Kosten und Produktionskennzahlen je Steuerung und Seed. |
-| [5 · Simulation mit Visualisierung](#seite-5-eine-steuerung-in-der-fabrik-beobachten) | Einen einzelnen Lauf mit einer ausgewählten Steuerung im Browser beobachten. | 3D-Fabrikansicht und Kennzahlen dieses einen Laufs. |
+| [1 · Heuristikoptimierung](#seite-1-heuristik-optimieren-und-ergebnisse-ansehen) | Fabrik auswählen und ihre Heuristikgewichte suchen. | Gespeicherter bester Gewichtssatz und Suchbericht. |
+| [2 · Neuronale Netze](#seite-2-netz-trainieren-und-trainingsverlauf-ansehen) | Ein neues Netz trainieren oder ein unterbrochenes Training fortsetzen. | Eigenes gespeichertes Modell, Lernkurven und Entwicklungsprüfungen. |
+| [3 · Steuerungsvergleich](#seite-3-steuerungen-vergleichen) | Mehrere ausgewählte Steuerungen auf denselben Testfällen vergleichen. | Kosten und Produktionskennzahlen je Steuerung und Seed. |
+| [4 · Simulation mit Visualisierung](#seite-4-eine-steuerung-in-der-fabrik-beobachten) | Einen einzelnen Lauf mit einer ausgewählten Steuerung im Browser beobachten. | 3D-Fabrikansicht und Kennzahlen dieses einen Laufs. |
 
 **Es handelt sich nicht um eine automatisch ablaufende Kette.** Optimierung und Netztraining können in beliebiger Reihenfolge durchgeführt werden. Fertige passende Ergebnisse können direkt wiederverwendet werden. Die Visualisierung mit Zufallssteuerung oder Standardheuristik benötigt weder eine abgeschlossene Optimierung noch ein trainiertes Netz.
 
@@ -4813,71 +4443,8 @@ Fabrikauswahl, Einstellungen und Ergebnisse stehen in klar umrahmten Bereichen. 
 - **Ergebnisse bleiben gespeichert.** Nach einem erneuten Webstart stehen die gespeicherten Läufe der ausgewählten Fabrik wieder in den Ergebnistabellen. Ein Häkchen zeigt die zugehörigen Daten; das Entfernen des Häkchens blendet sie nur aus und löscht keine Dateien.
 - **Das Schließen der verwalteten Websitzung beendet laufende Berechnungen.** Nach dem Schließen des letzten zugehörigen Browser-Tabs stoppt der Webstarter nach etwa acht Sekunden den Server und seine Aufträge. Auch `Strg+C` im Starter-Terminal beendet die Sitzung. Vollständig gespeicherte Ergebnisse und Sicherungen bleiben erhalten.
 
-#### Seite 1: Fabrik auswählen oder konfigurieren
 
-**Ziel:** Die Fabrik festlegen, für die anschließend optimiert, trainiert und
-verglichen wird. Ein vorhandenes Beispiel kann unverändert verwendet oder
-als Ausgangspunkt für eine eigene Konfiguration übernommen werden.
-
-##### Aufbau und Produktionsdaten festlegen
-
-Eine Startkonfiguration liefert zusammenpassende Vorgaben. Danach lassen sich
-die einzelnen Bereiche bearbeiten:
-
-| Bereich | Was wird festgelegt? |
-| --- | --- |
-| Korridore | Anzahl und Bezeichnungen der Seitenkorridore sowie deren Puffer. |
-| Maschinen | Zuordnung zu Korridor und linker oder rechter Seite, Maschinentyp, erlaubte Werkzeuge, Defektwahrscheinlichkeit und Ein-/Ausgangspuffer. |
-| Produkte | Rohteile, Zwischenprodukte und Endprodukte mit Abmessungen und Gewicht. Ein Bearbeitungsschritt wandelt ein Eingangsprodukt in ein Ausgangsprodukt um. |
-| Bearbeitungen | Eingangsprodukt, Ausgangsprodukt, geeigneter Maschinentyp, benötigtes Werkzeug, Bearbeitungsdauer und Werkzeugverbrauch. |
-| Werkzeuge | Werkzeugtypen, Montage-/Demontagezeit und Standzeit-Einheiten. Der Verbrauch einer Bearbeitung wird von diesen Einheiten abgezogen. |
-| Aufträge | Gewünschtes Endprodukt, Stückzahl, Freigabezeitpunkt und Deadline. Die Stückzahl bestimmt die Zahl der Jobs. Die benötigten Rohteile ergeben sich aus den Herstellungswegen. |
-| Puffer | Getrennte Eingang-/Ausgangskapazitäten der Maschinen; Kapazitäten und Ein-/Auslagerzeiten der Layout- und Korridorlager. Eine Kapazität gilt je zugehörigem Lager und beschreibt die Zahl der gleichzeitig aufnehmbaren Jobs. |
-
-Bei der Freigabe wird das Startprodukt der ersten ermittelten Herstellungsroute
-verwendet. Alternative Bearbeitungen und Maschinen werden ab diesem Zustand angeboten.
-
-**Die Roboterzahl ergibt sich aus dem Aufbau:** Es gibt einen Hauptroboter
-und je einen Korridorroboter für jeden mit Maschinen belegten Korridorarm.
-Sie wird nicht unabhängig von den Korridoren eingestellt.
-
-```text
-2 Korridore, jeweils links und rechts Maschinen
-→ 1 Hauptroboter + 4 Korridorroboter = 5 Roboter
-
-Ein Arm ohne Maschinen
-→ für diesen Arm kein Korridorroboter in der Vorschau
-```
-
-##### Vorschau, Prüfung und Übernahme
-
-1. **Konfiguration bearbeiten:** Die Eingaben beschreiben den Entwurf; sie
-   verändern weder die ausgewählte Fabrikdatei noch gespeicherte Ergebnisse.
-2. **3D-Vorschau ansehen:** Die vorhandene Three.js-Komponente zeigt den
-   konfigurierten Aufbau mit Maschinen, Puffern und Robotern in Ruheposition.
-   Dafür läuft **keine Produktionssimulation**. Es entstehen keine Kosten,
-   Produktionskennzahlen oder trainierten Modelle.
-3. **Konfiguration prüfen:** Namen und Verweise müssen eindeutig und gültig
-   sein. Kapazitäten, Bearbeitungszeiten und Werkzeuglebensdauern müssen positiv,
-   Wahrscheinlichkeiten zwischen `0` und `1` und Zahlen endlich sein. Für die
-   bestellten Produkte muss ein vollständiger Herstellungsweg vom Rohteil über
-   passende Maschinen und Werkzeuge zum Endprodukt bestehen. Unzulässige
-   Angaben werden vor dem Speichern gemeldet.
-4. **„Fabrik speichern und verwenden“:** Eine gültige eigene Konfiguration
-   wird als neue Datei unter `factory_configurations/` gespeichert. Erst die
-   übernommene Datei ist die Grundlage für die folgenden Seiten.
-
-**Vorhandene Fabriken werden nicht überschrieben.** Der Dateiname einer eigenen
-Konfiguration enthält einen Inhaltsfingerabdruck. Ein geänderter Inhalt erhält
-eine neue Datei; derselbe bereits gespeicherte Inhalt verwendet dieselbe Datei.
-Netze, Heuristikgewichte und Ergebnisse bleiben ihrer jeweiligen Fabrik zugeordnet.
-
-Die Prüfung bestätigt einen strukturell möglichen Produktionsweg, nicht einen
-optimalen oder garantiert störungsfreien Ablauf. Das tatsächliche Verhalten
-wird anschließend simuliert. Die Vorschau lässt sich drehen und zoomen; sie
-ist kein frei verschiebbarer CAD-Editor.
-
-#### Seite 2: Heuristik optimieren und Ergebnisse ansehen
+#### Seite 1: Heuristik optimieren und Ergebnisse ansehen
 
 **Zweck:** Einen lokalen Heuristikgewichtssatz mit möglichst niedrigen mittleren
 globalen Kosten finden. Die Suche verändert die Steuerungsgewichte, nicht
@@ -5007,9 +4574,9 @@ erklärt der [Suchablauf](#gesamter-optimierungsablauf).
 <a id="wenn-ein-neues-netz-trainiert-werden-muss"></a>
 <a id="ein-neues-netz-trainieren"></a>
 
-#### Seite 3: Netz trainieren und Trainingsverlauf ansehen
+#### Seite 2: Netz trainieren und Trainingsverlauf ansehen
 
-**Zweck:** Ein neuronales Netz für die ausgewählte Fabrik trainieren und seinen Lernfortschritt beurteilen. Unter **„3 · Passendes neuronales Netz“** wird angezeigt, ob schon ein fertiges passendes Netz vorhanden ist. Es kann auf Seite 4 oder 5 ohne erneutes Training verwendet werden. Trotzdem bleibt das Training eines weiteren neuen Netzes möglich.
+**Zweck:** Ein neuronales Netz für die ausgewählte Fabrik trainieren und seinen Lernfortschritt beurteilen. Unter **„2 · Passendes neuronales Netz“** wird angezeigt, ob schon ein fertiges passendes Netz vorhanden ist. Es kann auf Seite 3 oder 4 ohne erneutes Training verwendet werden. Trotzdem bleibt das Training eines weiteren neuen Netzes möglich.
 
 **Voraussetzung für Training und Netzanwendung:** eine NVIDIA-GPU mit funktionierendem CUDA. Die Fabriksimulationen laufen auf der CPU, das Netz auf der GPU. Es gibt keinen automatischen Wechsel des Netzes auf die CPU.
 
@@ -5037,7 +4604,7 @@ Die folgenden Tabellen enthalten die **änderbaren Einstellungen** des Webtraini
 
 | Eingabefeld | Vorgabe | Bedeutung |
 | --- | --- | --- |
-| Name des neuen Modells | z. B. `example_5_mc` | Bezeichnung, unter der das neue Training und später das Netz wiedergefunden werden. Der Modellordner erhält zusätzlich eine eindeutige Kennung. Ein gleicher eingegebener Name überschreibt deshalb kein älteres Netz. |
+| Name des neuen Modells | z. B. `example_0_mc` | Bezeichnung, unter der das neue Training und später das Netz wiedergefunden werden. Der Modellordner erhält zusätzlich eine eindeutige Kennung. Ein gleicher eingegebener Name überschreibt deshalb kein älteres Netz. |
 | Trainingsepisoden | `1000` | Gesamtzahl der Simulationsläufe, aus denen das Netz lernen soll, über alle Worker zusammen. Auch eine am Simulationszeitlimit beendete Episode zählt dazu. Heuristik-Referenzläufe und Entwicklungsprüfungen zählen nicht mit. |
 | Maximale Simulations-Worker | bis zu `2` | Obergrenze für gleichzeitig laufende Fabriksimulationen. Die nutzbare Zahl hängt zusätzlich von den Episoden pro Lernphase und den noch fehlenden Episoden ab. Beispiel: Bei vier eingestellten Workern und zwei Episoden pro Lernphase werden höchstens zwei Worker gleichzeitig benötigt. Die Rechnergrenze wird automatisch erkannt. |
 
@@ -5074,7 +4641,7 @@ Gesichert werden die Netzgewichte und die weiteren zum Fortsetzen benötigten Zu
 | Zuschlag für den unfertigen Jobanteil | `20` | Multipliziert den Anteil der am Episodenende unfertigen Jobs und addiert das Ergebnis zu den Trainingskosten. Beispiel: 10 von 20 Jobs sind unfertig → `20 × (10 / 20) = 10` zusätzliche Kostenpunkte. Bei vollständig beendeten Jobs ist dieser Zuschlag `0`. |
 | Zuschlag bei Simulationszeitlimit | `30` | Addiert den eingestellten Betrag einmal zu den Trainingskosten, wenn die Episode wegen ihrer Simulationszeitgrenze endet. Bei `30` sind dies 30 Kostenpunkte. Der Zuschlag für unfertige Jobs kommt gegebenenfalls noch dazu. Bei einem regulären Ende ohne Zeitlimit wird dieser zusätzliche Betrag nicht berechnet. |
 
-Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 4 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
+Die beiden Zuschläge ändern den **Trainingsreward dieses Netzes**, nicht die gemeinsame Vergleichsbewertung auf Seite 3 und nicht die lokalen Heuristikgewichte. Die Formel und Beispiele stehen unter [Belohnung beim Webtraining](#belohnung-beim-webtraining).
 
 **Register „Seeds“**
 
@@ -5128,14 +4695,14 @@ Abgeschlossene Trainings zeigen keinen Fortsetzen-Knopf. Bei einer inkompatiblen
 <a id="auf-getrennten-test-seeds-vergleichen"></a>
 <a id="steuerungen-auf-getrennten-testfällen-vergleichen"></a>
 
-#### Seite 4: Steuerungen vergleichen
+#### Seite 3: Steuerungen vergleichen
 
 **Ziel:** Ausgewählte fertige Steuerungen auf derselben Fabrik vergleichen. Dabei wird nichts trainiert oder optimiert.
 
 **Die Auswahl bleibt nach Fabrik getrennt:** Netze, optimierte Heuristiken
 und gespeicherte Vergleichsberichte werden nur für die auf Seite 1 gewählte
 Fabrikkonfiguration angeboten. Maßgeblich ist der Inhalt der Fabrikdatei,
-nicht allein ihr Dateiname. Ein Example-5-Netz wird bei Example 2 nicht angeboten.
+nicht allein ihr Dateiname. Ein Netz für Example 0 wird bei Example 2 nicht angeboten.
 Zufallssteuerung und Standardheuristik können auf jeder gewählten Fabrik laufen.
 
 ##### Einen Vergleich vorbereiten und starten
@@ -5218,7 +4785,7 @@ Jeder Simulations-Seed zählt bei der Mittelung gleich viel. Berichte sind nur b
 
 <a id="eine-steuerung-in-der-3d-simulation-beobachten"></a>
 
-#### Seite 5: Eine Steuerung in der Fabrik beobachten
+#### Seite 4: Eine Steuerung in der Fabrik beobachten
 
 **Ziel:** Einen einzelnen Fabriklauf im Browser beobachten. Ein abgeschlossener Steuerungsvergleich ist dafür nicht nötig.
 
@@ -5268,8 +4835,7 @@ Three.js `0.188.0` ist mit [MIT-Lizenz](sources/apps/_internal/visualization/ass
 #### Gespeicherte Dateien
 
 ```text
-sources/simulationexamples/example_5.py        → Fabriklayout und Aufträge
-factory_configurations/<Name>__<Inhalt>.py     → Eigene gespeicherte Fabrikkonfiguration
+sources/simulationexamples/example_0.py        → Fabriklayout und Aufträge
 trained_models/monte-carlo/<Modell>/           → Netz, Sicherungen und Lernprotokolle
 rl_runs/training_jobs/<Modell>/               → Startplan, Auftragsstatus und technische Protokolle
 rl_runs/optimization/<Suchlauf>/              → Gewichte, Suchsicherung und Suchbericht
@@ -5321,26 +4887,21 @@ Weitere Einträge nennen Algorithmus, Laufkennung und Dateien: `checkpoint_file`
 
 ### 6. Ergebnisse und Grenzen
 
-#### Welches Netz ist vorhanden?
+#### Welche Ergebnisse gehören zur ausgewählten Fabrik?
 
-Mitgeliefert wird [`mc_masked_baseline_1000`](trained_models/monte-carlo/mc_masked_baseline_1000) für Example 5. Der [Trainingsbericht](trained_models/monte-carlo/mc_masked_baseline_1000/training_report.json) dokumentiert:
+Die Oberfläche bietet nur passende gespeicherte Heuristikgewichte, Netze
+und Berichte an. Maßgeblich sind Fabrikinhalt, Datenaufbereitung und
+Bewertungsbedingungen. Ein fertiges Netz für eine andere Fabrik ist keine
+Vorbereitung für das ausgewählte Beispiel. Fehlt ein passendes Netz, wird
+es ausdrücklich über das Webtraining erstellt.
 
-```text
-1.000 regulär beendete Trainingsepisoden, keine Zeitlimit-Episoden
-500 gelernte Lernphasen
-6.246 Gewichtsupdates
-```
+#### Wie werden die Ergebnisse beurteilt?
 
-#### Was zeigen die Entwicklungsprüfungen?
-
-Prüfung nach 1.000 gelernten Episoden auf Seeds `41, 42`; je Lauf wurden 24 von 24 Jobs beendet:
-
-| Auswahl | Mittlere Gesamtkosten |
-| --- | ---: |
-| [Deterministisch](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_deterministic.json) | `10,637` |
-| [Stochastisch, Policy-Seed 501](trained_models/monte-carlo/mc_masked_baseline_1000/development_1000_stochastic.json) | `11,265` |
-
-**Das sind Entwicklungsprüfungen, keine unabhängigen Endtests.** Die Wartemaske war aktiv; die Ergebnisse bewerten Netz und Maske gemeinsam. Beendete Jobs sind nicht automatisch intakte Produkte.
+Entwicklungsprüfungen zeigen während des Trainings die Leistung des jeweiligen
+Netzstands. Sie ersetzen nicht den anschließend gestarteten Steuerungsvergleich
+auf zurückgehaltenen Test-Seeds. Beurteilt werden Netz und gespeicherte
+Auswahlregeln gemeinsam. Regulär beendete Jobs sind nicht automatisch intakte
+Produkte; die Qualitätskennzahlen werden zusätzlich ausgewiesen.
 
 #### Was lässt sich daraus noch nicht behaupten?
 

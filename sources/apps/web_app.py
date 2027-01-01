@@ -29,7 +29,7 @@ if __name__ != "__mp_main__":
 from apps._internal.worker_limits import process_pool_worker_limit
 
 
-EXAMPLE_FILE = "example_5.py"
+EXAMPLE_FILE = "example_0.py"
 MAX_WORKERS = process_pool_worker_limit()
 SEEDS = [1, 2]
 # Nur für den abschließenden Vergleich, nicht für die Gewichtssuche.
@@ -987,13 +987,11 @@ def _streamlit_app():
     st.set_page_config(page_title="SpineML · Werkzeug für Fabriksteuerungen", layout="wide")
     page = current_book_page(st)
     restore_page_inputs(st, page)
-    if page != 1:
-        st.session_state["factory_config_on_page"] = False
     if page == 1:
         st.title("SpineML · Werkzeug für Fabriksteuerungen")
         st.caption("Steuerungen entwickeln · Heuristiken optimieren · Netze trainieren · Ergebnisse vergleichen")
-    page_titles = {1: "Fabrikkonfiguration", 2: "Heuristikoptimierung", 3: "Neuronale Netze", 4: "Steuerungsvergleich", 5: "Simulation mit Visualisierung"}
-    st.caption(f"Seite {page} von 5 · {page_titles[page]}")
+    page_titles = {1: "Heuristikoptimierung", 2: "Neuronale Netze", 3: "Steuerungsvergleich", 4: "Simulation mit Visualisierung"}
+    st.caption(f"Seite {page} von 4 · {page_titles[page]}")
     if page == 1 and os.environ.get("SPINEML_WEB_SESSION_ID"):
         st.caption("Verwaltete Sitzung: Schließen des letzten SpineML-Tabs beendet nach etwa 8 Sekunden "
                    "auch laufende Optimierungen, Trainings, Vergleiche und Visualisierungen. Gespeicherte Dateien bleiben erhalten.")
@@ -1201,19 +1199,19 @@ def _streamlit_app():
         if page != 1:
             return
         if optimizing:
-            next_step = "Gewichtssuche auf Seite 2 verfolgen. Die übrigen Starts bleiben gesperrt."
+            next_step = "Gewichtssuche auf Seite 1 verfolgen. Die übrigen Starts bleiben gesperrt."
         elif active_training:
-            next_step = "Trainingsfortschritt auf Seite 3 ansehen; bei Bedarf sicher stoppen."
+            next_step = "Trainingsfortschritt auf Seite 2 ansehen; bei Bedarf sicher stoppen."
         elif active_comparison:
-            next_step = "Ergebnisse auf Seite 4 im Steuerungsvergleich verfolgen."
+            next_step = "Ergebnisse auf Seite 3 im Steuerungsvergleich verfolgen."
         elif active_visualization:
-            next_step = "Die 3D-Ansicht und die gewählten Aktionen auf Seite 5 ansehen."
+            next_step = "Die 3D-Ansicht und die gewählten Aktionen auf Seite 4 ansehen."
         elif not heuristic_ready and not nets:
-            next_step = "Auf Seite 2 optimieren, auf Seite 3 trainieren oder auf Seite 4 die Basissteuerungen vergleichen."
+            next_step = "Auf Seite 1 optimieren, auf Seite 2 trainieren oder auf Seite 3 die Basissteuerungen vergleichen."
         elif not nets:
-            next_step = "Auf Seite 4 die gewünschten Heuristiken und Basissteuerungen vergleichen. Ein Netz ist optional."
+            next_step = "Auf Seite 3 die gewünschten Heuristiken und Basissteuerungen vergleichen. Ein Netz ist optional."
         else:
-            next_step = "Auf Seite 4 die gewünschten Steuerungen für den Vergleich auswählen."
+            next_step = "Auf Seite 3 die gewünschten Steuerungen für den Vergleich auswählen."
         st.caption("Nächster Schritt: " + next_step)
 
     if factory_section is not None:
@@ -1222,25 +1220,18 @@ def _streamlit_app():
     else:
         workflow_status()
     cpu_workers = (state.get("settings") or default_optimization_settings())["max_workers"]
-    if page == 1:
-        from apps._internal.configuration.factory_config_page import render_factory_configurator
-        render_factory_configurator(st, selected_model_path=selected_model_path, examples=examples,
-                                    project_root=root,
-                                    blocked=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy)
-        render_page_navigation(st, page)
-        return
-    if page == 5:
+    if page == 4:
         from apps._internal.visualization.visual_simulation_page import render_visualization_page
         render_visualization_page(st, selected_model_path, project_root=root, global_weights=global_weights,
                                   blocked=state.get("running", False) or optimization_busy or training_busy or comparison_busy or visualization_busy)
         render_page_navigation(st, page)
         return
-    if page == 3:
+    if page == 2:
         render_training_stage(selected_model_path, optimization_state=optimization_view,
                               cpu_workers=int(cpu_workers), global_weights=global_weights)
         render_page_navigation(st, page)
         return
-    if page == 4:
+    if page == 3:
         report = os.environ.get("SPINEML_COMPARISON_REPORT")
         render_control_comparison(Path(report) if report else None,
                                   model_file=selected_model_path, optimization_state=optimization_view,
@@ -1254,7 +1245,7 @@ def _streamlit_app():
     def input_default(name, default):
         return None if input_prefix + name in st.session_state else default
     with optimization_section:
-        st.header("2 · Heuristische Optimierung")
+        st.header("1 · Heuristische Optimierung")
         st.caption("(1+1)-Evolutionsstrategie: Ein neuer Gewichtssatz wird mit dem aktuellen Satz verglichen. "
                    "Der insgesamt beste gültige Satz bleibt auch bei einem Neustart erhalten.")
         basic, search, randomness = st.tabs(["Grundeinstellungen", "Suchverfahren", "Seeds"])

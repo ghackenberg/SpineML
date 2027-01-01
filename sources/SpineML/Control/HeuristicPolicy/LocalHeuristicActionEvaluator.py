@@ -1,3 +1,4 @@
+import math
 from typing import Any
 
 from ..ActionGeneration.SpineActionGenerator import SpineActionGenerator
@@ -174,7 +175,7 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
         current_state = self.current_state(observation)
 
         if action_type == "release_job":
-            return self.evaluate_release_action(observation)
+            return self.evaluate_release_action(observation, action)
 
         if (
             current_state["object_type"] == "order_job"
@@ -242,6 +243,7 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
     def evaluate_release_action(
         self,
         observation: PolicyObservation,
+        action: dict[str, Any] | None = None,
     ) -> float:
         current_state = self.current_state(observation)
         current_time = float(
@@ -256,6 +258,7 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
         estimated_processing_time = self.estimate_release_processing_time(
             current_state,
             observation,
+            start_product_type_id=(action.get("payload", {}).get("processing_state") if action is not None else None),
         )
         # Kürzere erwartete Bearbeitungszeiten erhalten einen höheren Score.
         processing_time_score = self.inverse_scale(estimated_processing_time)
@@ -274,16 +277,29 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
         self,
         current_state: dict,
         observation: PolicyObservation,
+        start_product_type_id: str | None = None,
     ) -> float:
         model = observation.simulation_configuration_snapshot[
             "configuration_model"
         ]
         target_product_type_id = current_state["target_product_type_id"]
-        operation_sequences = self.action_generator.calculate_operation_sequences(
-            target_product_type_id,
-            model,
-        )
+        if start_product_type_id is None:
+            # Preserve the standalone estimation API without a selected candidate.
+            operation_sequences = self.action_generator.calculate_operation_sequences(target_product_type_id, model)
+        elif hasattr(self.action_generator, "release_operation_sequences"):
+            operation_sequences = self.action_generator.release_operation_sequences(
+                start_product_type_id, target_product_type_id, current_state.get("layout_id"), model)
+        elif hasattr(self.action_generator, "calculate_operation_sequences_between"):
+            operation_sequences = self.action_generator.calculate_operation_sequences_between(
+                start_product_type_id, target_product_type_id, model)
+        else:
+            # Compatibility for minimal evaluators used with operation-only models.
+            operation_sequences = [sequence for sequence in
+                self.action_generator.calculate_operation_sequences(target_product_type_id, model)
+                if sequence and model["operations_by_id"][sequence[0]].get("consumes_product_type_id") == start_product_type_id]
         if not operation_sequences:
+            if start_product_type_id is not None and "machines_by_id" in model:
+                raise ValueError(f"Für das Startprodukt {start_product_type_id!r} gibt es keinen ausführbaren Herstellungsweg.")
             return 0.0
 
         route_processing_times = []
@@ -896,6 +912,10 @@ class LocalHeuristicActionEvaluator(ActionEvaluator):
             observation.simulation_configuration_snapshot,
             target_store_id,
         )
+        if (float(store_state["capacity"]) == math.inf
+                and float(store_state["available_capacity"]) == math.inf):
+            # Unbounded storage imposes no capacity constraint; inf/inf is not a score.
+            return 1.0
         return self.normalize_ratio(
             store_state["available_capacity"],
             store_state["capacity"],

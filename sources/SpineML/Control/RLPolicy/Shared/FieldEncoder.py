@@ -10,7 +10,7 @@ MISSING = object()
 
 class FieldEncoder:
     # Speichert Kapazitäten und legt leere Zwischenspeicher und ID-Verzeichnisse an.
-    # Eingabe (aus example_5.py): capacities={"max_route_steps": 3, "max_tools": 5}.
+    # Schematische Eingabe: capacities={"max_route_steps": 3, "max_tools": 5}.
     # Ausgabe: None; Objekt speichert diese Kapazitäten und startet mit _widths={} und registries={}.
     def __init__(self, capacities):
         self.capacities = capacities
@@ -182,7 +182,7 @@ class FieldEncoder:
         return result
 
     # Schlägt die Zahlenkennung einer ID im zugehörigen Verzeichnis nach.
-    # Vorbedingung: self.registries["products"]["Base body"]=1/9 (example_5.py).
+    # Schematische Vorbedingung: self.registries["products"]["Base body"]=1/9.
     # Eingabe: table="products", value="Base body", field_name="processing_state".
     # Ausgabe: 1/9, ungefähr 0.11111111.
     def _reference(self, table, value, field_name):
@@ -199,7 +199,7 @@ class FieldEncoder:
     # Vorbedingung: self.registries["tools"] = {
     #     "Drill tool": 1/6, "Milling tool": 2/6, "Polishing tool": 3/6,
     #     "Precision tool": 4/6, "Roughing tool": 5/6,
-    # } (example_5.py).
+    # } (schematisches Verzeichnis).
     # Eingabe: table="tools".
     # Ausgabe: {"Drill tool": 0, "Milling tool": 1, "Polishing tool": 2, "Precision tool": 3, "Roughing tool": 4}.
     def _registry_positions(self, table):

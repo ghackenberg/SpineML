@@ -12,21 +12,21 @@ from copy import deepcopy
 _PAGE_KEY = "book_page"
 _INPUTS_KEY = "_book_page_inputs"
 _PAGE_LABELS = {
-    1: "Heuristikoptimierung",
-    2: "Neuronale Netze",
-    3: "Steuerungsvergleich",
-    4: "Simulation mit Visualisierung",
+    1: "Simulation mit Visualisierung",
+    2: "Heuristikoptimierung",
+    3: "Neuronale Netze",
+    4: "Steuerungsvergleich",
 }
 _PAGE_COUNT = len(_PAGE_LABELS)
 _INPUT_PREFIXES = {
-    1: ("optimization_es_input_", "optimization_input_", "optimization_extra_rounds_"),
-    2: ("training_form_", "training_choice_"),
-    3: ("comparison_controls_", "comparison_heuristics_", "comparison_models_"),
-    4: ("visualization_input_",),
+    1: ("visualization_input_",),
+    2: ("optimization_es_input_", "optimization_input_", "optimization_extra_rounds_"),
+    3: ("training_form_", "training_choice_"),
+    4: ("comparison_controls_", "comparison_heuristics_", "comparison_models_"),
 }
 _INPUT_KEYS = {
     1: frozenset(("factory_picker",)),
-    3: frozenset(("comparison_cpu_workers",)),
+    4: frozenset(("comparison_cpu_workers",)),
 }
 
 

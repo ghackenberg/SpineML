@@ -80,7 +80,7 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
     view_key = "visualization_view_" + factory
 
     with st.container(border=True):
-        st.header("4 · Simulation mit Visualisierung")
+        st.header("1 · Simulation mit Visualisierung")
         st.caption("Eine Steuerung auswählen, die Fabrik im Browser beobachten und anschließend die Kennzahlen des Laufs ansehen.")
         try:
             controls = jobs.available_controls(model_file, project_root=root, global_weights=global_weights)

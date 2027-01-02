@@ -253,30 +253,45 @@ def _chart_records(frame):
 def mean_metrics_per_candidate(metrics, container=None, *, key=None):
     if not metrics:
         return
-    frame = pd.DataFrame(metrics)
+    frame = pd.DataFrame(metrics).reindex(columns=["Candidate", *SCORED_METRICS])
     frame = frame.melt(
         id_vars=["Candidate"],
         value_vars=SCORED_METRICS,
         var_name="Metric",
         value_name="Value",
     )
-    chart = (
-        alt.Chart(alt.NamedData(name="optimization_metrics"))
-        .mark_line(point=True)
-        .encode(
-            x=alt.X("Candidate:Q", title="Candidate"),
-            y=alt.Y(
-                "Value:Q",
-                title="Mean across seeds",
-                scale=alt.Scale(zero=False),
-            ),
-            color=alt.Color("Metric:N", title="Metric"),
-            facet=alt.Facet("Metric:N", columns=2, title=None),
-            tooltip=["Candidate:Q", "Metric:N", "Value:Q"],
+    frame["Value"] = pd.to_numeric(frame["Value"], errors="coerce").replace(
+        [float("inf"), float("-inf")], float("nan"),
+    )
+    metric_charts = []
+    for index, metric_name in enumerate(SCORED_METRICS):
+        values = frame.loc[frame["Metric"] == metric_name, "Value"]
+        if not values.notna().any():
+            continue
+        metric_charts.append(
+            alt.Chart(alt.NamedData(name="optimization_metrics"))
+            .transform_filter(alt.FieldEqualPredicate(field="Metric", equal=metric_name))
+            .mark_line(point=True)
+            .encode(
+                x=alt.X("Candidate:Q", title="Bewerteter Gewichtssatz"),
+                y=alt.Y(
+                    "Value:Q",
+                    title="Mean across seeds",
+                    scale=alt.Scale(zero=False),
+                ),
+                color=alt.Color("Metric:N", title="Metric",
+                                scale=alt.Scale(domain=list(SCORED_METRICS)), legend=None),
+                tooltip=["Candidate:Q", "Metric:N", "Value:Q"],
+            )
+            .properties(height=180, title=metric_name)
+            .interactive(name=f"optimization_metrics_zoom_{index}")
         )
-        .properties(height=180)
+    if not metric_charts:
+        return
+    # Explicit panels do not create an axis-only spare slot for an odd count.
+    chart = (
+        alt.concat(*metric_charts, columns=2)
         .resolve_scale(y="independent")
-        .interactive(name="optimization_metrics_zoom")
         .properties(datasets={"optimization_metrics": _chart_records(frame)})
     )
     if container is None:

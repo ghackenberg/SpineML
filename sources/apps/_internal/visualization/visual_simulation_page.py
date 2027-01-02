@@ -19,14 +19,19 @@ def _refresh_after_end(st, directory, job):
 
 def _last_visualization(model_file, root):
     """Nur gespeicherte Anzeigen lesen, keine Simulation starten."""
-    folders = sorted((root / "rl_runs/visualization").glob("*/execution.json"),
-                     key=lambda path: path.stat().st_mtime, reverse=True)
-    for path in folders:
+    from .visual_simulation_results import is_complete_visualization
+
+    folders = []
+    for path in (root / "rl_runs/visualization").glob("*/execution.json"):
+        try:
+            folders.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    for _, path in sorted(folders, key=lambda item: item[0], reverse=True):
         try:
             job = jobs.read_visualization(path.parent, project_root=root)
-            progress = job.get("progress") or {}
-            if not job.get("blocks_start") and (job.get("status") == "failed" or
-                    progress.get("status") == "failed" or progress.get("outcome") == "failed"):
+            complete = is_complete_visualization(job)
+            if not job.get("blocks_start") and not complete:
                 continue
             if (Path(job["model_file"]).resolve() == Path(model_file).resolve()
                     and model_file_matches(model_file, job.get("model_sha256"))):
@@ -43,7 +48,7 @@ def _render_results(st, model_file, root, global_weights, view_key):
     results = list_visualization_results(model_file, project_root=root, global_weights=global_weights)
     st.subheader("Gespeicherte Simulationsergebnisse")
     if not results:
-        st.caption("Die Kennzahlen erscheinen nach dem Ende des ersten Laufs.")
+        st.caption("Nach einem vollständig abgeschlossenen Produktionslauf erscheinen hier die Kennzahlen.")
         return
     rows = [result["row"] for result in results]
     identifiers = "\0".join(result["directory"] for result in results)
@@ -64,7 +69,7 @@ def _render_results(st, model_file, root, global_weights, view_key):
         st.session_state[view_key] = None
         st.rerun()
     st.caption("Eine Zeile gehört zu einem Lauf mit einem Seed, nicht zu einem Mittelwert über mehrere Seeds. "
-               "Unvollständige Läufe enthalten Teilkennzahlen und keine vergleichbaren globalen Kosten. — bedeutet: kein gültiger Wert.")
+               "Gespeichert werden nur vollständig abgeschlossene Produktionsläufe. — bedeutet: kein gültiger Wert.")
 
 
 def render_visualization_page(st, model_file, *, project_root, global_weights=None, blocked=False):
@@ -118,7 +123,8 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
     if view_key not in st.session_state:
         st.session_state[view_key] = _last_visualization(model_file, root)
         for job in active:
-            if job.get("model_file") and Path(job["model_file"]).resolve() == Path(model_file).resolve():
+            if (job.get("blocks_start") and job.get("model_file")
+                    and Path(job["model_file"]).resolve() == Path(model_file).resolve()):
                 st.session_state[view_key] = job["directory"]
                 break
     directory = st.session_state.get(view_key)
@@ -126,6 +132,7 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
     @st.fragment(run_every=0.25)
     def live_view():
         from .browser_scene_view import render_browser_scene
+        from .visual_simulation_results import is_complete_visualization
 
         with st.container(border=True):
             st.subheader("Fabrikansicht und Simulationsstatus")
@@ -134,8 +141,23 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
                 return
             try:
                 job = jobs.read_visualization(directory, project_root=root)
+            except FileNotFoundError:
+                # Der Prozessmonitor kann einen unvollständigen Lauf bereits
+                # verworfen haben. Die äußere Seite muss dann ebenfalls enden.
+                st.session_state[view_key] = None
+                st.rerun()
+                return
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 st.warning(f"Simulationsstatus nicht lesbar: {error}")
+                return
+            complete = is_complete_visualization(job)
+            if not job.get("blocks_start") and not complete:
+                try:
+                    jobs.discard_incomplete_visualization(directory, project_root=root)
+                except (OSError, ValueError, TypeError, RuntimeError):
+                    pass  # Keine Teilansicht zeigen; die sichere Bereinigung wird erneut versucht.
+                st.session_state[view_key] = None
+                st.rerun()
                 return
             _refresh_after_end(st, directory, job)
             if not model_file_matches(model_file, job.get("model_sha256")):
@@ -147,6 +169,11 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
                       "finished": "Beendet", "stopped": "Gestoppt", "failed": "Fehlgeschlagen",
                       "cleanup_uncertain": "Prozessstatus ungeklärt"}
             st.write(job.get("label", "Simulation") + " · " + labels.get(status, "Status ungeklärt"))
+            if (not complete and status not in ("starting", "running", "stopping")
+                    or progress.get("outcome") in ("stopped", "time_limit", "interrupted", "window_closed", "failed")
+                    or progress.get("status") == "failed"):
+                st.caption("Ohne bestätigten vollständigen Abschluss werden keine Ergebnisse angezeigt.")
+                return
             if job.get("blocks_start") and progress.get("phase"):
                 st.caption(progress["phase"])
             if job.get("error"):
@@ -158,14 +185,9 @@ def render_visualization_page(st, model_file, *, project_root, global_weights=No
                     st.error(message)
             simulated_time = progress.get("simulation_time_hours")
             st.metric("Simulationszeit (h)", f"{simulated_time:.2f}" if isinstance(simulated_time, (int, float)) else "—")
-            if status == "failed" and not progress.get("scene"):
-                st.caption("Für diesen fehlgeschlagenen Lauf ist keine Fabrikansicht vorhanden.")
-            else:
-                render_browser_scene(st, progress.get("scene"), key="visualization_scene_" + Path(directory).name)
-                st.caption("Schematische 3D-Ansicht aus den tatsächlichen Fabrikzuständen. Drehen und Zoomen verändern nur die Kamera.")
-            if progress.get("outcome") in ("stopped", "time_limit", "interrupted", "window_closed"):
-                st.warning("Der Lauf ist unvollständig. Gespeichert werden nur die bisherigen Teilkennzahlen.")
-            elif progress.get("outcome") == "completed":
+            render_browser_scene(st, progress.get("scene"), key="visualization_scene_" + Path(directory).name)
+            st.caption("Schematische 3D-Ansicht aus den tatsächlichen Fabrikzuständen. Drehen und Zoomen verändern nur die Kamera.")
+            if complete:
                 st.success("Der Produktionslauf ist abgeschlossen. Die Kennzahlen stehen unten.")
 
     @st.fragment(run_every=2)

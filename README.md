@@ -4827,8 +4827,8 @@ Zufallssteuerung und Standardheuristik benötigen kein gespeichertes Netz. CUDA 
 
 - Eine Tabellenzeile zeigt **einen Lauf mit einem Seed**, keinen Mittelwert.
 - Ein Häkchen lädt Kennzahlen und die letzte gespeicherte 3D-Szene; es spielt keine vollständige Animation erneut ab.
-- Gestoppte oder am Zeitlimit beendete Läufe zeigen nur Teilkennzahlen und keine vergleichbaren globalen Kosten.
-- Fehlgeschlagene Läufe werden ausgeblendet; ihre Dateien bleiben zur Fehlersuche erhalten.
+- Gespeichert werden nur vollständig abgeschlossene Produktionsläufe. Gestoppte, fehlgeschlagene oder am Zeitlimit unvollständig beendete Läufe werden verworfen und zeigen keine Ergebnisse.
+- Während eines aktiven Laufs bleiben die Live-Ansicht und der Fortschritt sichtbar.
 - Fehlen passende gespeicherte Zeitreferenzen, werden Produktionskennzahlen ohne globale Kosten angezeigt. Dafür startet keine zusätzliche Kalibrierung.
 
 Ein Einzellauf ersetzt keinen Steuerungsvergleich über mehrere Test-Seeds. Kameraänderungen beeinflussen nur die Ansicht, nicht die Simulation.

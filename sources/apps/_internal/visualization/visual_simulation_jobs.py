@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -174,6 +175,7 @@ def read_visualization(directory, *, project_root=None):
 
 def running_visualizations(project_root=None):
     root = Path(project_root or PROJECT_ROOT).resolve()
+    discard_incomplete_visualizations(project_root=root)
     found = []
     for path in (root / "rl_runs/visualization").glob("*/execution.json"):
         try:
@@ -184,6 +186,54 @@ def running_visualizations(project_root=None):
         if job["blocks_start"]:
             found.append(job)
     return found
+
+
+def discard_incomplete_visualization(directory, *, project_root=None):
+    """Discard an unusable result only after its owner confirmed process cleanup.
+
+    Never remove an active/unknown job or a complete result. In particular,
+    an old PID or missing owner is not evidence that deletion is safe.
+    """
+    from .visual_simulation_results import is_complete_visualization
+
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    try:
+        directory = _directory(directory, root)
+        with _REGISTRY_LOCK:
+            # The monitor keeps this entry until its log stream is closed.
+            if str(directory) in _REGISTRY:
+                return False
+            job = read_visualization(directory, project_root=root)
+            if (job.get("blocks_start") or job.get("cleanup_confirmed") is not True
+                    or job.get("status") not in _TERMINAL
+                    or is_complete_visualization(job)):
+                return False
+            plan = _read_json(directory / "plan.json")
+            if (plan.get("controller") != "web_visualization"
+                    or Path(plan["project_root"]).resolve() != root
+                    or Path(job["project_root"]).resolve() != root
+                    or Path(plan["output_directory"]).resolve() != directory
+                    or Path(plan["model_file"]).resolve() != Path(job["model_file"]).resolve()
+                    or plan.get("model_sha256") != job.get("model_sha256")):
+                return False
+            for path in directory.rglob("*"):
+                info = path.lstat()
+                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                    return False
+            shutil.rmtree(directory)
+        return True
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return False
+
+
+def discard_incomplete_visualizations(project_root=None):
+    """Remove only confirmed terminal incomplete runs; leave all live jobs intact."""
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    discarded = []
+    for path in (root / "rl_runs/visualization").glob("*/execution.json"):
+        if discard_incomplete_visualization(path.parent, project_root=root):
+            discarded.append(str(path.parent))
+    return discarded
 
 
 def _monitor(directory, entry):
@@ -199,8 +249,8 @@ def _monitor(directory, entry):
                     stop_deadline = time.monotonic() + 8
                 if time.monotonic() >= stop_deadline:
                     break
-                # Erst Zeit für echte Abschlusskennzahlen lassen. Ein hängender
-                # Prozess wird danach weiterhin über seinen eigenen Job beendet.
+                # Erst Zeit für einen geordneten Stopp lassen. Ein hängender
+                # Prozess wird danach über seinen eigenen Job beendet.
                 time.sleep(0.1)
         # Auch nach einem natürlichen Ende werden eigene Restprozesse bereinigt.
         owner.close()
@@ -232,12 +282,14 @@ def _monitor(directory, entry):
                     value["error"] = progress.get("error") or (_last_log_error(_log_tail(directory)) or
                                          "Die Visualisierung wurde ohne vollständigen Abschluss beendet.")
             _write_json(directory / "execution.json", value)
-            if error is None:
-                _REGISTRY.pop(str(directory), None)
     except Exception as failure:
         entry["cleanup_error"] = str(failure)
     finally:
         entry["log_stream"].close()
+    if error is None and not entry.get("cleanup_error"):
+        with _REGISTRY_LOCK:
+            _REGISTRY.pop(str(directory), None)
+        discard_incomplete_visualization(directory, project_root=value.get("project_root", PROJECT_ROOT))
 
 
 def start_visualization(model_file, choice, *, seed=91, animation_speed=5, project_root=None, global_weights=None):
@@ -329,11 +381,12 @@ def start_visualization(model_file, choice, *, seed=91, animation_speed=5, proje
                             cleanup_confirmed=cleanup_error is None,
                             error=str(failure) + ("; " + cleanup_error if cleanup_error else ""))
             _write_json(directory / "execution.json", metadata)
+            if log_stream is not None:
+                log_stream.close()
             if cleanup_error is None:
                 with _REGISTRY_LOCK:
                     _REGISTRY.pop(str(directory), None)
-            if log_stream is not None:
-                log_stream.close()
+                discard_incomplete_visualization(directory, project_root=root)
             raise
     return read_visualization(directory, project_root=root)
 

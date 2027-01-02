@@ -98,39 +98,37 @@ def _global_cost(metrics, context):
     return _number(value)
 
 
+def is_complete_visualization(job):
+    """Only a confirmed regular end with all jobs and valid metrics is a result."""
+    progress = job.get("progress")
+    if not isinstance(progress, dict):
+        return False
+    metrics = progress.get("metrics")
+    return (job.get("cleanup_confirmed") is True
+            and not job.get("blocks_start")
+            and job.get("status") == "finished"
+            and progress.get("status") == "finished"
+            and progress.get("outcome") == "completed"
+            and isinstance(metrics, dict) and _complete_metrics(metrics)
+            and metrics["unfinished_jobs"] == 0
+            and metrics["completed_jobs"] == metrics["total_jobs"])
+
+
 def visualization_result(job, plan, *, global_weights=None):
-    """Eine Ergebniszeile erzeugen, ohne Dateien zu verändern."""
+    """Eine vollständige Ergebniszeile erzeugen; sonst kein Ergebnis liefern."""
+    if not is_complete_visualization(job):
+        return None
     progress = job.get("progress") or {}
     metrics = progress.get("metrics") or {}
     if not isinstance(metrics, dict):
         metrics = {}
-    outcome = progress.get("outcome")
-    state = job.get("status")
-    confirmed = job.get("cleanup_confirmed") is True
-    job_counts_known = all(_count(metrics.get(name)) is not None
-                           for name in ("total_jobs", "completed_jobs", "unfinished_jobs"))
-    completed = (confirmed and state == "finished" and outcome == "completed"
-                 and job_counts_known and metrics["unfinished_jobs"] == 0
-                 and metrics["completed_jobs"] == metrics["total_jobs"])
-    if completed:
-        status = "Abgeschlossen"
-    elif state == "failed":
-        status = "Fehlgeschlagen"
-    elif state in ("cleanup_uncertain", "unverified"):
-        status = "Prozessstatus ungeklärt"
-    elif state in ("starting", "running", "stopping") or not confirmed:
-        status = "Läuft" if state != "stopping" else "Wird gestoppt"
-    else:
-        status = "Unvollständig"
     context = _context(plan)
     context_id = evaluation_context_id(context)
     expected_weights_match = (global_weights is None or
                               context is not None and context["global_weights"] == global_weights)
-    cost = _global_cost(metrics, context) if completed and expected_weights_match else None
+    cost = _global_cost(metrics, context) if expected_weights_match else None
     note = ""
-    if not completed:
-        note = "Kein vollständiger Produktionslauf; keine vergleichbaren globalen Kosten."
-    elif context is None:
+    if context is None:
         note = "Keine gespeicherte Bewertungsgrundlage; globale Kosten bleiben leer."
     elif not expected_weights_match:
         note = "Andere globale Bewertungsgewichte; Kosten sind hier nicht vergleichbar."
@@ -141,7 +139,7 @@ def visualization_result(job, plan, *, global_weights=None):
         "Lauf": directory.name,
         "Steuerung": job.get("label", plan.get("label", "Unbekannt")),
         "Simulations-Seed": _count(job.get("seed", plan.get("seed"))),
-        "Status": status,
+        "Status": "Abgeschlossen",
         "Globale Kosten ↓": cost,
         "Produktionsdauer (h) ↓": _number(metrics.get("makespan")),
         "Gesamtverspätung (h) ↓": _number(metrics.get("total_tardiness")),
@@ -165,10 +163,11 @@ def visualization_result(job, plan, *, global_weights=None):
 
 
 def list_visualization_results(model_file, *, project_root=None, global_weights=None):
-    """Vorhandene Läufe genau dieser Fabrik lesen, neueste zuerst."""
-    from .visual_simulation_jobs import PROJECT_ROOT, read_visualization
+    """Nur vollständige Läufe dieser Fabrik anbieten; verworfene Läufe bereinigen."""
+    from .visual_simulation_jobs import PROJECT_ROOT, discard_incomplete_visualizations, read_visualization
 
     root = Path(project_root or PROJECT_ROOT).resolve()
+    discard_incomplete_visualizations(project_root=root)
     factory = Path(model_file).resolve()
     candidates = []
     for path in (root / "rl_runs/visualization").glob("*/execution.json"):
@@ -178,14 +177,12 @@ def list_visualization_results(model_file, *, project_root=None, global_weights=
                 continue
             if not model_file_matches(factory, job.get("model_sha256")):
                 continue
-            # Erst abgeschlossene/gestoppte Aufrufe gehören in die Ergebnistabelle.
-            if job.get("blocks_start"):
+            if not is_complete_visualization(job):
                 continue
-            progress = job.get("progress") or {}
-            if job.get("status") == "failed" or progress.get("status") == "failed" or progress.get("outcome") == "failed":
-                continue  # Fehlerprotokolle behalten, aber nicht als Produktionsergebnisse anzeigen.
             plan = _read_json(path.with_name("plan.json"))
             result = visualization_result(job, plan, global_weights=global_weights)
+            if result is None:
+                continue
             candidates.append((path.stat().st_mtime, path.parent.name, result))
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             continue

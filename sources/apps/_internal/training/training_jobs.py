@@ -460,6 +460,114 @@ def _training_stop_request(directory, metadata, plan):
     return request
 
 
+def _dead_training_owners(metadata, launch):
+    """An absent owner is necessary, but never sufficient, to release a job."""
+    helper = _helpers()
+    owners = (
+        (metadata.get("supervisor_pid") or launch.get("supervisor_pid"),
+         metadata.get("supervisor_created_at_utc") or launch.get("supervisor_created_at_utc")),
+        (metadata.get("trainer_pid"), metadata.get("trainer_created_at_utc")),
+    )
+    found = False
+    for pid, created in owners:
+        if pid is None:
+            continue
+        if type(pid) is not int or pid <= 0 or helper._moment(created) is None:
+            return False
+        found = True
+        # A reused PID is deliberately inconclusive here. Never kill or adopt
+        # a process from historical metadata, even if its identity differs.
+        if helper._process_snapshot(pid).get("alive") is not False:
+            return False
+    return found
+
+
+def _orphan_workers_absent(plan):
+    from apps._internal.web.training_process_inventory import training_workers_absent
+
+    return training_workers_absent(plan)
+
+
+def reconcile_orphaned_trainings(project_root=None):
+    """Release verifiably abandoned jobs without launching or killing processes.
+
+    Keep checkpoints and logs untouched. Missing process/worker evidence keeps
+    the existing safety block; a vanished supervisor alone proves no cleanup.
+    """
+    from apps._internal.training.training_checkpoints import training_run_lock
+
+    root = Path(project_root or PROJECT_ROOT).resolve()
+    helper = _helpers()
+    recovered = []
+    paths = []
+    for path in (root / "rl_runs/training_jobs").glob("*/execution.json"):
+        try:
+            metadata = _read_json(path)
+            if metadata.get("status") not in _NONTERMINAL:
+                continue
+            try:
+                launch = _read_json(path.parent / "launch.json")
+            except (OSError, ValueError):
+                launch = {}
+            if _dead_training_owners(metadata, launch):
+                paths.append(path)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    if not paths:
+        return recovered
+    try:
+        with helper._start_lock(root):
+            for path in paths:
+                try:
+                    metadata = _read_json(path)
+                    if metadata.get("status") not in _NONTERMINAL:
+                        continue
+                    directory, plan, _ = _managed_job(path.parent, root)
+                    try:
+                        launch = _read_json(directory / "launch.json")
+                    except (OSError, ValueError):
+                        launch = {}
+                    if not _dead_training_owners(metadata, launch) or not _orphan_workers_absent(plan):
+                        continue
+                    output = Path(plan["output_dir"])
+                    # Do not create model directories or follow a replaced path
+                    # merely to repair administrative metadata.
+                    if not output.is_dir() or output.is_symlink() or getattr(output.lstat(), "st_file_attributes", 0) & 0x400:
+                        continue
+                    with training_run_lock(output):
+                        if (_read_json(path) != metadata
+                                or not _dead_training_owners(metadata, launch)
+                                or not _orphan_workers_absent(plan)):
+                            continue
+                        progress = _saved_progress(output, _tail(directory / "stdout.log"), plan["episodes"])
+                        now = datetime.now(timezone.utc).isoformat()
+                        previous = metadata["status"]
+                        request = _training_stop_request(directory, metadata, plan)
+                        metadata.update(status="interrupted", cleanup_confirmed=True,
+                                        episodes=progress["episodes"], finished_at_utc=now,
+                                        recovered_at_utc=now, recovered_from_status=previous,
+                                        cleanup_evidence="absent_owners_no_python_workers_and_free_training_lock")
+                        if request:
+                            metadata.update(stopped_by_user=True, stop_mode=request["mode"],
+                                            stop_requested_at_utc=request["requested_at_utc"])
+                        try:
+                            _resume_manifest(plan)
+                        except (OSError, ValueError, TypeError, KeyError) as error:
+                            metadata["resume_error"] = str(error)
+                        else:
+                            metadata["status"] = "paused"
+                            metadata.pop("resume_error", None)
+                        helper._atomic_json(path, metadata)
+                        recovered.append(str(directory))
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                    # A locked output, unreadable census or corrupt metadata is
+                    # not evidence that an unverified job is safe to release.
+                    continue
+    except helper.EvaluationBusyError:
+        pass  # Another start/resume owns the shared lock; try on the next refresh.
+    return recovered
+
+
 def read_training_job(directory):
     """Read bounded progress/log snapshots; never launch or stop a process."""
     directory = Path(directory).resolve()
@@ -572,6 +680,7 @@ def read_training_job(directory):
 
 def training_jobs(project_root=None):
     root = Path(project_root or PROJECT_ROOT).resolve()
+    reconcile_orphaned_trainings(root)
     rows = []
     for path in (root / "rl_runs/training_jobs").glob("*/execution.json"):
         try:
@@ -658,6 +767,7 @@ def start_training(model_file, *, project_root=None, workers=None, settings=None
     plan["optimization_provenance"] = optimization_provenance
     helper = _helpers()
     root = Path(plan["project_root"])
+    reconcile_orphaned_trainings(root)
     with helper._start_lock(root):
         _assert_no_active_jobs(root)
         # Ein altes Browserfenster darf nicht versehentlich ein zweites Netz
@@ -704,6 +814,7 @@ def request_training_stop(directory, *, immediate=False):
     if type(immediate) is not bool:
         raise ValueError("immediate muss True oder False sein.")
     directory, plan, root = _managed_job(directory)
+    reconcile_orphaned_trainings(root)
     helper = _helpers()
     with helper._start_lock(root):
         job = read_training_job(directory)
@@ -789,6 +900,7 @@ def training_resume_status(value, *, project_root=None):
               "restart_reason": "", "episodes": 0, "total_episodes": 0}
     try:
         directory, plan, _ = _selected_training_job(value, root)
+        reconcile_orphaned_trainings(root)
         job = read_training_job(directory)
         result.update(job_directory=str(directory), episodes=job.get("episodes", 0),
                       total_episodes=job.get("total_episodes", plan["episodes"]))
@@ -819,6 +931,7 @@ def restart_training(value, *, project_root=None):
     """Wiederholt eine unvollständige Vorbereitung im selben Trainingsauftrag."""
     root = Path(project_root or PROJECT_ROOT).resolve()
     directory, plan, _ = _selected_training_job(value, root)
+    reconcile_orphaned_trainings(root)
     with _helpers()._start_lock(root):
         job = read_training_job(directory)
         settings = _restart_settings(plan, job)
@@ -854,6 +967,7 @@ def _archive_training_preparation(directory, plan, job):
 def resume_training(directory, *, project_root=None):
     """Setzt genau diesen Lauf mit seinen gespeicherten Einstellungen fort."""
     directory, plan, root = _managed_job(directory, project_root)
+    reconcile_orphaned_trainings(root)
     helper = _helpers()
     with helper._start_lock(root):
         job = read_training_job(directory)

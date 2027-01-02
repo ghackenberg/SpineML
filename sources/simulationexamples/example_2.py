@@ -1,7 +1,7 @@
-"""Original factory data from main: sources/example-2.py."""
+"""Configuration profile based on Main's sources/example-2.py factory layout."""
 
-EXAMPLE_TITLE = "Main Example 2"
-EXAMPLE_DESCRIPTION = "Drei Korridore, acht Maschinen und zwei Jobs; Layout 2 mit Scenario 3."
+EXAMPLE_TITLE = "Main-based Configuration Profile 2"
+EXAMPLE_DESCRIPTION = "Drei Korridore, acht Maschinen und zwei Jobs; endliche Maschinenpuffer und heterogene Lagerzeiten, Layout 2 mit Scenario 3."
 MAIN_SOURCE_REVISION = "ec3dda19bb68c26b53d06b78a275f3ecde7af1a9"
 
 # Main stores these operation parameters but does not apply them in its simulation.
@@ -14,7 +14,7 @@ MAIN_OPERATION_DEFECT_PROBABILITIES = {
     'Operation 5': 0.11,
 }
 
-# Main leaves the main stores and machine input/output buffers unbounded.
+# Main stores remain unbounded; this profile uses finite machine buffers.
 from SpineML import (
     Corridor, Layout, Machine, MachineType, OperationType, Order,
     ProductType, Scenario, ToolType, simulate,
@@ -42,11 +42,11 @@ pt4 = ProductType('Product Type 4', 23, 11, 22, 5)
 
 # Create operation types (name, duration, consumed life units, machine type, tool type, input product, output product)
 
-OperationType('Operation 1', 1, 10, mt1, tt1, pt1, pt2)
-OperationType('Operation 2', 1, 4, mt2, tt2, pt4, pt2)
-OperationType('Operation 3', 1, 4, mt3, tt3, pt1, pt4)
-OperationType('Operation 4', 1, 3, mt4, tt3, pt3, pt1)
-OperationType('Operation 5', 1, 5, mt4, tt2, pt3, pt1)
+OperationType('Operation 1', 16, 10, mt1, tt1, pt1, pt2)
+OperationType('Operation 2', 7, 4, mt2, tt2, pt4, pt2)
+OperationType('Operation 3', 10, 4, mt3, tt3, pt1, pt4)
+OperationType('Operation 4', 5, 3, mt4, tt3, pt3, pt1)
+OperationType('Operation 5', 14, 5, mt4, tt2, pt3, pt1)
 
 # Create scenarios (name)
 
@@ -61,8 +61,8 @@ o1_1 = Order("Order 1.2", 1, 15, 30, pt2, s1)
 # ... scenario 2
 o2_1 = Order("Order 2.1", 2, 20, 30, pt2, s2)
 # ... scenario 3
-o3_1 = Order("Order 3.1", 1, 11, 12, pt2, s3)
-o3_2 = Order("Order 3.2", 1, 25, 26, pt4, s3)
+o3_1 = Order("Order 3.1", 1, 0, 150, pt2, s3)
+o3_2 = Order("Order 3.2", 1, 30, 320, pt4, s3)
 
 # Create layouts (name, storage out time, storage in time, storage capacity)
 
@@ -71,54 +71,56 @@ l2 = Layout('Layout 2', 11, 3, float('inf'))
 l3 = Layout('Layout 3', 5, 1, float('inf'))
 
 # Create corridors (name, storage capacity, storage out time, storage in time, layout)
+# Slower near-corridor handling trades off against shorter main-robot travel.
 
 # ... layout 1
-c1_1 = Corridor("Corridor 1.1", 200, 2, 3, l1)
-c1_2 = Corridor("Corridor 1.2", 300, 2, 3, l1)
+c1_1 = Corridor("Corridor 1.1", 200, 9, 7, l1)
+c1_2 = Corridor("Corridor 1.2", 300, 2, 1, l1)
 # ... layout 2
-c2_1 = Corridor("Corridor 2.1", 150, 2, 3, l2)
-c2_2 = Corridor("Corridor 2.2", 150, 2, 3, l2)
-c2_3 = Corridor("Corridor 2.3", 150, 2, 3, l2)
+c2_1 = Corridor("Corridor 2.1", 150, 9, 7, l2)
+c2_2 = Corridor("Corridor 2.2", 150, 2, 1, l2)
+c2_3 = Corridor("Corridor 2.3", 150, 5, 4, l2)
 # ... layout 3
-c3_1 = Corridor("Corridor 3.1", 200, 2, 3, l3)
-c3_2 = Corridor("Corridor 3.2", 150, 2, 3, l3)
-c3_3 = Corridor("Corridor 3.3", 130, 2, 3, l3)
+c3_1 = Corridor("Corridor 3.1", 200, 9, 7, l3)
+c3_2 = Corridor("Corridor 3.2", 150, 2, 1, l3)
+c3_3 = Corridor("Corridor 3.3", 130, 5, 4, l3)
 
 # Create machines (name, machine type, corridor, left, input capacity, output capacity)
+# Buffer capacities cycle through inputs (1, 2, 3, 4) and outputs (1, 2).
 
 # ... layout 1 / corridor 1
-Machine('Machine 1.1.1', mt4, c1_1, True, float('inf'), float('inf'), defect_probability=0.05)
-Machine('Machine 1.1.2', mt3, c1_1, False, float('inf'), float('inf'), defect_probability=0.10)
+Machine('Machine 1.1.1', mt4, c1_1, True, 1, 1, defect_probability=0.05)
+Machine('Machine 1.1.2', mt3, c1_1, False, 2, 2, defect_probability=0.10)
 # ... layout 1 / corridor 2
-Machine('Machine 1.2.1', mt1, c1_2, True, float('inf'), float('inf'), defect_probability=0.15)
-Machine('Machine 1.2.2', mt2, c1_2, False, float('inf'), float('inf'), defect_probability=0.20)
+Machine('Machine 1.2.1', mt1, c1_2, True, 3, 1, defect_probability=0.15)
+Machine('Machine 1.2.2', mt2, c1_2, False, 4, 2, defect_probability=0.20)
 
 # ... layout 2 / corridor 1
-Machine('Machine 2.1.1', mt3, c2_1, True, float('inf'), float('inf'), defect_probability=0.05)
-Machine('Machine 2.1.2', mt1, c2_2, True, float('inf'), float('inf'), defect_probability=0.10)
-Machine('Machine 2.1.3', mt2, c2_1, False, float('inf'), float('inf'), defect_probability=0.15)
+Machine('Machine 2.1.1', mt3, c2_1, True, 1, 1, defect_probability=0.05)
+Machine('Machine 2.1.2', mt1, c2_2, True, 2, 2, defect_probability=0.10)
+Machine('Machine 2.1.3', mt2, c2_1, False, 3, 1, defect_probability=0.15)
 # ... layout 2 / corridor 2
-Machine('Machine 2.2.1', mt4, c2_2, False, float('inf'), float('inf'), defect_probability=0.20)
-Machine('Machine 2.2.2', mt1, c2_2, True, float('inf'), float('inf'), defect_probability=0.05)
-Machine('Machine 2.2.3', mt2, c2_2, False, float('inf'), float('inf'), defect_probability=0.10)
+Machine('Machine 2.2.1', mt4, c2_2, False, 4, 2, defect_probability=0.20)
+Machine('Machine 2.2.2', mt1, c2_2, True, 1, 1, defect_probability=0.05)
+Machine('Machine 2.2.3', mt2, c2_2, False, 2, 2, defect_probability=0.10)
 # ... layout 2 / corridor 3
-Machine('Machine 2.3.1', mt4, c2_3, False, float('inf'), float('inf'), defect_probability=0.15)
-Machine('Machine 2.3.2', mt3, c2_3, True, float('inf'), float('inf'), defect_probability=0.20)
+Machine('Machine 2.3.1', mt4, c2_3, False, 3, 1, defect_probability=0.15)
+Machine('Machine 2.3.2', mt3, c2_3, True, 4, 2, defect_probability=0.20)
 
 # ... layout 3 / corridor 1
-Machine('Machine 3.1.1', mt3, c3_1, True, float('inf'), float('inf'), defect_probability=0.05)
-Machine('Machine 3.1.2', mt3, c3_1, False, float('inf'), float('inf'), defect_probability=0.10)
-Machine('Machine 3.1.3', mt4, c3_1, False, float('inf'), float('inf'), defect_probability=0.15)
+Machine('Machine 3.1.1', mt3, c3_1, True, 1, 1, defect_probability=0.05)
+Machine('Machine 3.1.2', mt3, c3_1, False, 2, 2, defect_probability=0.10)
+Machine('Machine 3.1.3', mt4, c3_1, False, 3, 1, defect_probability=0.15)
 # ... layout 3 / corridor 2
-Machine('Machine 3.2.1', mt1, c3_2, True, float('inf'), float('inf'), defect_probability=0.20)
-Machine('Machine 3.2.2', mt3, c3_2, True, float('inf'), float('inf'), defect_probability=0.05)
-Machine('Machine 3.2.3', mt2, c3_2, False, float('inf'), float('inf'), defect_probability=0.10)
-Machine('Machine 3.2.4', mt4, c3_2, False, float('inf'), float('inf'), defect_probability=0.15)
+Machine('Machine 3.2.1', mt1, c3_2, True, 4, 2, defect_probability=0.20)
+Machine('Machine 3.2.2', mt3, c3_2, True, 1, 1, defect_probability=0.05)
+Machine('Machine 3.2.3', mt2, c3_2, False, 2, 2, defect_probability=0.10)
+Machine('Machine 3.2.4', mt4, c3_2, False, 3, 1, defect_probability=0.15)
 # ... layout 3 / corridor 3
-Machine('Machine 3.3.1', mt1, c3_3, True, float('inf'), float('inf'), defect_probability=0.20)
-Machine('Machine 3.3.2', mt2, c3_3, True, float('inf'), float('inf'), defect_probability=0.05)
+Machine('Machine 3.3.1', mt1, c3_3, True, 4, 2, defect_probability=0.20)
+Machine('Machine 3.3.2', mt2, c3_3, True, 1, 1, defect_probability=0.05)
 
-# The active pair matches the simulate(...) call in the original main example.
+# Keep Main's active layout/scenario aliases for this configuration profile.
 layout = l2
 scenario = s3
 

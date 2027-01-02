@@ -269,10 +269,23 @@ Paar, nicht sämtliche in einer Datei definierten Varianten:
 | `example_3.py` | Layout 1 / Scenario 1 | 3 | 6 | 70 |
 | `example_4.py` | Layout 1 / Scenario 1 | 8 | 64 | 20 |
 
-Die Beispiele behalten ihre Produktnamen, Bearbeitungen und Materialflussgraphen.
-Start-/Endlager und Maschinenpuffer sind unbegrenzt; die Korridorpuffer verwenden
-die im jeweiligen Beispiel festgelegten Kapazitäten. In `example_0.py` bis
-`example_4.py` verwenden die Maschinen unterschiedliche Defektwahrscheinlichkeiten:
+Die Beispiele basieren auf Main und behalten Layouts, Maschinenpositionen und
+-anzahlen sowie Produktnamen und Produktübergänge. Bearbeitungsdauern und
+Korridor-Ein-/Auslagerungszeiten sind bewusst unterschiedlich konfiguriert;
+ein näherer Korridor muss damit nicht schneller sein. Die Korridorpuffer
+behalten ihre festgelegten Kapazitäten. Maschineneingänge haben ein bis vier,
+Maschinenausgänge ein bis zwei Plätze. Start- und Endlager bleiben mit
+`float('inf')` unbegrenzt, damit eine volle Endlagerkapazität keinen terminalen
+Stillstand verursacht.
+
+Die Aufträge haben zeitversetzte Freigaben und unterschiedliche Fälligkeiten;
+die Jobzahlen der Tabelle bleiben unverändert. Das ausgewählte Szenario von
+`example_1.py` enthält zwei Aufträge, `example_4.py` vier Aufträge.
+Die Profile machen Unterschiede für die vorhandenen Heuristikkriterien
+sichtbar, garantieren aber keine Verbesserung durch Optimierung.
+Die Heuristik bewertet die Defektwahrscheinlichkeit einer Maschine nicht direkt.
+
+In `example_0.py` bis `example_4.py` verwenden die Maschinen unterschiedliche Defektwahrscheinlichkeiten:
 `0.05`, `0.10`, `0.15` oder `0.20`, also fünf, zehn, fünfzehn oder zwanzig Prozent
 je Bearbeitung. Diese Beispielwerte sind frei gewählt, nicht gemessen oder
 kalibriert. Das Operationsfeld `p` bleibt als Konfigurationsangabe unverändert
